@@ -1,0 +1,69 @@
+<Window x:Class="Aegis.App.CockpitWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Aegis.App.Views"
+        Title="AEGIS" Width="1100" Height="720"
+        WindowStartupLocation="Manual" ResizeMode="NoResize"
+        WindowStyle="None" AllowsTransparency="False" Background="#07090C"
+        ShowInTaskbar="True" Topmost="False" FontFamily="Consolas">
+    <Border Background="#07090C" BorderBrush="#13202C" BorderThickness="1">
+        <Grid>
+            <!-- Dashboard: the radial HUD, laid out in code (TASK-41/42 + fullscreen redesign) -->
+            <Canvas x:Name="Root" ClipToBounds="True" />
+
+            <!-- dim the radial when a center view is up -->
+            <Rectangle x:Name="Scrim" Fill="#E607090C" Visibility="Collapsed" />
+
+            <!-- center views (Chat / Diagnostics / Voice) -->
+            <Grid x:Name="ViewHost" Margin="96,60,52,52" Visibility="Collapsed">
+                <views:ChatView x:Name="ChatPanel" Visibility="Collapsed" />
+                <views:DiagnosticsView x:Name="DiagPanel" Visibility="Collapsed" />
+                <views:VoiceView x:Name="VoicePanel" Visibility="Collapsed" />
+            </Grid>
+
+            <!-- left nav rail -->
+            <Border HorizontalAlignment="Left" Width="64" Background="#0A0E13"
+                    BorderBrush="#13202C" BorderThickness="0,0,1,0">
+                <StackPanel x:Name="Nav" Margin="0,64,0,0" />
+            </Border>
+
+            <!-- startup-cluster prompt (TASK-C2), shown only when a routine is learned -->
+            <Border x:Name="StartupPrompt" Visibility="Collapsed" HorizontalAlignment="Center"
+                    VerticalAlignment="Top" Margin="0,20,0,0" Background="#0D1117"
+                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="12"
+                    Padding="18,14" MaxWidth="640">
+                <Border.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="18" Opacity="0.35" /></Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="LAUNCH YOUR USUAL SETUP?" Foreground="{StaticResource AccentBrush}"
+                               FontSize="12" FontWeight="Bold" />
+                    <TextBlock x:Name="StartupApps" Text="" Foreground="{StaticResource TextBrush}"
+                               FontSize="13" Margin="0,6,0,12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Yes" Style="{StaticResource AegisAccentButton}" Click="OnStartupYes" Margin="0,0,8,0" />
+                        <Button Content="No" Style="{StaticResource AegisButton}" Click="OnStartupNo" Margin="0,0,8,0" />
+                        <Button Content="Edit" Style="{StaticResource AegisButton}" Click="OnStartupEdit" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- draggable handle: pull AEGIS onto another monitor (snaps + remembers on drop) -->
+            <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,6,0,0"
+                    Background="#0D1117" BorderBrush="#13202C" BorderThickness="1" CornerRadius="9"
+                    Padding="12,4" Cursor="SizeAll" MouseLeftButtonDown="OnHeaderDrag"
+                    ToolTip="Drag to move AEGIS to another screen">
+                <TextBlock Text="⠿  drag to move between screens" Foreground="{StaticResource TextDimBrush}"
+                           FontFamily="Consolas" FontSize="11.5" />
+            </Border>
+
+            <!-- window controls -->
+            <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal" Margin="0,8,10,0">
+                <CheckBox x:Name="OverlayToggle" Content="game overlay" VerticalAlignment="Center" Margin="0,0,14,0"
+                          Foreground="{StaticResource TextDimBrush}" FontSize="12" FontFamily="Consolas"
+                          ToolTip="Toggle the in-game overlay (Ctrl+Alt+O)"
+                          Checked="OnOverlayToggle" Unchecked="OnOverlayToggle" />
+                <Button Content="—" Style="{StaticResource ChromeButton}" Click="OnMinimize" ToolTip="Minimize to tray" />
+                <Button Content="✕" Style="{StaticResource ChromeButton}" Click="OnHide" ToolTip="Hide to tray" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

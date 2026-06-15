@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "AEGIS Browser Hands",
+  "version": "1.0",
+  "description": "Lets the local AEGIS assistant list, switch, and close Chrome tabs.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn36mMyvYIDysNHiDb90SVgKpSpHJiZlIpQwSxDPrx4wRJ6QGTwdF+BJWTQJmIeBXlBPFYTFEv8+XBv+EvkPv4hPWwBl76aS+R7yLOLkeQQFyUk9hoEO7iT2fGayBiGhmKMr+OYj899AN0tQY1Cv7EBeT8sO9bv0mlN2EIGRuzSchwBrXbw6b1pAxLwmgFA/hX8HCCUIgg/IYaSKUyRAg1fkH3K2EQ+WJJ17+ohzuizmU1x+ie8g4a+gy+5rIL/2rou+V8+WIvRae0DeUa6GNHdCCb1rZ7qjqi4CXyBincKCgBsqTZUEcvXs2G1g06KFFbFmwkWDDoX5snkbzZ5uGMQIDAQAB",
+  "permissions": ["tabs", "nativeMessaging"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

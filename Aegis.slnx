@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Aegis.App/Aegis.App.csproj" />
+  <Project Path="Aegis.BrowserHost/Aegis.BrowserHost.csproj" />
+  <Project Path="Aegis.Console/Aegis.Console.csproj" />
+  <Project Path="Aegis.Core/Aegis.Core.csproj" />
+  <Project Path="Aegis.Tests/Aegis.Tests.csproj" />
+</Solution>

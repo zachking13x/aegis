@@ -1,0 +1,214 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Aegis.Core.Api;
+
+/// <summary>
+/// Raw HTTP client for POST /v1/messages (D1: no SDK wrapper).
+/// Retries 429/5xx/529 with exponential backoff; logs usage from every response.
+/// </summary>
+public sealed class AnthropicClient
+{
+    public const string Model = "claude-haiku-4-5";
+
+    private static readonly Uri Endpoint = new("https://api.anthropic.com/v1/messages");
+    private readonly HttpClient _http;
+    private readonly UsageLogger _usage;
+
+    public AnthropicClient(string apiKey, UsageLogger usage)
+    {
+        _usage = usage;
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
+        _http.DefaultRequestHeaders.Add("x-api-key", apiKey);
+        _http.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
+    }
+
+    public async Task<ApiResponse> SendAsync(object requestBody, CancellationToken ct = default)
+    {
+        var json = JsonSerializer.Serialize(requestBody);
+
+        for (var attempt = 0; ; attempt++)
+        {
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            HttpResponseMessage resp;
+            try
+            {
+                resp = await _http.PostAsync(Endpoint, content, ct);
+            }
+            catch (HttpRequestException) when (attempt < 2)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)), ct);
+                continue;
+            }
+
+            using (resp)
+            {
+                var body = await resp.Content.ReadAsStringAsync(ct);
+
+                if (resp.IsSuccessStatusCode)
+                {
+                    var parsed = JsonSerializer.Deserialize<ApiResponse>(body)
+                        ?? throw new AnthropicApiException(200, "Empty response body");
+                    _usage.Log(parsed);
+                    return parsed;
+                }
+
+                var status = (int)resp.StatusCode;
+                var retryable = status is 429 or 529 or >= 500;
+                if (retryable && attempt < 2)
+                {
+                    var retryAfter = resp.Headers.RetryAfter?.Delta
+                        ?? TimeSpan.FromSeconds(Math.Pow(2, attempt + 1));
+                    await Task.Delay(retryAfter, ct);
+                    continue;
+                }
+
+                throw new AnthropicApiException(status, ExtractErrorMessage(body));
+            }
+        }
+    }
+
+    /// <summary>
+    /// TASK-28: streaming send. Invokes <paramref name="onTextDelta"/> for every text
+    /// delta as it arrives, and returns the fully reassembled message at the end so the
+    /// tool-use loop can echo content blocks back exactly as in the non-streaming path.
+    /// </summary>
+    public async Task<ApiResponse> SendStreamingAsync(
+        object requestBody, Func<string, Task> onTextDelta, CancellationToken ct = default)
+    {
+        var json = JsonSerializer.Serialize(requestBody);
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            throw new AnthropicApiException((int)resp.StatusCode, ExtractErrorMessage(body));
+        }
+
+        var result = new ApiResponse();
+        var builders = new List<object?>();
+
+        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream);
+
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            if (!line.StartsWith("data: ", StringComparison.Ordinal)) continue;
+            using var doc = JsonDocument.Parse(line[6..]);
+            var root = doc.RootElement;
+
+            switch (root.GetProperty("type").GetString())
+            {
+                case "message_start":
+                    var msg = root.GetProperty("message");
+                    result.Id = msg.GetProperty("id").GetString() ?? "";
+                    result.Model = msg.GetProperty("model").GetString() ?? "";
+                    if (msg.TryGetProperty("usage", out var startUsage))
+                        ReadUsage(startUsage, result.Usage);
+                    break;
+
+                case "content_block_start":
+                {
+                    var index = root.GetProperty("index").GetInt32();
+                    while (builders.Count <= index) builders.Add(null);
+                    var block = root.GetProperty("content_block");
+                    builders[index] = block.GetProperty("type").GetString() switch
+                    {
+                        "text" => new TextBuilder(),
+                        "tool_use" or "server_tool_use" => new ToolUseBuilder(
+                            block.GetProperty("type").GetString()!,
+                            block.GetProperty("id").GetString()!,
+                            block.GetProperty("name").GetString()!),
+                        // Server tool results etc. arrive complete — keep verbatim for the echo.
+                        _ => block.Clone(),
+                    };
+                    break;
+                }
+
+                case "content_block_delta":
+                {
+                    var index = root.GetProperty("index").GetInt32();
+                    var delta = root.GetProperty("delta");
+                    var deltaType = delta.GetProperty("type").GetString();
+                    if (deltaType == "text_delta" && builders[index] is TextBuilder tb)
+                    {
+                        var text = delta.GetProperty("text").GetString() ?? "";
+                        tb.Text.Append(text);
+                        await onTextDelta(text);
+                    }
+                    else if (deltaType == "input_json_delta" && builders[index] is ToolUseBuilder tub)
+                    {
+                        tub.InputJson.Append(delta.GetProperty("partial_json").GetString());
+                    }
+                    // Unknown delta types (citations etc.) are ignored on purpose.
+                    break;
+                }
+
+                case "message_delta":
+                    if (root.GetProperty("delta").TryGetProperty("stop_reason", out var stopReason))
+                        result.StopReason = stopReason.GetString();
+                    if (root.TryGetProperty("usage", out var deltaUsage)
+                        && deltaUsage.TryGetProperty("output_tokens", out var outputTokens))
+                        result.Usage.OutputTokens = outputTokens.GetInt64();
+                    break;
+
+                case "error":
+                    throw new AnthropicApiException(0,
+                        root.GetProperty("error").GetProperty("message").GetString() ?? "stream error");
+            }
+        }
+
+        result.Content = builders.Where(b => b is not null).Select(Materialize).ToList();
+        _usage.Log(result);
+        return result;
+    }
+
+    private sealed class TextBuilder { public StringBuilder Text { get; } = new(); }
+
+    private sealed class ToolUseBuilder(string type, string id, string name)
+    {
+        public string Type { get; } = type;
+        public string Id { get; } = id;
+        public string Name { get; } = name;
+        public StringBuilder InputJson { get; } = new();
+    }
+
+    private static JsonElement Materialize(object? builder) => builder switch
+    {
+        TextBuilder tb => JsonSerializer.SerializeToElement(new { type = "text", text = tb.Text.ToString() }),
+        ToolUseBuilder tub => JsonSerializer.SerializeToElement(new
+        {
+            type = tub.Type,
+            id = tub.Id,
+            name = tub.Name,
+            input = JsonDocument.Parse(tub.InputJson.Length > 0 ? tub.InputJson.ToString() : "{}").RootElement,
+        }),
+        JsonElement raw => raw,
+        _ => throw new InvalidOperationException("Unmaterializable content block"),
+    };
+
+    private static void ReadUsage(JsonElement usage, ApiUsage target)
+    {
+        if (usage.TryGetProperty("input_tokens", out var i)) target.InputTokens = i.GetInt64();
+        if (usage.TryGetProperty("output_tokens", out var o)) target.OutputTokens = o.GetInt64();
+        if (usage.TryGetProperty("cache_creation_input_tokens", out var cw)) target.CacheCreationInputTokens = cw.GetInt64();
+        if (usage.TryGetProperty("cache_read_input_tokens", out var cr)) target.CacheReadInputTokens = cr.GetInt64();
+    }
+
+    private static string ExtractErrorMessage(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.GetProperty("error").GetProperty("message").GetString() ?? body;
+        }
+        catch
+        {
+            return body;
+        }
+    }
+}

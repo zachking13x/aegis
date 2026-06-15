@@ -1,0 +1,38 @@
+<Window x:Class="Aegis.App.DiagnosticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AEGIS — Diagnostics" Width="520" Height="440" MinWidth="420" MinHeight="320"
+        Background="#07090C" WindowStartupLocation="CenterScreen" FontFamily="Consolas">
+    <Border BorderBrush="#13202C" BorderThickness="1">
+        <Grid Margin="18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                <Ellipse Width="11" Height="11" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.6"
+                         VerticalAlignment="Center" Margin="0,0,9,0">
+                    <Ellipse.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.6" /></Ellipse.Effect>
+                </Ellipse>
+                <TextBlock Text="SELF-DIAGNOSTICS" Foreground="{StaticResource TextBrush}"
+                           FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Border Grid.Row="1" Background="{StaticResource BgSurfaceBrush}" CornerRadius="10"
+                    BorderBrush="#13202C" BorderThickness="1">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,12">
+                    <TextBlock x:Name="ReportText" Foreground="{StaticResource TextBrush}"
+                               FontFamily="Consolas" FontSize="13" LineHeight="20"
+                               LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" />
+                </ScrollViewer>
+            </Border>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                <Button Content="Refresh" Style="{StaticResource AegisButton}" Margin="0,0,8,0" Click="OnRefresh" />
+                <Button Content="Close" Style="{StaticResource AegisAccentButton}" Click="OnClose" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

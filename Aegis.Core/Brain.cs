@@ -1,0 +1,228 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Threading.Channels;
+using Aegis.Core.Api;
+using Aegis.Core.Memory;
+using Aegis.Core.Tools;
+
+namespace Aegis.Core;
+
+/// <summary>
+/// TASK-02 conversation loop: send -> execute tool calls -> send results -> repeat
+/// until the model stops asking for tools. History is a hard sliding window (R1).
+/// </summary>
+public sealed class Brain(
+    AnthropicClient client, ToolRegistry tools, SpendGuard guard,
+    AppResolver? appResolver = null, MemoryStore? memory = null,
+    LiveContext? liveContext = null, UsageLogger? usage = null)
+{
+    private const int MaxHistory = 12;   // R1: enforce in code, not hope
+    private const int MaxToolHops = 8;   // runaway tool-loop backstop
+
+    // 26c: computed once per session so the system prompt stays byte-identical
+    // across requests (prompt caching is a prefix match).
+    private string? _appIndexBlock;
+
+    // TASK-17: aliases+prefs rendered into a cached block; rebuilt (cache-busted)
+    // ONLY when memory actually changes, so the prefix stays stable otherwise.
+    private string? _memoryBlock;
+    private int _memoryBlockVersion = -1;
+
+    private sealed record Msg(string Role, object Content, bool IsPlainUserText);
+    private readonly List<Msg> _messages = [];
+
+    public string? LastCommand { get; set; }
+
+    private string BuildUserTurn(string utterance)
+    {
+        // TASK-18: live context goes in the USER turn, never the cached system prefix.
+        var context = liveContext is not null
+            ? liveContext.Build(LastCommand, guard.IsOverDailyBudget)
+            : Personality.BuildContextBlock(LastCommand, guard.IsOverDailyBudget);
+        if (usage is not null) usage.LastContextChars = context.Length;
+        return context + "\n\n" + utterance;
+    }
+
+    public async Task<string> ConverseAsync(string utterance, CancellationToken ct = default)
+    {
+        TrimHistory();
+        _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+
+        for (var hop = 0; hop < MaxToolHops; hop++)
+        {
+            var resp = await client.SendAsync(BuildRequest(stream: false), ct);
+            if (await AdvanceLoopAsync(resp)) continue;
+            return ExtractText(resp);
+        }
+
+        return "That spiraled into too many tool calls, so I stopped before it got expensive. Try rephrasing.";
+    }
+
+    /// <summary>
+    /// TASK-28 streaming variant: yields text deltas as they arrive, including across
+    /// tool hops — text streams while tools execute, never held until the loop ends.
+    /// </summary>
+    public async IAsyncEnumerable<string> ConverseStreamAsync(
+        string utterance, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        TrimHistory();
+        _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+
+        for (var hop = 0; hop < MaxToolHops; hop++)
+        {
+            // SendStreamingAsync pushes deltas into a channel; we yield from it. An
+            // iterator can't yield inside the callback, hence the channel handoff.
+            var deltas = Channel.CreateUnbounded<string>();
+            var sendTask = Task.Run(async () =>
+            {
+                try
+                {
+                    return await client.SendStreamingAsync(
+                        BuildRequest(stream: true),
+                        t => deltas.Writer.WriteAsync(t, ct).AsTask(),
+                        ct);
+                }
+                finally
+                {
+                    deltas.Writer.TryComplete();
+                }
+            }, ct);
+
+            await foreach (var delta in deltas.Reader.ReadAllAsync(ct))
+                yield return delta;
+
+            var resp = await sendTask;
+            if (await AdvanceLoopAsync(resp)) continue;
+
+            // Spoken text gets a breath between hops' sentences via the chunker; nothing to add.
+            yield break;
+        }
+
+        yield return " That spiraled into too many tool calls, so I stopped before it got expensive.";
+    }
+
+    /// <summary>Appends the assistant turn; returns true when the loop must continue (tools/pause).</summary>
+    private async Task<bool> AdvanceLoopAsync(ApiResponse resp)
+    {
+        _messages.Add(new Msg("assistant", resp.Content, false));
+
+        if (resp.StopReason == "pause_turn")
+            return true; // server-side tool (web_search) paused; re-send to resume
+
+        if (resp.StopReason != "tool_use")
+            return false;
+
+        var results = new List<object>();
+        foreach (var block in resp.Content)
+        {
+            if (block.GetProperty("type").GetString() != "tool_use") continue;
+            var id = block.GetProperty("id").GetString()!;
+            var name = block.GetProperty("name").GetString()!;
+            var (result, isError) = await tools.ExecuteAsync(name, block.GetProperty("input"));
+            results.Add(new { type = "tool_result", tool_use_id = id, content = result, is_error = isError });
+        }
+        _messages.Add(new Msg("user", results, false));
+        return true;
+    }
+
+    private object BuildRequest(bool stream) => new
+    {
+        model = AnthropicClient.Model,
+        max_tokens = guard.MaxTokens,
+        stream,
+        system = BuildSystemBlocks(),
+        tools = BuildTools(),
+        messages = _messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
+    };
+
+    private object[] BuildSystemBlocks()
+    {
+        // 26c: the installed-app index lets the model map casual speech ("that epic
+        // app") to a name guaranteed to resolve, instead of guessing from training data.
+        if (_appIndexBlock is null && appResolver is not null)
+            _appIndexBlock = "INSTALLED APPS — launch_app's 'app' argument must be one of these names "
+                           + "(pick the closest; never invent a name):\n"
+                           + string.Join(", ", appResolver.AppNames);
+
+        var blocks = new List<object> { new Dictionary<string, object?>
+        {
+            ["type"] = "text",
+            ["text"] = Personality.SystemPrompt,
+        }};
+        if (_appIndexBlock is not null)
+            blocks.Add(new Dictionary<string, object?> { ["type"] = "text", ["text"] = _appIndexBlock });
+
+        var memoryBlock = MemoryBlock();
+        if (memoryBlock is not null)
+            blocks.Add(new Dictionary<string, object?> { ["type"] = "text", ["text"] = memoryBlock });
+
+        // Breakpoint on the LAST system block caches tools + system (incl. the app
+        // index + memory) together. Memory changes only on explicit "remember", so
+        // the cached prefix is stable between those events.
+        ((Dictionary<string, object?>)blocks[^1])["cache_control"] = new { type = "ephemeral" };
+        return [.. blocks];
+    }
+
+    private const int MaxMemoryBlockChars = 2000; // overflow goes through recall, not a bigger block
+
+    private string? MemoryBlock()
+    {
+        if (memory is null) return null;
+        if (memory.Version == _memoryBlockVersion) return _memoryBlock; // unchanged -> stable prefix
+
+        _memoryBlockVersion = memory.Version;
+        var aliases = memory.GetAliases();
+        var prefs = memory.GetPreferences();
+        var routines = memory.ListRoutines();
+        if (aliases.Count == 0 && prefs.Count == 0 && routines.Count == 0)
+            return _memoryBlock = null;
+
+        var sb = new System.Text.StringBuilder("WHAT YOU KNOW ABOUT ZACH (remembered explicitly):\n");
+        if (aliases.Count > 0)
+            sb.AppendLine("Aliases — when he uses the term, he means the meaning:\n  "
+                + string.Join("\n  ", aliases.Select(a => $"\"{a.Term}\" = {a.Meaning}")));
+        if (prefs.Count > 0)
+            sb.AppendLine("Preferences:\n  " + string.Join("\n  ", prefs.Select(p => $"{p.Key}: {p.Value}")));
+        if (routines.Count > 0)
+            sb.AppendLine("Routines he can trigger by name (handled locally — don't re-run their steps yourself): "
+                + string.Join(", ", routines));
+        sb.Append("If he references something not here, use the recall tool before guessing.");
+
+        var block = sb.ToString();
+        if (block.Length > MaxMemoryBlockChars)
+            block = block[..MaxMemoryBlockChars] + "\n…(truncated — use recall for the rest)";
+        return _memoryBlock = block;
+    }
+
+    private object[] BuildTools()
+    {
+        var list = new List<object>();
+        foreach (var tool in tools.All)
+            list.Add(new { name = tool.Name, description = tool.Description, input_schema = tool.InputSchema });
+        // Anthropic server tool — executes on their side, zero implementation here.
+        list.Add(new { type = "web_search_20250305", name = "web_search", max_uses = 3 });
+        return [.. list];
+    }
+
+    private void TrimHistory()
+    {
+        // Trim to a plain user-text boundary so a tool_result is never stranded
+        // from its tool_use (the API rejects that).
+        while (_messages.Count > MaxHistory)
+        {
+            _messages.RemoveAt(0);
+            while (_messages.Count > 0 && !_messages[0].IsPlainUserText)
+                _messages.RemoveAt(0);
+        }
+    }
+
+    private static string ExtractText(ApiResponse resp)
+    {
+        var parts = resp.Content
+            .Where(b => b.GetProperty("type").GetString() == "text")
+            .Select(b => b.GetProperty("text").GetString())
+            .Where(t => !string.IsNullOrWhiteSpace(t));
+        var text = string.Join("\n", parts).Trim();
+        return text.Length > 0 ? text : "(no text in response)";
+    }
+}

@@ -1,0 +1,57 @@
+<Window x:Class="Aegis.App.HudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="220" Height="240"
+        AllowsTransparency="True" WindowStyle="None" Topmost="True"
+        ShowInTaskbar="False" Background="Transparent"
+        ShowActivated="False" Focusable="False" IsHitTestVisible="False"
+        ResizeMode="NoResize">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Ring assembly: transforms and opacity only — no per-frame layout (R7) -->
+        <Grid Grid.Row="0" Width="130" Height="130" HorizontalAlignment="Center" VerticalAlignment="Center">
+
+            <!-- Speaking glow: radial fill, opacity/scale driven by TTS amplitude -->
+            <Ellipse x:Name="Glow" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Color="#9900D4FF" Offset="0" />
+                        <GradientStop Color="#0000D4FF" Offset="1" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+                <Ellipse.RenderTransform>
+                    <ScaleTransform x:Name="GlowScale" ScaleX="1" ScaleY="1" />
+                </Ellipse.RenderTransform>
+            </Ellipse>
+
+            <!-- The ring: slow rotation always, opacity + pulse by state -->
+            <Ellipse x:Name="Ring" Margin="18" Stroke="#00D4FF" StrokeThickness="2.5"
+                     StrokeDashArray="7 3" Opacity="0.3" RenderTransformOrigin="0.5,0.5">
+                <Ellipse.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="RingScale" ScaleX="1" ScaleY="1" />
+                        <RotateTransform x:Name="RingRotate" Angle="0" />
+                    </TransformGroup>
+                </Ellipse.RenderTransform>
+            </Ellipse>
+
+            <!-- Listening waveform: RMS history across the ring's midline -->
+            <Polyline x:Name="Wave" Stroke="#00D4FF" StrokeThickness="1.5"
+                      Opacity="0" StrokeLineJoin="Round" />
+
+            <Ellipse x:Name="Core" Width="10" Height="10" Fill="#00D4FF" Opacity="0.5" />
+        </Grid>
+
+        <!-- Transcript ticker: the "it heard me" feedback (TASK-35) -->
+        <Border Grid.Row="1" Background="#CC0D1117" CornerRadius="8" Padding="10,5"
+                HorizontalAlignment="Center" Margin="0,0,0,14" MaxWidth="200"
+                x:Name="TickerBorder" Opacity="0">
+            <TextBlock x:Name="Ticker" Foreground="#E6EDF3" FontSize="12"
+                       TextTrimming="CharacterEllipsis" TextAlignment="Center" />
+        </Border>
+    </Grid>
+</Window>

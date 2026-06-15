@@ -1,0 +1,15 @@
+# Normalize line endings; keep binaries intact.
+* text=auto
+*.cs    text
+*.csproj text
+*.slnx  text
+*.xaml  text
+*.json  text
+*.js    text
+*.md    text
+*.manifest text
+
+*.png   binary
+*.ico   binary
+*.bin   binary
+*.onnx  binary
