@@ -9,7 +9,7 @@ namespace Aegis.Core.Memory;
 /// evidence). Version bumps on every write so the brain can cache-bust its memory
 /// block only when memory actually changed.
 /// </summary>
-public sealed class MemoryStore : IDisposable
+public sealed partial class MemoryStore : IDisposable
 {
     private readonly SqliteConnection _db;
     public int Version { get; private set; }
@@ -35,6 +35,14 @@ public sealed class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS anna_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, text TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS schedule(date TEXT NOT NULL, minutes INTEGER NOT NULL, time_display TEXT NOT NULL, description TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS undo_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, label TEXT NOT NULL, inverse TEXT NOT NULL);
+
+            -- Life-assistant suite (all local). Notes/decisions/ideas = typed, searchable memory.
+            CREATE TABLE IF NOT EXISTS records(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, tags TEXT NOT NULL, ts TEXT NOT NULL, updated TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS contacts(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, role TEXT NOT NULL, contact TEXT NOT NULL, dates TEXT NOT NULL, notes TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS habit_logs(id INTEGER PRIMARY KEY AUTOINCREMENT, habit TEXT NOT NULL, amount REAL NOT NULL, unit TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, amount REAL NOT NULL, due_day INTEGER NOT NULL, cadence TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, amount REAL NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS trips(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, destination TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, notes TEXT NOT NULL, ts TEXT NOT NULL);
             """);
 
         // Migration: give schedule events an optional END time (start already lives in `minutes`). The
@@ -130,8 +138,46 @@ public sealed class MemoryStore : IDisposable
             case "list.add":
                 RemoveExactListItem(S("list"), S("item"));
                 break;
+
+            // Generic reversals used by the life-assistant subsystems (records/contacts/habits/bills/
+            // expenses/trips). row.delete undoes an insert; row.restore puts a row's prior fields back.
+            case "row.delete":
+                ExecuteCount($"DELETE FROM {SafeTable(S("table"))} WHERE rowid = $1", root.GetProperty("id").GetInt64());
+                break;
+            case "row.restore":
+            {
+                var table = SafeTable(S("table"));
+                var cols = root.GetProperty("cols");
+                var names = new List<string>();
+                var vals = new List<object> { root.GetProperty("id").GetInt64() };
+                foreach (var c in cols.EnumerateObject())
+                {
+                    names.Add($"{SafeCol(c.Name)} = ${vals.Count + 1}");
+                    vals.Add(JsonValue(c.Value));
+                }
+                if (names.Count > 0)
+                    ExecuteCount($"UPDATE {table} SET {string.Join(", ", names)} WHERE rowid = $1", vals.ToArray());
+                break;
+            }
         }
     }
+
+    // Undo table/column names come only from AEGIS's own PushUndo calls, never user input — but validate
+    // anyway (allowlist tables; identifier-only columns) so a corrupted journal row can't inject SQL.
+    private static readonly HashSet<string> UndoTables = new(StringComparer.Ordinal)
+        { "records", "contacts", "habit_logs", "bills", "expenses", "trips" };
+    private static string SafeTable(string t) =>
+        UndoTables.Contains(t) ? t : throw new InvalidOperationException($"undo: unknown table '{t}'");
+    private static string SafeCol(string c) =>
+        System.Text.RegularExpressions.Regex.IsMatch(c, "^[a-z_]+$") ? c : throw new InvalidOperationException($"undo: bad column '{c}'");
+    private static object JsonValue(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.Null => DBNull.Value,
+        JsonValueKind.Number => e.TryGetInt64(out var l) ? l : e.GetDouble(),
+        JsonValueKind.True => 1L,
+        JsonValueKind.False => 0L,
+        _ => e.GetString() ?? "",
+    };
 
     private void DeletePreference(string key) => Execute("DELETE FROM preferences WHERE key = $1", Normalize(key));
     private void DeleteAlias(string term) => Execute("DELETE FROM aliases WHERE term = $1", Normalize(term));

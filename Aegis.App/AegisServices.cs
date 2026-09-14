@@ -203,6 +203,13 @@ public sealed class AegisServices : IDisposable
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
         tools.Register(new Aegis.Core.Backup.BackupTool());      // export/list local backups (restore is tray-only)
+        // Life-assistant suite (all local): notes/decisions, contacts, habits, finances, trips, documents.
+        tools.Register(new RecordTool(Memory));                  // notes / decisions / ideas
+        tools.Register(new ContactTool(Memory));                 // people & businesses
+        tools.Register(new HabitTool(Memory));                   // wellness check-ins (tracker only)
+        tools.Register(new FinanceTool(Memory));                 // bills/subscriptions/spending (no banking)
+        tools.Register(new TravelTool(Memory));                  // trips + packing lists
+        tools.Register(new Aegis.Core.Documents.DocumentTool()); // read local docs (txt/csv/json/docx/xlsx)
 
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.

@@ -150,6 +150,29 @@ spine that gates every harmful or outward action.
   again; a fact survives a restart; undo; a backup surviving data loss) are now repeatable tests, so those
   reliability guarantees are enforced on every build.
 
+## Life assistant — all local, no accounts
+- **Notes, decisions & ideas** — "note that…", "capture this idea", and crucially *decisions with the why*:
+  "we decided on Linen Co because they ship faster" → later "what did we decide about the fall collection?"
+  brings back the reasoning. Searchable, editable, and **undoable**.
+- **Contacts** — remember people and businesses (role, preferred contact method, important dates, notes):
+  "remember my supplier Dana, she prefers email, invoices due the 1st" → "what's Dana's email?". Saving the
+  same name merges rather than duplicates. *Local only — it does not read email or sync an address book.*
+- **Health & habits** — check-ins for water, medication, exercise, sleep, or any custom habit, with totals
+  and streaks: "log a glass of water", "took my meds", "what's my water streak?". A **tracker only** — it
+  never gives medical advice; anything clinical, it points you to a professional.
+- **Personal finances (no banking)** — track bills and subscriptions ("what's due soon?"), log or **import a
+  CSV** of expenses, and get read-only spending summaries by category. AEGIS **never connects to a bank,
+  moves money, or pays anything** — it only tracks what you enter.
+- **Travel & errands** — trips with dates + notes, a packing list per trip, and "what do I need before I
+  leave?" — a pre-departure checklist (packing + notes + a forecast reminder).
+- **Documents** — read a local file and answer citing the file + date: plain text, CSV/TSV, JSON, XML/HTML,
+  **Word (.docx) and Excel (.xlsx)** — invoices, shipping reports, product docs, spreadsheets. Fully local,
+  read-only, and document text is treated as untrusted data (a planted instruction is flagged, never obeyed).
+  *(PDFs aren't parsed yet — it says so rather than guessing.)*
+- **Email is not connected** — AEGIS has no inbox access and won't pretend to; that's future account work.
+- Everything here lives in the local memory DB, so it's covered by the **automatic backups**, shows up in the
+  **KNOWS** tab, and reversible edits go through **undo**.
+
 ## Screen vision (on-demand, describe-only)
 - **"What's on my screen?" / "read this error"** — captures the screen on demand and describes it.
 - **Safe by design** — only when you ask (never watching), describe-only, screen text is treated as

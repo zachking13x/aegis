@@ -68,11 +68,86 @@ public partial class KnowledgeView : UserControl
                    .ToList(),
             "No reminders set. \"Remind me to call the vet at 3pm.\"");
 
+        // Notes / decisions / ideas.
+        var records = _memory.RecentRecords(null, 8);
+        Section("NOTES & DECISIONS", "say \"note that…\" or \"we decided…\"",
+            records.Select(r => ($"[{r.Kind}] {r.Title}", r.Body.Length > 0 ? Shorten(r.Body) : r.Ts.ToLocalTime().ToString("MMM d"))).ToList(),
+            "Nothing captured yet. I'll remember notes, decisions (with the why), and ideas.");
+
+        // People & businesses.
+        var contacts = _memory.AllContacts();
+        Section("CONTACTS", "people & businesses I remember",
+            contacts.Take(12).Select(c => (c.Name, ContactLine(c))).ToList(),
+            "No contacts yet — \"remember my supplier Dana, she prefers email\".");
+
+        // Today's wellness check-ins + streaks.
+        var habits = _memory.DistinctHabits(30);
+        Section("HEALTH & HABITS", "today's check-ins (tracker only)",
+            habits.Select(h => (h.ToUpperInvariant(), HabitLine(h))).ToList(),
+            "No check-ins tracked. \"Log a glass of water\", \"took my meds\".");
+
+        // Bills + spending.
+        Section("BILLS & SPENDING", "no banking — only what you enter", FinanceRows(),
+            "No bills or expenses tracked. \"Track my Netflix subscription\", \"log $40 on groceries\".");
+
+        // Trips.
+        var trips = _memory.UpcomingTrips();
+        Section("TRIPS", "upcoming trips + packing",
+            trips.Select(t => (t.Name, TripLine(t))).ToList(),
+            "No trips planned. \"Planning a trip to Denver March 3 to 7\".");
+
         // How much of our talk it's keeping.
         var turns = _conversation?.Count ?? 0;
         Section("CONVERSATION MEMORY", "searchable across restarts",
             new List<(string, string)> { ("ARCHIVED TURNS", turns == 0 ? "none yet" : $"{turns} turns of our chat") },
             "");
+    }
+
+    private static string Shorten(string s) => s.Length <= 70 ? s : s[..70] + "…";
+
+    private static string ContactLine(MemoryStore.Contact c)
+    {
+        var bits = new List<string>();
+        if (c.Role.Length > 0) bits.Add(c.Role);
+        if (c.ContactMethod.Length > 0) bits.Add(c.ContactMethod);
+        if (c.Dates.Length > 0) bits.Add(c.Dates);
+        return bits.Count > 0 ? string.Join(" · ", bits) : "—";
+    }
+
+    private string HabitLine(string habit)
+    {
+        var total = _memory!.HabitTotalOn(habit);
+        var streak = _memory.HabitStreak(habit);
+        var t = total == Math.Floor(total) ? ((long)total).ToString() : total.ToString("0.#");
+        return total > 0
+            ? $"{t} today" + (streak > 1 ? $" · {streak}-day streak" : "")
+            : (streak > 1 ? $"{streak}-day streak" : "none today");
+    }
+
+    private List<(string, string)> FinanceRows()
+    {
+        var rows = new List<(string, string)>();
+        if (_memory is null) return rows;
+        var bills = _memory.AllBills();
+        if (bills.Count > 0)
+        {
+            var monthly = bills.Where(b => b.Cadence == "monthly").Sum(b => b.Amount);
+            rows.Add(("BILLS", $"{bills.Count} tracked" + (monthly > 0 ? $" · ${monthly:0.##}/mo" : "")));
+            var due = _memory.BillsDueWithin(14);
+            if (due.Count > 0) rows.Add(("DUE SOON", string.Join(", ", due.Select(d => $"{d.Bill.Name} {d.Due:MMM d}"))));
+        }
+        var (total, byCat) = _memory.SpendingSummary(30);
+        if (total > 0)
+            rows.Add(("SPENT (30d)", $"${total:0.##}" + (byCat.Count > 0 ? $" · top: {byCat[0].Category} ${byCat[0].Amount:0.##}" : "")));
+        return rows;
+    }
+
+    private static string TripLine(MemoryStore.Trip t)
+    {
+        var bits = new List<string>();
+        if (t.Destination.Length > 0) bits.Add($"→ {t.Destination}");
+        if (t.Start.Length > 0) bits.Add(DateTime.TryParse(t.Start, out var s) ? s.ToString("MMM d") : t.Start);
+        return bits.Count > 0 ? string.Join(" ", bits) : "—";
     }
 
     private static string StepPreview(IReadOnlyList<string>? steps)

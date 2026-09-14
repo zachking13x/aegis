@@ -492,6 +492,12 @@ tools.Register(new FindFileTool(fileIndex));
 tools.Register(new CaptureClipboardTool(memory, () => null));
 tools.Register(new ListCapturesTool(memory));
 tools.Register(new Aegis.Core.Backup.BackupTool());     // export/list local backups
+tools.Register(new RecordTool(memory));                 // notes / decisions / ideas
+tools.Register(new ContactTool(memory));                // people & businesses
+tools.Register(new HabitTool(memory));                  // wellness check-ins (tracker only)
+tools.Register(new FinanceTool(memory));                // bills/subscriptions/spending (no banking)
+tools.Register(new TravelTool(memory));                 // trips + packing lists
+tools.Register(new Aegis.Core.Documents.DocumentTool()); // read local docs
 var modes = new ModeManager(memory, cmd => { var ok = router.TryMatch(cmd, out var r); return (ok, r); });
 tools.Register(new ManageModesTool(modes));
 
