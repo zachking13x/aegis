@@ -25,6 +25,7 @@ public sealed class AegisServices : IDisposable
     public MicCapture Mic { get; }
     public ConversationController Controller { get; }
     public MemoryStore Memory { get; }
+    public Aegis.Core.Memory.ConversationStore Conversation { get; private set; } = null!; // persisted chat transcript
     public BrowserBridge Browser { get; }
     public ProactiveRecall Proactive { get; }
     public StartupLearner StartupLearner { get; }
@@ -48,6 +49,9 @@ public sealed class AegisServices : IDisposable
 
     /// <summary>Set by the App; the router calls it for "switch to X theme" (returns null if not a theme).</summary>
     public Func<string, string?>? ThemeChangeRequested { get; set; }
+
+    /// <summary>Set by the App; "show my schedule" pops the cockpit's Schedule tab.</summary>
+    public Action? ShowScheduleRequested { get; set; }
 
     // TASK-HAND1: phone hand-off. The last desk reply is queued for the phone (picked up on its next
     // /status poll, which it already does). PendingHandoff is surfaced via BuildStatus; RecordPhonePoll
@@ -166,12 +170,15 @@ public sealed class AegisServices : IDisposable
         tools.Register(new SelfReportTool(Diagnostics, Memory, Usage)); // TASK-T1 "how are you running?"
         tools.Register(new Aegis.Core.Store.StoreReportTool()); // TASK-46 read-only analytics
         tools.Register(new ListsTool(Memory));                  // TASK-LIFE2 named lists (grocery/to-do/custom)
+        tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
+        tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
         tools.Register(new Aegis.Core.Household.AnnaHomeTool(Memory));   // TASK-ANNA1 manual arrival trigger
         tools.Register(new Aegis.Core.Household.AnnaUpdateTool(Memory)); // TASK-ANNA2/3/4 messages/medicine/schedule
         tools.Register(new RememberAliasTool(Memory));
         tools.Register(new RememberPreferenceTool(Memory));
         tools.Register(new SaveRoutineTool(Memory));
         tools.Register(new RecallTool(Memory));
+        tools.Register(new Aegis.Core.Memory.RecallConversationTool(Conversation)); // search past chats
         tools.Register(new RecentActionsTool(Memory));
         tools.Register(new ForgetTool(Memory));
         tools.Register(new SaveStartupRoutineTool(StartupLearner));
@@ -203,7 +210,8 @@ public sealed class AegisServices : IDisposable
             setOverlay: v => OverlayToggleRequested?.Invoke(v),
             exitMode: m => modeRef?.Exit(m) ?? "Modes aren't ready yet.",
             handoffToPhone: HandoffToPhone,
-            setTheme: name => ThemeChangeRequested?.Invoke(name));
+            setTheme: name => ThemeChangeRequested?.Invoke(name),
+            showSchedule: () => ShowScheduleRequested?.Invoke());
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).
         liveContext.ContextAdaptEnabled = () => settings.ContextAdaptationEnabled;
@@ -216,7 +224,8 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage);
+        Conversation = new Aegis.Core.Memory.ConversationStore(); // persists chat across restarts
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).
@@ -226,7 +235,7 @@ public sealed class AegisServices : IDisposable
         Mic.SetDevice(settings.MicDeviceId);
         _stt = new WhisperStt();
 
-        Controller = new ConversationController(Mic, _stt, Brain, Router, Tts, Usage, Proactive, StartupLearner, Diagnostics);
+        Controller = new ConversationController(Mic, _stt, Brain, Router, Tts, Usage, Proactive, StartupLearner, Diagnostics, Conversation);
         controllerRef = Controller;
 
         // TASK-L1/L2: apply the user's tuned wake sensitivity + listen window.

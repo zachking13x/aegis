@@ -28,6 +28,8 @@ public sealed class Settings
 
     // TASK-MORN1: warm morning boot sequence (greeting + weather + yesterday's notes + launch offer).
     public bool MorningSequenceSpoken { get; set; } = true;  // false = still show the card, just don't talk
+
+    public bool PhonePushEnabled { get; set; } = true;       // push reminders/timers/alerts to the phone (Pushover); keys in SecretStore
     public string MorningSalutation { get; set; } = "sir";   // customizable ("Good morning, <salutation>")
     public DateTime LastMorningSequence { get; set; } = DateTime.MinValue; // once-per-day guard
     public double WakeThreshold { get; set; } = 0.4;        // TASK-L1: wake-word sensitivity (lower = more sensitive)

@@ -69,11 +69,14 @@ public class StartupLearnerTests : IDisposable
     {
         _memory = new MemoryStore(_dbPath);
         _learner = new StartupLearner(_memory);
-        // Three separate days with the same cluster.
-        _memory.RecordBootCluster("2026-06-10", ["Spotify", "Code", "Discord"]);
-        _memory.RecordBootCluster("2026-06-11", ["Spotify", "Code", "Discord"]);
-        _memory.RecordBootCluster("2026-06-12", ["Spotify", "Code", "Discord"]);
+        // Three separate RECENT days with the same cluster (relative to today so the 14-day lookback
+        // window always covers them — hardcoded dates rot once the calendar moves past the window).
+        _memory.RecordBootCluster(Day(-1), ["Spotify", "Code", "Discord"]);
+        _memory.RecordBootCluster(Day(-2), ["Spotify", "Code", "Discord"]);
+        _memory.RecordBootCluster(Day(-3), ["Spotify", "Code", "Discord"]);
     }
+
+    private static string Day(int offset) => DateTime.UtcNow.AddDays(offset).ToString("yyyy-MM-dd");
 
     [Fact]
     public void Proactive_off_never_suggests()
@@ -113,8 +116,8 @@ public class StartupLearnerTests : IDisposable
     public void Two_days_is_not_enough()
     {
         using var fresh = new MemoryStore(Path.Combine(Path.GetTempPath(), $"aegis-sl2-{Guid.NewGuid():N}.db"));
-        fresh.RecordBootCluster("2026-06-10", ["Spotify", "Code"]);
-        fresh.RecordBootCluster("2026-06-11", ["Spotify", "Code"]);
+        fresh.RecordBootCluster(Day(-1), ["Spotify", "Code"]);
+        fresh.RecordBootCluster(Day(-2), ["Spotify", "Code"]);
         Assert.Null(new StartupLearner(fresh).TryGetSuggestion(proactiveEnabled: true));
     }
 

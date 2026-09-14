@@ -65,6 +65,9 @@ spine that gates every harmful or outward action.
   to-do?", "remove milk", "clear my list", "what lists do I have?". Stored locally, persists across days.
 - **Timers & alarms** — "set a 10-minute timer", "alarm for 3pm", "how much time left?", "cancel the pasta
   timer". Counts down and alerts (spoken + tray) when done. Rock-solid while the PC is on.
+- **Weekly schedule** — give AEGIS your week in plain language ("Wednesday I have a meeting at 10, gym Friday
+  at 6") and it stores each event, dated + timed. Ask "what's on my schedule today?" / "what's my week look
+  like?", or clear a day. The **morning brief reads today's events with times** automatically.
 - **Quick answers** — "what's the weather", "convert 2 cups to ml", "how many ounces in a pound", quick facts
   and web lookups — answered aloud, with conversational follow-ups.
 
@@ -87,10 +90,21 @@ spine that gates every harmful or outward action.
   *Honest limit:* they surface (spoken / cockpit) only while the PC is on — not a phone push when it's
   asleep/off, so don't lean on one like a phone alarm for a critical bill. AEGIS says so when it matters.
 - **Morning boot greeting** — on the first boot of the day, AEGIS wakes up with you: "Good morning, sir"
-  (time-aware, the salutation's customizable), today's weather, yesterday's notes + reminders due, then
-  *offers to launch your usual apps* (yes by voice runs them). Once per day (a midday restart won't repeat
-  it), spoken **and** shown as a cockpit card; on DND or with the spoken greeting toggled off (tray →
-  "Morning greeting"), it shows the card silently instead.
+  (time-aware, the salutation's customizable), today's **weather — current temp *and* the day's high**,
+  **today's schedule with times**, yesterday's notes + reminders due, then *offers to launch your usual
+  apps* (yes by voice runs them). Once per day (a midday restart won't repeat it), spoken **and** shown as a
+  cockpit card; on DND or with the spoken greeting toggled off (tray → "Morning greeting"), shows silently.
+- **Schedule** — tell it your week in plain language ("Tuesday I work 9 to 5, gym at 6; Friday band night");
+  it stores dated, timed events (work shifts as ranges, e.g. 9am–5pm). Ask any day naturally — "what's on
+  today?", "what do I work Wednesday?", "how's my week look?" — **"show me my schedule"** pops a visual
+  **SCHEDULE tab** (week ahead, today highlighted), and you can **fix a single event** ("remove just the gym
+  from Tuesday") without wiping the day. The morning brief reads that day's events automatically.
+- **Remembers your conversations** — what you and AEGIS talked about persists across restarts (chat is saved
+  locally and reloaded on launch), it keeps more of the current conversation in mind, and it can **search
+  back** through old chats ("what did I say about the band schedule?") beyond what's still in view.
+- **Learns as it goes** — when you mention a durable fact (a person, place, habit, preference), AEGIS quietly
+  remembers it *without* being told "remember", so it gets to know you over time. It skips one-off/transient
+  things and never saves secrets it wasn't given. Everything stays local.
 - **Learned startup** — notices your daily boot apps, *offers* to save a routine (never silent); the launch
   offer rides the morning greeting and listens for your spoken yes/no.
 - **Routine keeps up with you** — once a startup routine exists, AEGIS keeps watching; if you start
@@ -152,6 +166,12 @@ spine that gates every harmful or outward action.
   both ways. Works home and away over Tailscale, no new network surface.
 - **Hand-off** — "continue on my phone" pushes the last reply to the phone, which speaks it; continue there.
   Graceful if the phone isn't connected (it's queued for when you open the page).
+- **Push notifications (Pushover)** — reminders, timers/alarms, and proactive alerts push to your phone as
+  real lock-screen notifications, even with the AEGIS page closed and off your tailnet. Also on demand:
+  "ping my phone that X" / "test my phone notifications". One-time setup in tray → **Phone notifications**
+  (install the Pushover app, paste your two keys — stored DPAPI-encrypted, never in the repo). *Honest
+  limit:* the PC must be on and online to send — a notification while the PC is asleep/off still needs a
+  cloud scheduler (parked). Toggle off anytime without deleting the keys.
 
 ## Updates
 - **Winget updates** — lists what's upgradable; installs only what you name and approve (never games).

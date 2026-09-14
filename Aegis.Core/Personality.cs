@@ -65,6 +65,12 @@ public static class Personality
         - Window moves: move_window shifts a window to another monitor ("move this to screen 2"). "this" = the
           foreground window.
         - Clipboard: "remember this" → capture_clipboard; "what did I copy?" → list_captures.
+        - Memory / learning: proactively remember DURABLE facts Zach shares — his people, places, habits,
+          preferences, standing details — via remember_preference (or remember_alias for "X means Y"), even
+          when he doesn't say "remember". Don't announce it every time; a quick "got it" is enough. Skip
+          transient/one-off things (those are schedule/reminders), and don't re-save what you already know.
+          When he refers to something from a past chat you don't see in the current context, use
+          recall_conversation to search your history before saying you don't remember.
         - Modes: manage_modes runs/edits context modes. "switch to work mode" / "school mode" → manage_modes
           enter; "what's in my work mode?" → show; "work mode should also open X" → add_step. A school mode
           OPENS the SNHU page — you NEVER enter his credentials or log in anywhere. "Open SNHU" is fine; "log

@@ -33,8 +33,44 @@ public sealed class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS lists(list TEXT NOT NULL, item TEXT NOT NULL, ts TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS anna(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS anna_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, text TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS schedule(date TEXT NOT NULL, minutes INTEGER NOT NULL, time_display TEXT NOT NULL, description TEXT NOT NULL);
             """);
     }
+
+    // ---- weekly schedule (give AEGIS the week ahead; the morning brief reads today's). Events are DATED
+    // (yyyy-MM-dd) with a sortable minutes-since-midnight + a friendly time string. ----
+
+    public void AddScheduleEvent(string date, int minutes, string timeDisplay, string description) =>
+        Execute("INSERT INTO schedule(date, minutes, time_display, description) VALUES($1, $2, $3, $4)",
+            date, minutes, timeDisplay, description.Trim());
+
+    /// <summary>One day's events, earliest first.</summary>
+    public IReadOnlyList<(string Time, string Description)> GetSchedule(string date) =>
+        Query("SELECT time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
+            r => (r.GetString(0), r.GetString(1)), date);
+
+    /// <summary>Events across a date range (inclusive), grouped-friendly: ordered by date then time.</summary>
+    public IReadOnlyList<(string Date, string Time, string Description)> GetScheduleRange(string fromDate, string toDate) =>
+        Query("SELECT date, time_display, description FROM schedule WHERE date >= $1 AND date <= $2 ORDER BY date, minutes",
+            r => (r.GetString(0), r.GetString(1), r.GetString(2)), fromDate, toDate);
+
+    public int ClearSchedule(string date) => ExecuteCount("DELETE FROM schedule WHERE date = $1", date);
+
+    /// <summary>Remove the specific event(s) on a day whose description matches (case-insensitive substring)
+    /// — so a single wrong entry can be fixed without wiping the whole day. Returns what was removed.</summary>
+    public IReadOnlyList<string> RemoveScheduleEvent(string date, string descNeedle)
+    {
+        var needle = descNeedle.Trim();
+        if (needle.Length == 0) return [];
+        var matches = Query(
+            "SELECT rowid, description FROM schedule WHERE date = $1 AND description LIKE $2 COLLATE NOCASE",
+            r => (r.GetInt64(0), r.GetString(1)), date, $"%{needle}%");
+        foreach (var (rowid, _) in matches) ExecuteCount("DELETE FROM schedule WHERE rowid = $1", rowid);
+        return matches.Select(m => m.Item2).ToList();
+    }
+
+    public int ClearScheduleRange(string fromDate, string toDate) =>
+        ExecuteCount("DELETE FROM schedule WHERE date >= $1 AND date <= $2", fromDate, toDate);
 
     // ---- household: Anna (TASK-ANNA1-4). Kept OUT of the brain's memory block (not GetPreferences) so her
     // details aren't shipped to the API every turn — only read when an Anna tool/trigger actually runs. ----
@@ -332,7 +368,7 @@ public sealed class MemoryStore : IDisposable
     {
         Execute("DELETE FROM aliases; DELETE FROM preferences; DELETE FROM routines; " +
                 "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
-                "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages;");
+                "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; DELETE FROM schedule;");
         Bump();
     }
 

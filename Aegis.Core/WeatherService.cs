@@ -10,7 +10,7 @@ public sealed class WeatherService
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
 
-    public readonly record struct Weather(double TempC, string Description, string City);
+    public readonly record struct Weather(double TempC, string Description, string City, double? HighC = null, double? LowC = null);
 
     private static readonly Dictionary<int, string> WmoCodes = new()
     {
@@ -34,13 +34,22 @@ public sealed class WeatherService
             var city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
 
             var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:0.00}&longitude={lon:0.00}" +
-                      "&current=temperature_2m,weather_code";
+                      "&current=temperature_2m,weather_code" +
+                      "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1";
             using var wxDoc = JsonDocument.Parse(await _http.GetStringAsync(url, ct));
-            var current = wxDoc.RootElement.GetProperty("current");
+            var root = wxDoc.RootElement;
+            var current = root.GetProperty("current");
             var temp = current.GetProperty("temperature_2m").GetDouble();
             var code = current.GetProperty("weather_code").GetInt32();
 
-            return new Weather(temp, WmoCodes.GetValueOrDefault(code, "—"), city);
+            double? high = null, low = null;
+            if (root.TryGetProperty("daily", out var daily))
+            {
+                if (daily.TryGetProperty("temperature_2m_max", out var hi) && hi.GetArrayLength() > 0) high = hi[0].GetDouble();
+                if (daily.TryGetProperty("temperature_2m_min", out var lo) && lo.GetArrayLength() > 0) low = lo[0].GetDouble();
+            }
+
+            return new Weather(temp, WmoCodes.GetValueOrDefault(code, "—"), city, high, low);
         }
         catch
         {

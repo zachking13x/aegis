@@ -122,13 +122,15 @@ public sealed class ConversationController : IDisposable
     private readonly ProactiveRecall? _proactive;
     private readonly StartupLearner? _startupLearner;
     private readonly Diag.DiagnosticsStore? _diag;   // TASK-T1 self-telemetry (report only)
+    private readonly Memory.ConversationStore? _conversation; // persisted transcript for cross-restart memory
     private bool _captureFromWake;                    // last capture came from the wake word?
     private bool _healthFlagged;                      // proactive health surfaced this session?
 
     public ConversationController(
         MicCapture mic, WhisperStt stt, Brain brain, LocalIntentRouter router,
         ITtsEngine tts, UsageLogger usage, ProactiveRecall? proactive = null,
-        StartupLearner? startupLearner = null, Diag.DiagnosticsStore? diag = null)
+        StartupLearner? startupLearner = null, Diag.DiagnosticsStore? diag = null,
+        Memory.ConversationStore? conversation = null)
     {
         _mic = mic;
         _stt = stt;
@@ -139,6 +141,7 @@ public sealed class ConversationController : IDisposable
         _proactive = proactive;
         _startupLearner = startupLearner;
         _diag = diag;
+        _conversation = conversation;
 
         _mic.FrameAvailable += OnMicFrame;
         _mic.Level += level => MicLevel?.Invoke(level);
@@ -173,12 +176,17 @@ public sealed class ConversationController : IDisposable
             {
                 _brain.LastCommand = text;
                 LocalReply?.Invoke(ack);
+                _conversation?.Append("user", text);
+                _conversation?.Append("assistant", ack);
                 _diag?.RecordTurn("remote", routed: true, null, null, null, watch.ElapsedMilliseconds, ok: true);
                 return new RemoteResult(AppendProactive(ack), false, null);
             }
 
             var reply = await _brain.ConverseAsync(text);
+            if (string.IsNullOrWhiteSpace(reply)) reply = "Got it."; // model ran a tool, no prose — don't send blank
             _brain.LastCommand = text;
+            _conversation?.Append("user", text);
+            _conversation?.Append("assistant", reply);
             _diag?.RecordTurn("remote", routed: false, null, watch.ElapsedMilliseconds, null, watch.ElapsedMilliseconds, ok: true);
             AssistantDelta?.Invoke(reply); // show it in the desk log as a complete bubble
 
@@ -389,6 +397,7 @@ public sealed class ConversationController : IDisposable
 
     private async Task RunTurnAsync(string text, long? sttMs)
     {
+        var userText = text; // the user's actual words, before any startup-offer rewrite — for the transcript
         _turnCts = new CancellationTokenSource();
         var ct = _turnCts.Token;
         var gateHeld = false;
@@ -449,6 +458,8 @@ public sealed class ConversationController : IDisposable
                 // the same way the brain path does, so it doesn't ask and then go deaf.
                 ArmFollowUpIfQuestion(ack);
                 LastReply = ack;
+                _conversation?.Append("user", userText);   // persist so AEGIS remembers across restarts
+                _conversation?.Append("assistant", ack);
                 StatusLine?.Invoke($"{(sttMs is not null ? $"{sttMs}ms STT | " : "")}local route | 0 tokens");
                 _diag?.RecordTurn("desktop", routed: true, sttMs, null,
                     firstAudioMs >= 0 ? firstAudioMs : null, turnWatch.ElapsedMilliseconds, ok: true);
@@ -497,6 +508,15 @@ public sealed class ConversationController : IDisposable
                 _tts.SpeakingStarted -= OnSpeakingStarted;
             }
 
+            // If the model just ran a tool and returned no prose (e.g. it silently saved a fact), don't
+            // leave the chat blank — give a short acknowledgment.
+            if (reply.Length == 0)
+            {
+                reply.Append("Got it.");
+                AssistantDelta?.Invoke("Got it.");
+                if (SpeakEnabled) { try { await _tts.SpeakAsync(Single("Got it."), ct); } catch { } }
+            }
+
             _brain.LastCommand = text;
             var sttNote = sttMs is not null ? $"{sttMs}ms STT | " : "";
             var audioNote = firstAudioMs >= 0 ? $"{firstAudioMs}ms to audio | " : "";
@@ -509,6 +529,8 @@ public sealed class ConversationController : IDisposable
             // the reply after it finishes speaking. Same rule as the router path above.
             ArmFollowUpIfQuestion(reply.ToString());
             LastReply = reply.ToString();
+            _conversation?.Append("user", userText);       // persist the exchange (cross-restart memory)
+            _conversation?.Append("assistant", reply.ToString());
             MaybeProactive();
         }
         catch (OperationCanceledException)

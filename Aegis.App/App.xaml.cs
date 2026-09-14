@@ -40,6 +40,21 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Catch UI-thread exceptions that would otherwise flash a crash dialog and vanish — LOG them to a
+        // file so a "an error popped up and closed too fast to read" report is actually diagnosable, and
+        // keep the app alive instead of dying.
+        DispatcherUnhandledException += (_, ex) =>
+        {
+            try
+            {
+                System.IO.File.AppendAllText(
+                    System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "error.log"),
+                    $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {ex.Exception}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch { }
+            ex.Handled = true; // don't take the whole app down over one handler blowing up
+        };
+
         // Launch marker: stamp every process start (time + args) FIRST, before anything that
         // could throw — so an autostart launch is provable after a reboot (compare to boot
         // time) even if startup later crashes. Best-effort; never blocks startup.
@@ -124,6 +139,12 @@ public partial class App : Application
         _services.OverlayToggleRequested += on => Dispatcher.Invoke(() => SetOverlayEnabled(on));
         // TASK-THEME0: "switch to <theme> theme" by voice.
         _services.ThemeChangeRequested = SetThemeByName;
+        // "show my schedule" — bring the cockpit up on its Schedule tab.
+        _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
+        {
+            ShowMainWindow();
+            _cockpitWindow?.ShowSchedule();
+        });
 
         _services.Cockpit.Start(); // TASK-M1: keep vitals live for the dashboard AND the phone /status
 
@@ -170,7 +191,7 @@ public partial class App : Application
         // TASK-INT3: proactive alerts (opt-in per category; DND/idle-aware; cooled down).
         _proactiveWatcher = new ProactiveWatcher(_settings, _services, FreeToSpeak,
             m => _ = _services.Tts.SpeakAsync(OneLine(m), System.Threading.CancellationToken.None),
-            (title, msg) => _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info));
+            (title, msg) => { _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info); PushToPhone(msg, title); });
         _proactiveWatcher.Start();
 
         // TASK-38: observe the boot-window app cluster so AEGIS keeps learning the startup routine. We tag
@@ -403,9 +424,18 @@ public partial class App : Application
     private void FireReminder(string text)
     {
         _trayIcon?.ShowBalloonTip("AEGIS — reminder", text, BalloonIcon.Info);
+        PushToPhone($"⏰ {text}", "AEGIS — reminder");
         var c = _services?.Controller;
         if (c is { SpeakEnabled: true, State: Aegis.Core.AssistantState.Idle })
             _ = _services!.Tts.SpeakAsync(OneLine($"Reminder: {text}"), System.Threading.CancellationToken.None);
+    }
+
+    // Real phone push (Pushover) so a reminder/alert reaches the phone even with the AEGIS page closed.
+    // Best-effort + opt-in: no-op unless the user enabled it AND saved their keys. PC must be on to send.
+    private void PushToPhone(string message, string? title = null)
+    {
+        if (_settings.PhonePushEnabled && Aegis.Core.Notify.PhonePush.Configured)
+            _ = Aegis.Core.Notify.PhonePush.SendAsync(message, title);
     }
 
     // TASK-LIFE4: a timer/alarm fired. Tray balloon ALWAYS (shows even over a game — it's expected, you
@@ -418,6 +448,7 @@ public partial class App : Application
             ? $"{named} — {Aegis.Core.Reminders.SetReminderTool.FormatWhen(t.DueUtc.ToLocalTime())}"
             : (t.Label.Length > 0 ? $"\"{t.Label}\" timer is up." : "Timer's up.");
         _trayIcon?.ShowBalloonTip(isAlarm ? "AEGIS — alarm ⏰" : "AEGIS — timer ⏲", balloon, BalloonIcon.Info);
+        PushToPhone((isAlarm ? "⏰ " : "⏲ ") + balloon, isAlarm ? "AEGIS — alarm" : "AEGIS — timer");
 
         var c = _services?.Controller;
         if (c is { SpeakEnabled: true } && !c.IsDnd)
@@ -772,6 +803,27 @@ public partial class App : Application
         var phoneVoiceSetup = new WpfMenuItem { Header = "Phone voice setup…" };
         phoneVoiceSetup.Click += (_, _) => ShowPhoneVoiceSetup();
 
+        // Phone push notifications (Pushover): set up keys, toggle, or send a test.
+        var phonePush = new WpfMenuItem { Header = "Phone notifications" };
+        var phonePushSetup = new WpfMenuItem { Header = "Set up (Pushover)…" };
+        // Defer so the tray context menu FULLY closes before any dialog opens — otherwise the click
+        // passes through and instantly dismisses the first dialog.
+        phonePushSetup.Click += (_, _) =>
+            Dispatcher.BeginInvoke(new Action(SetUpPhonePush), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var phonePushEnabled = new WpfMenuItem
+        { Header = "Enabled", IsCheckable = true, IsChecked = _settings.PhonePushEnabled };
+        phonePushEnabled.Click += (_, _) => { _settings.PhonePushEnabled = phonePushEnabled.IsChecked; _settings.Save(); };
+        var phonePushTest = new WpfMenuItem { Header = "Send a test" };
+        phonePushTest.Click += async (_, _) =>
+        {
+            if (!Aegis.Core.Notify.PhonePush.Configured) { MessageBox.Show("Set up your Pushover keys first.", "AEGIS"); return; }
+            var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Test from AEGIS — phone notifications are working. 📲", "AEGIS");
+            MessageBox.Show(ok ? "Sent! Check your phone." : "Couldn't reach Pushover — check the keys and your connection.", "AEGIS");
+        };
+        phonePush.Items.Add(phonePushSetup);
+        phonePush.Items.Add(phonePushEnabled);
+        phonePush.Items.Add(phonePushTest);
+
         // TASK-17b: proactive recall is opt-in; memory is always inspectable + wipeable.
         var proactive = new WpfMenuItem
         {
@@ -854,6 +906,7 @@ public partial class App : Application
         menu.Items.Add(regenToken);
         menu.Items.Add(browserSetup);
         menu.Items.Add(phoneVoiceSetup);
+        menu.Items.Add(phonePush);
         menu.Items.Add(clearMemory);
         menu.Items.Add(diagnostics);
         menu.Items.Add(autoStart);
@@ -1086,6 +1139,68 @@ public partial class App : Application
             Process.Start(new ProcessStartInfo("https://login.tailscale.com/admin/dns") { UseShellExecute = true });
     }
 
+    // Collect the two Pushover credentials, store them DPAPI-encrypted, and fire a test push. The dialogs
+    // are shown TOPMOST + centered so they can't get buried behind the browser (and every step is logged so
+    // a "an error flashed and vanished" report is diagnosable).
+    private async void SetUpPhonePush()
+    {
+        void Log(string s)
+        {
+            try
+            {
+                System.IO.File.AppendAllText(System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "error.log"),
+                    $"{DateTime.Now:HH:mm:ss} [push-setup] {s}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        try
+        {
+            Log("entered");
+            // NOTE: no intro MessageBox — shown straight off a tray click it auto-dismisses (the click
+            // passes through and closes it). Go directly to the key dialogs, exactly like the ElevenLabs
+            // key flow that works. The two hints below tell Zach where each key comes from.
+            var tokenDlg = new KeyWindow("Pushover API token",
+                "From pushover.net/apps/build (your 'AEGIS' app). Stored DPAPI-encrypted; only ever sent to Pushover.")
+            { Topmost = true, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+            Log("showing token dialog");
+            var tok = tokenDlg.ShowDialog();
+            Log($"token dialog result={tok}");
+            if (tok != true || string.IsNullOrWhiteSpace(tokenDlg.ApiKey)) return;
+
+            var userDlg = new KeyWindow("Pushover user key",
+                "Your User Key from the pushover.net dashboard (identifies your phone). Stored DPAPI-encrypted.")
+            { Topmost = true, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+            Log("showing user dialog");
+            var usr = userDlg.ShowDialog();
+            Log($"user dialog result={usr}");
+            if (usr != true || string.IsNullOrWhiteSpace(userDlg.ApiKey)) return;
+
+            Log("saving keys");
+            if (!SecretStore.Set(Aegis.Core.Notify.PhonePush.TokenKey, tokenDlg.ApiKey.Trim())
+                || !SecretStore.Set(Aegis.Core.Notify.PhonePush.UserKey, userDlg.ApiKey.Trim()))
+            {
+                ShowSecretWarning("Couldn't save the Pushover keys — the secret store isn't writable right now.");
+                return;
+            }
+            _settings.PhonePushEnabled = true;
+            _settings.Save();
+
+            Log("sending test");
+            var ok = await Aegis.Core.Notify.PhonePush.SendAsync("AEGIS is now connected to your phone. 📲", "AEGIS");
+            Log($"test sent ok={ok}");
+            MessageBox.Show(ok
+                ? "Saved and tested — check your phone for the test notification. Reminders, timers, and alerts will now push here too (while the PC is on)."
+                : "Keys saved, but the test push didn't go through. Double-check the token + user key and your connection, then use \"Phone notifications → Send a test\".",
+                "AEGIS — Phone notifications", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            Log("EXCEPTION: " + ex);
+            MessageBox.Show("Setup hit an error: " + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private void TogglePremiumVoice(WpfMenuItem item)
     {
         if (!item.IsChecked)
@@ -1172,20 +1287,25 @@ public partial class App : Application
         _settings.StatusOverlayVisible = on;
         _settings.Save();
         if (_statusOverlayMenuItem is not null) _statusOverlayMenuItem.IsChecked = on;
-        if (on) _statusOverlay?.Show();
-        else _statusOverlay?.Hide();
+        try { if (on) _statusOverlay?.Show(); else _statusOverlay?.Hide(); }
+        catch (InvalidOperationException) { /* window mid-close — safe no-op */ }
     }
 
     // The overlay and the home base are different surfaces: show the HUD only while the
     // cockpit is out of the way (minimized/hidden — i.e. you're in a game), never on top of it.
     private void SyncOverlay()
     {
-        if (_cockpitWindow is null || _services is null) return;
-        // Metrics run continuously (TASK-M1: the phone /status stays live even while the
-        // cockpit is minimized during a game) — SyncOverlay only manages the HUD surface.
-        var active = _cockpitWindow.IsVisible && _cockpitWindow.WindowState != WindowState.Minimized;
-        if (active) _hudWindow?.Hide();
-        else if (_settings.HudVisible) _hudWindow?.Show();
+        // Bail during teardown: this fires from the cockpit's IsVisibleChanged, which ALSO fires as windows
+        // close on shutdown — and Show()/Hide() on an already-closed window throws (the "quick error that
+        // flashed and vanished"). Guard + swallow the mid-close race.
+        if (IsExiting || _cockpitWindow is null || _services is null) return;
+        try
+        {
+            var active = _cockpitWindow.IsVisible && _cockpitWindow.WindowState != WindowState.Minimized;
+            if (active) _hudWindow?.Hide();
+            else if (_settings.HudVisible) _hudWindow?.Show();
+        }
+        catch (InvalidOperationException) { /* a window was mid-close — showing/hiding it is a safe no-op */ }
     }
 
     // TASK-MORN1: the "wake up to your assistant" moment. Once per day on the first boot: greeting →
@@ -1206,8 +1326,9 @@ public partial class App : Application
         var c = _services!.Controller;
         var greeting = MorningGreeting();
         var weather = await MorningWeatherLineAsync();
+        var schedule = MorningScheduleLine();
         var notes = MorningNotesLine();
-        var body = string.Join(" ", new[] { greeting, weather, notes }.Where(s => s.Length > 0));
+        var body = string.Join(" ", new[] { greeting, weather, schedule, notes }.Where(s => s.Length > 0));
 
         var steps = _services.Memory.GetRoutine("startup");
         var hasRoutine = steps is { Count: > 0 };
@@ -1248,12 +1369,19 @@ public partial class App : Application
             {
                 var f = (int)Math.Round(x.TempC * 9 / 5 + 32);
                 var city = string.IsNullOrWhiteSpace(x.City) ? "" : $" in {x.City}";
-                return $"It's {f} and {x.Description.ToLowerInvariant()}{city} today.";
+                var high = x.HighC is { } hc ? $", with a high of {(int)Math.Round(hc * 9 / 5 + 32)}" : "";
+                return $"It's currently {f} and {x.Description.ToLowerInvariant()}{city}{high} today.";
             }
         }
         catch { /* weather is best-effort — skip the line if it fails */ }
         return "";
     }
+
+    // TASK-SCHED: today's schedule, read in the morning brief with times.
+    private string MorningScheduleLine() =>
+        Aegis.Core.Schedule.ScheduleHelper.DayLine(
+            _services!.Memory, DateTime.Today.ToString("yyyy-MM-dd"),
+            "On your schedule today:", sayEmpty: false);
 
     // Yesterday's captured notes + any reminders due today/overdue — the "here's what was on your plate."
     private string MorningNotesLine()

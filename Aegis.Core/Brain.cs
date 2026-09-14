@@ -14,9 +14,11 @@ namespace Aegis.Core;
 public sealed class Brain(
     AnthropicClient client, ToolRegistry tools, SpendGuard guard,
     AppResolver? appResolver = null, MemoryStore? memory = null,
-    LiveContext? liveContext = null, UsageLogger? usage = null)
+    LiveContext? liveContext = null, UsageLogger? usage = null,
+    ConversationStore? conversation = null)
 {
-    private const int MaxHistory = 12;   // R1: enforce in code, not hope
+    private const int MaxHistory = 40;   // R1: enforce in code, not hope (raised for more working memory)
+    private const int SeedCount = 20;    // prior-conversation turns reloaded from disk at startup (≤ MaxHistory)
     private const int MaxToolHops = 8;   // runaway tool-loop backstop
 
     // 26c: computed once per session so the system prompt stays byte-identical
@@ -29,7 +31,23 @@ public sealed class Brain(
     private int _memoryBlockVersion = -1;
 
     private sealed record Msg(string Role, object Content, bool IsPlainUserText);
-    private readonly List<Msg> _messages = [];
+
+    // Seed history from the persisted transcript so AEGIS remembers the last conversation across restarts.
+    // Only clean text turns are restored (no tool_use/tool_result internals), starting from a user turn so
+    // the message sequence stays valid.
+    private readonly List<Msg> _messages = SeedFrom(conversation);
+
+    private static List<Msg> SeedFrom(ConversationStore? conversation)
+    {
+        var seeded = new List<Msg>();
+        if (conversation is null) return seeded;
+        foreach (var e in conversation.LoadRecent(SeedCount))
+        {
+            if (seeded.Count == 0 && e.Role != "user") continue; // must open on a user turn
+            seeded.Add(new Msg(e.Role, e.Text, e.Role == "user"));
+        }
+        return seeded;
+    }
 
     public string? LastCommand { get; set; }
 
@@ -109,18 +127,29 @@ public sealed class Brain(
         if (resp.StopReason == "pause_turn")
             return true; // server-side tool (web_search) paused; re-send to resume
 
-        if (resp.StopReason != "tool_use")
-            return false;
-
+        // Answer EVERY tool_use block present — keyed on the blocks, NOT on stop_reason. A turn truncated
+        // at max_tokens can still carry tool_use blocks (stop_reason "max_tokens"); leaving them unanswered
+        // strands the assistant message and every later request 400s ("tool_use ids without tool_result").
+        // A block cut off mid-generation still gets a matched (error) result so the pairing always holds.
         var results = new List<object>();
         foreach (var block in resp.Content)
         {
-            if (block.GetProperty("type").GetString() != "tool_use") continue;
-            var id = block.GetProperty("id").GetString()!;
-            var name = block.GetProperty("name").GetString()!;
-            var (result, isError) = await tools.ExecuteAsync(name, block.GetProperty("input"));
+            if (!block.TryGetProperty("type", out var tp) || tp.GetString() != "tool_use") continue;
+            if (!block.TryGetProperty("id", out var idEl) || idEl.GetString() is not { } id) continue;
+
+            string result;
+            bool isError;
+            if (block.TryGetProperty("name", out var nameEl) && block.TryGetProperty("input", out var inputEl))
+                (result, isError) = await tools.ExecuteAsync(nameEl.GetString()!, inputEl);
+            else
+                (result, isError) = ("That tool call was cut off by the length limit — try again.", true);
+
             results.Add(new { type = "tool_result", tool_use_id = id, content = result, is_error = isError });
         }
+
+        if (results.Count == 0)
+            return false; // a plain text answer (possibly truncated) — no tools to answer, we're done
+
         _messages.Add(new Msg("user", results, false));
         return true;
     }
@@ -223,6 +252,8 @@ public sealed class Brain(
             .Select(b => b.GetProperty("text").GetString())
             .Where(t => !string.IsNullOrWhiteSpace(t));
         var text = string.Join("\n", parts).Trim();
-        return text.Length > 0 ? text : "(no text in response)";
+        // The model sometimes runs a tool and returns NO prose (e.g. it silently saved a fact). Give a
+        // natural acknowledgment instead of a blank/placeholder reply.
+        return text.Length > 0 ? text : "Got it.";
     }
 }

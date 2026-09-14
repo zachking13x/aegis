@@ -23,6 +23,7 @@
                 <views:DiagnosticsView x:Name="DiagPanel" Visibility="Collapsed" />
                 <views:VoiceView x:Name="VoicePanel" Visibility="Collapsed" />
                 <views:ThemeView x:Name="ThemePanel" Visibility="Collapsed" />
+                <views:ScheduleView x:Name="SchedulePanel" Visibility="Collapsed" />
             </Grid>
 
             <!-- left nav rail -->

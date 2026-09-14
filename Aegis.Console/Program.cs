@@ -462,12 +462,15 @@ tools.Register(new Aegis.Core.Briefing.DailyBriefingTool(
     reminderStore, memory));
 tools.Register(new Aegis.Core.Store.StoreReportTool());
 tools.Register(new ListsTool(memory));                  // TASK-LIFE2 named lists
+tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover)
+tools.Register(new Aegis.Core.Schedule.ScheduleTool(memory)); // weekly schedule
 tools.Register(new Aegis.Core.Household.AnnaHomeTool(memory));   // TASK-ANNA1
 tools.Register(new Aegis.Core.Household.AnnaUpdateTool(memory)); // TASK-ANNA2/3/4
 tools.Register(new RememberAliasTool(memory));
 tools.Register(new RememberPreferenceTool(memory));
 tools.Register(new SaveRoutineTool(memory));
 tools.Register(new RecallTool(memory));
+tools.Register(new Aegis.Core.Memory.RecallConversationTool(new Aegis.Core.Memory.ConversationStore())); // search past chats
 tools.Register(new RecentActionsTool(memory));
 tools.Register(new ForgetTool(memory));
 var startupLearner = new StartupLearner(memory);

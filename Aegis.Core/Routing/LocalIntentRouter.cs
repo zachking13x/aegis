@@ -30,9 +30,14 @@ public sealed class LocalIntentRouter
         MemoryStore? memory = null, WindowTool? window = null, Action<bool>? setDnd = null,
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
-        Func<string, string?>? setTheme = null)
+        Func<string, string?>? setTheme = null, Action? showSchedule = null)
     {
         _memory = memory;
+
+        // "show me my schedule" — deterministic, zero-token: pop the cockpit's Schedule tab.
+        if (showSchedule is not null)
+            Add(@"^(show|open|pull up|bring up|see|view)( me)?( my| the)? (schedule|calendar|week|agenda)$",
+                _ => { showSchedule(); return "Here's your schedule."; });
 
         // TASK-THEME0: "switch to <theme> theme" changes the look by voice (returns null → brain if it
         // isn't actually a known theme, so it doesn't swallow unrelated "theme" talk).

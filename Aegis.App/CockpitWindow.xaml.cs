@@ -19,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice, Theme }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Theme }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -112,6 +112,7 @@ public partial class CockpitWindow : Window
         DiagPanel.Bind(services.Diagnostics, services.Memory, services.Usage);
         VoicePanel.Bind(services.Tts, services.Controller, services.Mic, settings, saveSettings);
         ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker
+        SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
         SetOverlayChecked(settings.HudVisible); // TASK-M2 initial state
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
@@ -135,8 +136,12 @@ public partial class CockpitWindow : Window
         AddNav(View.Chat, "▤", "CHAT");
         AddNav(View.Diagnostics, "◈", "DIAG");
         AddNav(View.Voice, "♪", "VOICE");
+        AddNav(View.Schedule, "▦", "SCHED");
         AddNav(View.Theme, "◑", "THEME");
     }
+
+    /// <summary>Bring the cockpit's Schedule tab up (used by "show my schedule").</summary>
+    public void ShowSchedule() => ShowView(View.Schedule);
 
     private void AddNav(View view, string glyph, string label)
     {
@@ -172,9 +177,11 @@ public partial class CockpitWindow : Window
         ChatPanel.Visibility = view == View.Chat ? Visibility.Visible : Visibility.Collapsed;
         DiagPanel.Visibility = view == View.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
         VoicePanel.Visibility = view == View.Voice ? Visibility.Visible : Visibility.Collapsed;
+        SchedulePanel.Visibility = view == View.Schedule ? Visibility.Visible : Visibility.Collapsed;
         ThemePanel.Visibility = view == View.Theme ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
+        if (view == View.Schedule) SchedulePanel.Refresh(); // always show the latest events
         if (view == View.Chat) ChatPanel.FocusInput();
 
         // nav highlight

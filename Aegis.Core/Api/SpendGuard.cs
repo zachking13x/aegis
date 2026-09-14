@@ -11,5 +11,8 @@ public sealed class SpendGuard(UsageLogger usage)
 
     public bool IsOverDailyBudget => usage.CostToday() >= DailyBudgetUsd;
 
-    public int MaxTokens => IsOverDailyBudget ? 256 : 1024;
+    // 2048 leaves room for a batch of tool calls (e.g. adding a whole week's schedule at once) without
+    // truncating mid-turn — a truncated tool_use turn used to poison the history. Output is billed per
+    // token USED, so short answers cost the same as before; only genuinely long/tool-heavy turns use more.
+    public int MaxTokens => IsOverDailyBudget ? 256 : 2048;
 }

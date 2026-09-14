@@ -34,8 +34,12 @@ public sealed class RememberPreferenceTool(MemoryStore memory) : ITool
 {
     public string Name => "remember_preference";
     public string Description =>
-        "Permanently remember a user preference, stated explicitly ('remember I like my volume at 25 at night'). " +
-        "Only call when explicitly asked to remember — never infer preferences from conversation.";
+        "Permanently remember a DURABLE fact or preference about Zach or his life — his people (Anna, Jay, " +
+        "Tanner…), places, habits, likes/dislikes, recurring details, standing decisions. Call it whenever he " +
+        "states something lasting, EVEN WITHOUT him saying 'remember' (e.g. 'Jay's school starts at 6:30', 'the " +
+        "shop wifi is bluefox42', 'I hate mornings'). Do NOT save transient/one-off stuff (today's mood, a " +
+        "single event — that's the schedule/reminders), and don't re-save something already known. Use a short, " +
+        "stable key so it can be updated later.";
     public object InputSchema => new
     {
         type = "object",

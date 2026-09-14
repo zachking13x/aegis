@@ -1,0 +1,23 @@
+<UserControl x:Class="Aegis.App.Views.ScheduleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Consolas">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
+            <TextBlock Text="SCHEDULE" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
+                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+            </TextBlock>
+            <TextBlock Text="your week ahead — just say &quot;add …&quot;, &quot;clear …&quot;, or &quot;what do I work Wednesday?&quot;"
+                       Foreground="{StaticResource TextDimBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Days" Margin="2,0,0,0" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>
