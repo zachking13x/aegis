@@ -205,7 +205,13 @@ spine that gates every harmful or outward action.
   light on the GPU.
 
 ## Dashboards & monitoring
-- **HUD cockpit** — fullscreen radial dashboard: CPU/GPU/RAM/disk/network/weather/now-playing, live gauges.
+- **Command Deck** — the home cockpit: a top command bar ("What can I do for you?"), a left rail, five live
+  system gauges (CPU/GPU/MEMORY/DISK/NETWORK with rings + sparklines), a central animated orb with recent
+  chat and a mic ring that mirrors the voice state, a right column (**AGENDA** from your schedule with a
+  next-event countdown, **TASK FOCUS**, and **ENVIRONMENT** — weather with humidity/wind/UV), and a bottom
+  **DAY RHYTHM** rail (morning brief → focus block → next event → evening recap). All wired to real, local
+  data; the agenda is your local schedule (calendar sync is future account work).
+- **HUD cockpit (legacy radial)** — the original fullscreen radial dashboard is kept behind the Command Deck.
 - **Game overlay** — click-through HUD that floats over fullscreen games.
 - **Status overlay** — a tiny always-on pill that shows AEGIS's state at a glance (idle / listening /
   thinking / speaking) without the full cockpit open. Floats over any screen, drag to position (remembered),

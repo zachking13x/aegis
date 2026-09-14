@@ -114,6 +114,19 @@ public partial class CockpitWindow : Window
         ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker
         SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
         KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what AEGIS knows" trust view
+        // Command Deck (home surface) — live data + its own nav/top bar drive the cockpit's ShowView/window ops.
+        DeckPanel.Bind(services.Cockpit, services.Controller, services.Memory, services.Conversation, settings,
+            text => services.Controller.SubmitTextAsync(text),
+            onHome: () => ShowView(View.Dashboard),
+            onChat: () => ShowView(View.Chat),
+            onCalendar: () => ShowView(View.Schedule),
+            onFiles: () => ShowView(View.Knowledge),      // no dedicated Files view yet — Knowledge is the nearest
+            onKnowledge: () => ShowView(View.Knowledge),
+            onSettings: () => ShowView(View.Theme),
+            minimize: () => WindowState = WindowState.Minimized,
+            maximizeToggle: () => Monitors.FillWindow(this, Monitors.ContainingWindow(this)),
+            close: Hide,
+            drag: DragDeck);
         SetOverlayChecked(settings.HudVisible); // TASK-M2 initial state
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
@@ -194,6 +207,15 @@ public partial class CockpitWindow : Window
         if (view == View.Knowledge) KnowledgePanel.Refresh(); // always reflect what's stored right now
         if (view == View.Chat) ChatPanel.FocusInput();
 
+        // The Command Deck is the always-present home backdrop; refresh it when returning home and keep its
+        // nav rail highlight in sync with whichever sub-view is up.
+        if (dash) DeckPanel.RefreshAll();
+        DeckPanel.SetActiveNav(view switch
+        {
+            View.Chat => "chat", View.Schedule => "calendar", View.Knowledge => "knowledge",
+            View.Theme => "settings", _ => "home",
+        });
+
         // nav highlight
         foreach (var (v, b) in _nav)
         {
@@ -267,6 +289,15 @@ public partial class CockpitWindow : Window
     private void OnHeaderDrag(object sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed) return;
+        try { DragMove(); } catch { /* not in a draggable state */ }
+        var mon = Monitors.ContainingWindow(this);
+        Monitors.FillWindow(this, mon);
+        _app.PersistCockpitMonitor(mon.DeviceName);
+    }
+
+    // Command Deck top-bar drag → move between monitors, then snap-fill + remember (same as the legacy handle).
+    private void DragDeck()
+    {
         try { DragMove(); } catch { /* not in a draggable state */ }
         var mon = Monitors.ContainingWindow(this);
         Monitors.FillWindow(this, mon);

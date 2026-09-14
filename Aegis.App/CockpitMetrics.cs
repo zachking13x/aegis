@@ -19,7 +19,8 @@ public sealed record CockpitSnapshot(
     DateTime Now,
     double? WeatherTempC, string WeatherDesc,
     string NowPlaying,
-    IReadOnlyList<string> ActionFeed);
+    IReadOnlyList<string> ActionFeed,
+    double? WeatherHumidity = null, double? WeatherWindKph = null, double? WeatherUv = null);
 
 /// <summary>
 /// TASK-41/42: aggregates all live sources on a throttled UI timer. Hardware/net/disk/
@@ -99,7 +100,8 @@ public sealed class CockpitMetrics
             DateTime.Now,
             _cachedWeather?.TempC, _cachedWeather is { } w ? $"{w.Description}, {w.City}" : "—",
             _nowPlaying,
-            feed);
+            feed,
+            _cachedWeather?.Humidity, _cachedWeather?.WindKph, _cachedWeather?.Uv);
         Last = snapshot;
         Updated?.Invoke(snapshot);
     }

@@ -10,7 +10,8 @@ public sealed class WeatherService
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
 
-    public readonly record struct Weather(double TempC, string Description, string City, double? HighC = null, double? LowC = null);
+    public readonly record struct Weather(double TempC, string Description, string City, double? HighC = null,
+        double? LowC = null, double? Humidity = null, double? WindKph = null, double? Uv = null);
 
     private static readonly Dictionary<int, string> WmoCodes = new()
     {
@@ -34,13 +35,17 @@ public sealed class WeatherService
             var city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
 
             var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:0.00}&longitude={lon:0.00}" +
-                      "&current=temperature_2m,weather_code" +
+                      "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,uv_index" +
                       "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1";
             using var wxDoc = JsonDocument.Parse(await _http.GetStringAsync(url, ct));
             var root = wxDoc.RootElement;
             var current = root.GetProperty("current");
             var temp = current.GetProperty("temperature_2m").GetDouble();
             var code = current.GetProperty("weather_code").GetInt32();
+            double? Cur(string k) => current.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+            var humidity = Cur("relative_humidity_2m");
+            var wind = Cur("wind_speed_10m");
+            var uv = Cur("uv_index");
 
             double? high = null, low = null;
             if (root.TryGetProperty("daily", out var daily))
@@ -49,7 +54,7 @@ public sealed class WeatherService
                 if (daily.TryGetProperty("temperature_2m_min", out var lo) && lo.GetArrayLength() > 0) low = lo[0].GetDouble();
             }
 
-            return new Weather(temp, WmoCodes.GetValueOrDefault(code, "—"), city, high, low);
+            return new Weather(temp, WmoCodes.GetValueOrDefault(code, "—"), city, high, low, humidity, wind, uv);
         }
         catch
         {
