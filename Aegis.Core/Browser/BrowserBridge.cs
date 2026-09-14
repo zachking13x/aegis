@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 
@@ -24,15 +26,28 @@ public sealed class BrowserBridge : IDisposable
 
     public void Start() => _ = Task.Run(AcceptLoopAsync);
 
+    // Create the pipe with a DACL that grants ONLY the current user — not "Everyone".
+    private static NamedPipeServerStream CreateRestrictedPipe()
+    {
+        var security = new PipeSecurity();
+        using var me = WindowsIdentity.GetCurrent();
+        security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(
+            PipeName, PipeDirection.InOut, maxNumberOfServerInstances: 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous,
+            inBufferSize: 0, outBufferSize: 0, pipeSecurity: security);
+    }
+
     private async Task AcceptLoopAsync()
     {
         while (!_lifetime.IsCancellationRequested)
         {
             try
             {
-                var pipe = new NamedPipeServerStream(
-                    PipeName, PipeDirection.InOut, maxNumberOfServerInstances: 1,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                // SEC hardening: restrict the pipe to THIS Windows user only, so no other local account /
+                // sandboxed process can connect and feed AEGIS forged browser responses. The Chrome native
+                // host runs as the same user, so it's unaffected.
+                var pipe = CreateRestrictedPipe();
                 await pipe.WaitForConnectionAsync(_lifetime.Token);
                 _pipe = pipe;
                 // Park until the host disconnects (detected on next failed request),

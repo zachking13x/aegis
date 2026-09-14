@@ -17,6 +17,106 @@ using var hardware = new HardwareMonitor();
 var stats = new SystemStatsTool(hardware);
 using var memory = new MemoryStore();
 
+// Reminder forensics: was a reminder ever actually STORED, and was set_reminder ever CALLED?
+// dotnet run -- --reminders
+if (args.Length >= 1 && args[0] == "--reminders")
+{
+    var db = System.IO.Path.Combine(AegisPaths.DataDir, "reminders.db");
+    Console.WriteLine($"reminders.db: {db}  (exists {System.IO.File.Exists(db)})");
+    if (System.IO.File.Exists(db))
+    {
+        using var cn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Mode=ReadOnly;Pooling=False");
+        cn.Open();
+        using var cmd = cn.CreateCommand();
+        cmd.CommandText = "SELECT id, text, due_utc, fired FROM reminders ORDER BY id";
+        using var r = cmd.ExecuteReader();
+        var n = 0;
+        while (r.Read())
+        {
+            Console.WriteLine($"  #{r.GetInt64(0)}  fired={r.GetInt32(3)}  due_utc={r.GetString(2)}  :: {r.GetString(1)}");
+            n++;
+        }
+        Console.WriteLine($"  total rows: {n}");
+    }
+    Console.WriteLine("--- action_log entries mentioning 'reminder' (was the TOOL ever called?) ---");
+    var hits = memory.RecentActions(2000).Where(a => a.Tool.Contains("reminder", StringComparison.OrdinalIgnoreCase)
+                                                  || a.Input.Contains("remind", StringComparison.OrdinalIgnoreCase)).ToList();
+    foreach (var a in hits) Console.WriteLine($"  {a.Ts}  {a.Tool}  ok={a.Ok}  input={a.Input}");
+    if (hits.Count == 0) Console.WriteLine("  (none — set_reminder was never called)");
+    return;
+}
+
+// Memory health dump: what's actually persisted in memory.db (aliases/prefs/routines/lists/log/captures).
+// dotnet run -- --memory-dump
+if (args.Length >= 1 && args[0] == "--memory-dump")
+{
+    var aliases = memory.GetAliases();
+    Console.WriteLine($"aliases ({aliases.Count}):");       foreach (var (k, v) in aliases) Console.WriteLine($"  {k} = {v}");
+    var prefs = memory.GetPreferences();
+    Console.WriteLine($"preferences ({prefs.Count}):");     foreach (var (k, v) in prefs) Console.WriteLine($"  {k} = {v}");
+    var routines = memory.ListRoutines();
+    Console.WriteLine($"routines ({routines.Count}): {string.Join(", ", routines)}");
+    var lists = memory.GetListNames();
+    Console.WriteLine($"lists ({lists.Count}):");            foreach (var l in lists) Console.WriteLine($"  {l}: {string.Join(", ", memory.GetList(l))}");
+    var recent = memory.RecentActions(1000);
+    Console.WriteLine($"action_log rows (cap 1000 shown): {recent.Count}");
+    if (recent.Count > 0)
+    {
+        Console.WriteLine($"  newest: {recent[0].Ts}  {recent[0].Tool}");
+        Console.WriteLine($"  oldest shown: {recent[^1].Ts}  {recent[^1].Tool}");
+    }
+    var caps = memory.RecentCaptures(1000);
+    Console.WriteLine($"captures: {caps.Count}");
+    var clusters = memory.RecentBootClusters(60);
+    Console.WriteLine($"boot clusters (60d): {clusters.Count}");
+    foreach (var (day, apps) in clusters) Console.WriteLine($"  {day}: {string.Join(", ", apps)}");
+    return;
+}
+
+// TASK-38 diagnostic: why is/isn't the startup routine + prompt happening?
+// dotnet run -- --startup-status
+if (args.Length >= 1 && args[0] == "--startup-status")
+{
+    var routine = memory.GetRoutine("startup");
+    Console.WriteLine($"startup routine: {(routine is null ? "(NONE — nothing to launch, no prompt)" : string.Join(" | ", routine))}");
+
+    var clusters = memory.RecentBootClusters(14);
+    Console.WriteLine($"boot clusters recorded (last 14 days): {clusters.Count}  [need {StartupLearner.MinDays}+ days for an offer]");
+    foreach (var (day, apps) in clusters)
+        Console.WriteLine($"  {day}: {string.Join(", ", apps)}");
+
+    var dayCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    foreach (var (_, apps) in clusters)
+        foreach (var app in apps.Distinct(StringComparer.OrdinalIgnoreCase))
+            dayCounts[app] = dayCounts.GetValueOrDefault(app) + 1;
+    var stable = dayCounts.Where(kv => kv.Value >= StartupLearner.MinDays).Select(kv => $"{kv.Key}({kv.Value}d)").ToList();
+    Console.WriteLine($"stable cluster (apps on {StartupLearner.MinDays}+ days): {(stable.Count == 0 ? "(none yet)" : string.Join(", ", stable))}");
+
+    var decision = memory.GetDecision("startup-cluster");
+    Console.WriteLine($"learned decision: {(decision is { } d ? $"{d.Status} @ {d.Ts:yyyy-MM-dd}" : "(none)")}");
+    return;
+}
+
+// Ground-truth: what does AEGIS's OWN code read as the remote token (vs a raw DPAPI decrypt)?
+if (args.Length >= 1 && args[0] == "--token-check")
+{
+    var tok = Aegis.Core.Secrets.SecretStore.Get("remote_token");
+    Console.WriteLine($"SecretStore.State = {Aegis.Core.Secrets.SecretStore.State}");
+    Console.WriteLine($"remote_token via app code = {(string.IsNullOrEmpty(tok) ? "(EMPTY)" : tok)}");
+    Console.WriteLine($"file = {System.IO.Path.Combine(AegisPaths.DataDir, "secrets.dat")}");
+    return;
+}
+
+// Save/replace a named routine from the CLI: dotnet run -- --save-routine startup "open claude" "open vs"
+if (args.Length >= 3 && args[0] == "--save-routine")
+{
+    var name = args[1];
+    var steps = args.Skip(2).ToList();
+    memory.SaveRoutine(name, steps);
+    Console.WriteLine($"saved routine '{name}': {string.Join(" | ", steps)}");
+    return;
+}
+
 // Offline router check: dotnet run -- --test-router "utterance"
 if (args.Length >= 1 && args[0] == "--test-router")
 {
@@ -46,6 +146,23 @@ if (args.Length >= 1 && args[0] == "--dump-sensors")
     }
     foreach (var hw in computer.Hardware) Dump(hw, "");
     computer.Close();
+    return;
+}
+
+// Read-only peek at FocusLens's real DailySummaries for the last 5 days.
+// dotnet run -- --focuslens
+if (args.Length >= 1 && args[0] == "--focuslens")
+{
+    var fl = new Aegis.Core.FocusLens.FocusLensReader();
+    Console.WriteLine($"db exists: {fl.DatabaseExists}");
+    for (var i = 0; i < 5; i++)
+    {
+        var d = DateOnly.FromDateTime(DateTime.Now).AddDays(-i);
+        var day = fl.Day(d);
+        Console.WriteLine(day is null
+            ? $"{d}: (no row)"
+            : $"{d}: score={day.FocusScore} prod={day.ProductiveSeconds}s dist={day.DistractingSeconds}s switches={day.SwitchCount} deepBlocks={day.DeepWorkBlocks}");
+    }
     return;
 }
 
@@ -325,8 +442,28 @@ tools.Register(new OpenUrlTool(memory));
 tools.Register(new CheckUpdatesTool(new WingetUpdates()));
 tools.Register(new ApplyUpdateTool(new WingetUpdates(), confirmGate));
 tools.Register(new InstallAppTool(new WingetUpdates(), confirmGate));
+tools.Register(new ReadFileTool());
+tools.Register(new ListDirectoryTool());
+tools.Register(new WriteFileTool(confirmGate));
+tools.Register(new DeleteFileTool(confirmGate));
+var reminderStore = new Aegis.Core.Reminders.ReminderStore();
+tools.Register(new Aegis.Core.Reminders.SetReminderTool(reminderStore));
+tools.Register(new Aegis.Core.Reminders.ListRemindersTool(reminderStore));
+tools.Register(new Aegis.Core.Reminders.CancelReminderTool(reminderStore));
+var timerStore = new Aegis.Core.Timers.TimerStore();                 // TASK-LIFE4
+tools.Register(new Aegis.Core.Timers.SetTimerTool(timerStore));
+tools.Register(new Aegis.Core.Timers.TimerStatusTool(timerStore));
+tools.Register(new Aegis.Core.Timers.CancelTimerTool(timerStore));
 tools.Register(new Aegis.Core.Diag.SelfReportTool(new Aegis.Core.Diag.DiagnosticsStore(), memory, usage));
+var flReader = new Aegis.Core.FocusLens.FocusLensReader();
+tools.Register(new Aegis.Core.FocusLens.FocusLensReportTool(flReader));
+tools.Register(new Aegis.Core.Briefing.DailyBriefingTool(
+    new Aegis.Core.Briefing.BriefingComposer(hardware, new Aegis.Core.Diag.DiagnosticsStore(), memory, usage, flReader),
+    reminderStore, memory));
 tools.Register(new Aegis.Core.Store.StoreReportTool());
+tools.Register(new ListsTool(memory));                  // TASK-LIFE2 named lists
+tools.Register(new Aegis.Core.Household.AnnaHomeTool(memory));   // TASK-ANNA1
+tools.Register(new Aegis.Core.Household.AnnaUpdateTool(memory)); // TASK-ANNA2/3/4
 tools.Register(new RememberAliasTool(memory));
 tools.Register(new RememberPreferenceTool(memory));
 tools.Register(new SaveRoutineTool(memory));
@@ -341,6 +478,18 @@ tools.Register(new Aegis.Core.Confirm.ConfirmSelfTestTool(confirmGate));
 var liveContext = new LiveContext();
 var router = new LocalIntentRouter(resolver, volume, media, stats, memory, window,
     setDnd: _ => { }, openUrl: new OpenUrlTool(memory));
+
+// Parity with the App composition root for the new MODES/SEARCH/CLIP tools (move_window is WPF-only).
+var fileIndex = new FileIndex(FileIndex.DefaultRoots);
+tools.Register(new QueryHistoryTool(memory, flReader)); // TASK-INT1
+tools.Register(new DevTool(confirmGate));               // TASK-INT4
+tools.Register(new EnterGameModeTool(resolver));
+tools.Register(new FindFileTool(fileIndex));
+tools.Register(new CaptureClipboardTool(memory, () => null));
+tools.Register(new ListCapturesTool(memory));
+var modes = new ModeManager(memory, cmd => { var ok = router.TryMatch(cmd, out var r); return (ok, r); });
+tools.Register(new ManageModesTool(modes));
+
 var brain = new Brain(client, tools, guard, resolver, memory, liveContext, usage);
 
 // Live SSE check: dotnet run -- --test-stream "prompt" (prints chunked sentences, no audio)

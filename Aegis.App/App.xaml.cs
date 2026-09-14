@@ -20,11 +20,17 @@ public partial class App : Application
     private TaskbarIcon? _trayIcon;
     private AegisServices? _services;
     private HudWindow? _hudWindow;
+    private StatusOverlayWindow? _statusOverlay;
     private CockpitWindow? _cockpitWindow;
     private HotkeyManager? _hotkeys;
     private WpfMenuItem? _overlayMenuItem;
+    private WpfMenuItem? _statusOverlayMenuItem;
     private RemoteServer? _remoteServer;
     private BootObserver? _bootObserver;
+    private ReminderService? _reminderService;
+    private TimerService? _timerService;
+    private BriefingScheduler? _briefingScheduler;
+    private ProactiveWatcher? _proactiveWatcher;
     private string? _remoteToken;
     private Settings _settings = new();
 
@@ -33,6 +39,17 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Launch marker: stamp every process start (time + args) FIRST, before anything that
+        // could throw — so an autostart launch is provable after a reboot (compare to boot
+        // time) even if startup later crashes. Best-effort; never blocks startup.
+        try
+        {
+            System.IO.File.WriteAllText(
+                System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "last_launch.txt"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  args=[{string.Join(' ', e.Args)}]  pid={Environment.ProcessId}");
+        }
+        catch { /* marker is diagnostics-only */ }
 
         // TASK-H1: surface secret-store faults visibly (balloon once the tray exists,
         // a modal box before then). Set before the first secret read below.
@@ -82,6 +99,17 @@ public partial class App : Application
         // TASK-34/36: HUD is a SEPARATE overlay surface (floats over games), not part of the
         // home base. SyncOverlay() shows it only when the cockpit is minimized/hidden.
         _hudWindow = new HudWindow(_services.Controller, _settings.HudCorner);
+        _hudWindow.ApplyTheme(_services.Theme.Active);          // TASK-THEME0 overlay matches the theme
+        _hudWindow.SetAnimation(_settings.OverlayAnimation);
+        _services.Theme.Changed += t => Dispatcher.Invoke(() => _hudWindow?.ApplyTheme(t)); // live reskin
+
+        // Always-on status pill: a tiny "is it listening / talking" badge you can keep over any screen
+        // WITHOUT the cockpit. Independent of the game overlay above and of SyncOverlay's game gating.
+        _statusOverlay = new StatusOverlayWindow(_services.Controller, _settings, () => _settings.Save(),
+            () => SetStatusOverlayEnabled(false));
+        _statusOverlay.ApplyTheme(_services.Theme.Active);
+        _services.Theme.Changed += t => Dispatcher.Invoke(() => _statusOverlay?.ApplyTheme(t));
+        if (_settings.StatusOverlayVisible) _statusOverlay.Show();
 
         // TASK-C1: the cockpit is the home base — radial dashboard + Chat/Diagnostics/Voice.
         _cockpitWindow = new CockpitWindow(_services, this, _settings, () => _settings.Save());
@@ -92,6 +120,10 @@ public partial class App : Application
         {
             if (on) ShowMainWindow(); else _cockpitWindow.WindowState = WindowState.Minimized;
         });
+        // TASK-MODE1: mode steps + voice ("overlay off") drive the same overlay toggle as the tray/hotkey.
+        _services.OverlayToggleRequested += on => Dispatcher.Invoke(() => SetOverlayEnabled(on));
+        // TASK-THEME0: "switch to <theme> theme" by voice.
+        _services.ThemeChangeRequested = SetThemeByName;
 
         _services.Cockpit.Start(); // TASK-M1: keep vitals live for the dashboard AND the phone /status
 
@@ -123,44 +155,168 @@ public partial class App : Application
         EnsureResumeTask();
         EnsureAutostart();
 
-        // TASK-38: observe the boot-window app cluster (only acts if we started near boot).
-        _bootObserver = new BootObserver(_services.StartupLearner, TimeSpan.FromMinutes(10));
-        _bootObserver.Start();
+        // Real reminders: poll + announce when due (tray balloon + speak if idle).
+        _reminderService = new ReminderService(_services.Reminders, FireReminder);
+        _reminderService.Start();
+        _timerService = new TimerService(_services.Timers, FireTimer); // TASK-LIFE4
+        _timerService.Start();
+
+        // TASK-R1: 3x-daily briefing. Starts after the tray + cockpit exist (delivery needs both).
+        LoadLastBriefing(); // re-show the most recent summary so a restart doesn't lose it
+        _briefingScheduler = new BriefingScheduler(
+            _settings, _settings.Save, slot => DeliverBriefing(_services.Briefing.Compose(slot)));
+        _briefingScheduler.Start();
+
+        // TASK-INT3: proactive alerts (opt-in per category; DND/idle-aware; cooled down).
+        _proactiveWatcher = new ProactiveWatcher(_settings, _services, FreeToSpeak,
+            m => _ = _services.Tts.SpeakAsync(OneLine(m), System.Threading.CancellationToken.None),
+            (title, msg) => _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info));
+        _proactiveWatcher.Start();
+
+        // TASK-38: observe the boot-window app cluster so AEGIS keeps learning the startup routine. We tag
+        // logon launches with --autostart (Startup shortcut) / --minimized (resume task); either means
+        // "started at logon" → record, regardless of the (Fast-Startup-unreliable) uptime clock.
+        var launchedAtLogon = e.Args.Contains("--autostart") || e.Args.Contains("--minimized");
+        // Upgrade an already-installed Startup shortcut so it carries --autostart from now on (idempotent).
+        if (StartupManager.IsEnabled) StartupManager.SetEnabled(true, _settings.StartMinimized);
+        _bootObserver = new BootObserver(_services.StartupLearner, TimeSpan.FromMinutes(15));
+        _bootObserver.Start(launchedAtLogon);
 
         // TASK-C2: boot to the cockpit unless asked to stay in the tray (autostart/resume
         // ensure-launch, or the "start minimized" option).
         var startHidden = e.Args.Contains("--minimized") || _settings.StartMinimized;
         if (!startHidden)
-        {
             ShowCockpit();
-            MaybeShowStartupPrompt();
-        }
+        // TASK-MORN1: the warm morning sequence (greeting + weather + yesterday's notes + the launch offer)
+        // fires once per day on the first boot. It must run REGARDLESS of whether the cockpit is shown — at a
+        // real PC boot AEGIS is launched minimized — so it doesn't need a visible cockpit.
+        MaybeRunMorningSequence();
         SyncOverlay();
     }
 
     private void StartRemoteServer()
     {
-        // TASK-19R: one bearer token, generated once, stored DPAPI like the API key.
-        _remoteToken = SecretStore.Get("remote_token");
-        if (string.IsNullOrWhiteSpace(_remoteToken))
+        // The token load is resilient to a not-yet-ready store at logon autostart (see below), so
+        // it can block briefly — run it off the UI thread, then finish on the dispatcher.
+        Task.Run(() =>
         {
-            // TASK-H1: never mint a token we can't persist, and never stand the server up
-            // with a phantom token if the store is unreadable — refuse and warn.
-            if (SecretStore.State == SecretStore.StoreState.Unreadable)
+            var (token, reason) = LoadRemoteTokenResilient();
+            Dispatcher.Invoke(() =>
             {
-                ShowSecretWarning("Phone remote is off: the secret store couldn't be read, so the access token can't be loaded or saved. Fix the store, then restart AEGIS.");
-                return;
-            }
-            _remoteToken = NewRemoteToken();
-            if (!SecretStore.Set("remote_token", _remoteToken))
+                if (!string.IsNullOrWhiteSpace(token)) { _remoteToken = token; StartListener(); }
+                // Whether or not we got a token yet, run the reconciler: it brings the server up (or
+                // rebinds it) to the file's token as soon as the store is readable — self-healing.
+                StartTokenReconciler();
+            });
+        });
+    }
+
+    // The secrets.dat token is the SOURCE OF TRUTH. This poller continuously makes the running server
+    // match it: if the file yields a token that differs from what the server is running (or the server
+    // isn't up yet), rebind to the file's token. It NEVER mints — so the phone's paired token can't be
+    // clobbered, and a server that somehow came up on a stale/wrong token self-corrects within ~15s
+    // (no re-scan). This is the backstop for the cold-boot "token changed" bug.
+    private System.Windows.Threading.DispatcherTimer? _tokenReconciler;
+    private void StartTokenReconciler()
+    {
+        if (_tokenReconciler is not null) return;
+        _tokenReconciler = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _tokenReconciler.Tick += async (_, _) =>
+        {
+            var fileTok = SecretStore.Get("remote_token");
+            if (string.IsNullOrWhiteSpace(fileTok)) return;            // can't read now — never mint, just wait
+
+            // SELF-VERIFY (cold-boot re-scan fix): it is NOT enough that the in-memory token matches the
+            // file and a server object exists — a server stranded at boot can be bound on a stale/empty
+            // token while the field claims otherwise (that's exactly the bug that forced a re-scan every
+            // reboot, and which the old equality check declared "healthy" forever). So actually ASK the
+            // live server, over loopback, whether it accepts the PAIRED token. Only that proves the phone
+            // can connect. If it can't, force a clean rebind to the file token. We NEVER mint here, so the
+            // paired token is never clobbered.
+            if (_remoteServer is not null && fileTok == _remoteToken
+                && await LoopbackAcceptsAsync(_settings!.RemotePort, fileTok)) return;
+
+            TokenLog($"reconcile: server not serving file token {Tok(fileTok)} (had {Tok(_remoteToken)}) — rebinding");
+            _remoteToken = fileTok;
+            if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
+            StartListener();
+        };
+        _tokenReconciler.Start();
+    }
+
+    // Does our OWN running server actually accept this token? A loopback GET /status with the bearer is
+    // the ground truth ("can the phone connect with this token?"). 200 = yes. Anything else (wrong token
+    // 401, no listener, etc.) = the server is NOT correctly serving the paired token and must be rebound.
+    // 429 (lockout) is treated as "needs rebind" too: a fresh RemoteServer instance starts with an empty
+    // lockout table, so rebinding also clears any self-inflicted loopback lockout.
+    private static async Task<bool> LoopbackAcceptsAsync(int port, string token)
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+            using var req = new System.Net.Http.HttpRequestMessage(
+                System.Net.Http.HttpMethod.Get, $"http://127.0.0.1:{port}/status");
+            req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+            using var resp = await http.SendAsync(req);
+            return resp.StatusCode == System.Net.HttpStatusCode.OK;
+        }
+        catch { return false; } // no listener / refused → not serving → rebind
+    }
+
+    // TASK-19R + boot-stability fix: the bearer token is generated ONCE and persisted (DPAPI).
+    // BUG this fixes: at logon autostart the secret store can be momentarily not-ready (profile /
+    // DPAPI / AV still settling), so a single Get returned empty, the old code assumed "first run,"
+    // minted a NEW token, and overwrote the good one — invalidating the paired phone every reboot.
+    // Now: retry the read; only ever mint when the store DECRYPTS FINE and the token is genuinely
+    // absent, or it's a true first run (no store file at all). If a store exists but won't read yet,
+    // wait and retry — never overwrite it.
+    private static (string? token, string? reason) LoadRemoteTokenResilient()
+    {
+        // NEVER MINT AT BOOT. The old code minted a new token when SecretsFileExists (File.Exists) was
+        // momentarily false at a cold boot — but at logon the profile/AppData can read as "not there yet"
+        // for a second even though the file exists, so it minted a NEW token the phone didn't have →
+        // re-scan every reboot. There is no legitimate boot-time reason to create a token: an existing
+        // install already has one (just wait for the store to read), and a TRUE first run mints on demand
+        // when you open the QR (store confirmed readable). So here we ONLY read, patiently, and return
+        // null if it isn't readable yet — the reconciler + ShowPhoneQr take it from there.
+        const int attempts = 60; // ~30s; reading is harmless, so be patient at a slow cold boot
+        for (var i = 0; i < attempts; i++)
+        {
+            var tok = SecretStore.Get("remote_token");
+            if (!string.IsNullOrWhiteSpace(tok))
             {
-                ShowSecretWarning("Phone remote is off: couldn't save a new access token to the secret store.");
-                return;
+                TokenLog($"boot load: read existing token {Tok(tok)} (attempt {i + 1}, state {SecretStore.State})");
+                return (tok, null);
             }
+            System.Threading.Thread.Sleep(500);
         }
 
-        StartListener();
+        TokenLog($"boot load: token NOT readable after {attempts} tries (state {SecretStore.State}, fileExists {SecretStore.SecretsFileExists}) — NOT minting");
+        return (null,
+            "Phone remote isn't up yet: AEGIS couldn't read its saved access token at startup and won't " +
+            "generate a new one (that would unpair your phone). It'll come up on its own once the store " +
+            "reads, or open 'Show phone QR' from the tray.");
     }
+
+    // Append-only token-decision trail (in %APPDATA%\Aegis\token.log) so a reboot that still misbehaves
+    // leaves EVIDENCE of exactly what happened to the token — load / reconcile / mint — instead of guesswork.
+    private static void TokenLog(string msg)
+    {
+        try
+        {
+            var path = Path.Combine(Aegis.Core.AegisPaths.DataDir, "token.log");
+            // keep it from growing forever: trim to the last ~80 lines occasionally
+            if (File.Exists(path) && new FileInfo(path).Length > 16_000)
+            {
+                var keep = File.ReadAllLines(path);
+                File.WriteAllLines(path, keep[^Math.Min(80, keep.Length)..]);
+            }
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {msg}{Environment.NewLine}");
+        }
+        catch { /* logging must never break startup */ }
+    }
+
+    private static string Tok(string? t) => string.IsNullOrEmpty(t) ? "(none)" : (t.Length <= 6 ? t : t[..6] + "…");
 
     // The phone-facing access token. Generated once, persisted in the secret store, and
     // re-minted only on explicit user request (TASK-H2). NOT auto-expiring.
@@ -168,9 +324,16 @@ public partial class App : Application
         Convert.ToBase64String(Guid.NewGuid().ToByteArray())
             .Replace("/", "_").Replace("+", "-").TrimEnd('=');
 
+    private string? _boundTailnetIp;
+    private System.Windows.Threading.DispatcherTimer? _tailnetWatch;
+
     private void StartListener()
     {
-        _remoteServer = new RemoteServer(_services!.Controller, _remoteToken!, _settings.RemotePort, BuildStatus);
+        // SEC5: bind to loopback + the Tailscale IP only (TailnetHost returns the 100.x address
+        // when Tailscale is up; the server ignores the machine-name fallback for binding).
+        var host = TailnetHost();
+        _boundTailnetIp = host;
+        _remoteServer = new RemoteServer(_services!.Controller, _remoteToken!, _settings.RemotePort, BuildStatus, host);
         _ = Task.Run(async () =>
         {
             try { await _remoteServer.StartAsync(); }
@@ -181,6 +344,30 @@ public partial class App : Application
                     "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning));
             }
         });
+        EnsureTailnetWatch();
+    }
+
+    // BOOT RACE FIX: at logon AEGIS often starts BEFORE Tailscale connects, so the phone door binds
+    // loopback-only (machine-name fallback) and the phone can't reach it → the "re-scan every startup"
+    // pain. Poll until the 100.x address appears, then rebind the listener to it — the paired phone
+    // reconnects on its own (token unchanged), no re-scan. (Same door the voice hand-off uses.)
+    private void EnsureTailnetWatch()
+    {
+        if (_boundTailnetIp is not null && _boundTailnetIp.StartsWith("100.", StringComparison.Ordinal)) return;
+        if (_tailnetWatch is not null) return;
+        _tailnetWatch = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(12) };
+        _tailnetWatch.Tick += async (_, _) =>
+        {
+            _tailnetHost = null; // force re-resolve
+            var host = TailnetHost();
+            if (!host.StartsWith("100.", StringComparison.Ordinal)) return; // Tailscale still not up — keep waiting
+            _tailnetWatch!.Stop();
+            _tailnetWatch = null;
+            if (host == _boundTailnetIp) return;
+            if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
+            StartListener(); // rebinds with the 100.x now that the tailnet is up
+        };
+        _tailnetWatch.Start();
     }
 
     // TASK-H2: revoke a leaked QR/link. Mints a fresh token, restarts the listener so every
@@ -208,7 +395,116 @@ public partial class App : Application
         }
         StartListener();
 
-        ShowPhoneQr(); // fresh QR for re-pairing
+        ShowQrWindow(); // fresh QR for re-pairing (server already aligned to the new token above)
+    }
+
+    // A due reminder: always a tray balloon; speak it too if AEGIS is idle and voice is on
+    // (so it never talks over an in-flight turn).
+    private void FireReminder(string text)
+    {
+        _trayIcon?.ShowBalloonTip("AEGIS — reminder", text, BalloonIcon.Info);
+        var c = _services?.Controller;
+        if (c is { SpeakEnabled: true, State: Aegis.Core.AssistantState.Idle })
+            _ = _services!.Tts.SpeakAsync(OneLine($"Reminder: {text}"), System.Threading.CancellationToken.None);
+    }
+
+    // TASK-LIFE4: a timer/alarm fired. Tray balloon ALWAYS (shows even over a game — it's expected, you
+    // set it), spoken when free to speak. Respects DND for the voice, but the visual still surfaces.
+    private void FireTimer(Aegis.Core.Timers.CountdownTimer t)
+    {
+        var isAlarm = t.Kind == "alarm";
+        var named = t.Label.Length > 0 ? t.Label : (isAlarm ? "Alarm" : "Timer");
+        var balloon = isAlarm
+            ? $"{named} — {Aegis.Core.Reminders.SetReminderTool.FormatWhen(t.DueUtc.ToLocalTime())}"
+            : (t.Label.Length > 0 ? $"\"{t.Label}\" timer is up." : "Timer's up.");
+        _trayIcon?.ShowBalloonTip(isAlarm ? "AEGIS — alarm ⏰" : "AEGIS — timer ⏲", balloon, BalloonIcon.Info);
+
+        var c = _services?.Controller;
+        if (c is { SpeakEnabled: true } && !c.IsDnd)
+        {
+            var spoken = isAlarm
+                ? (t.Label.Length > 0 ? $"{t.Label}. " : "") + $"It's {t.DueUtc.ToLocalTime():h:mm tt}."
+                : (t.Label.Length > 0 ? $"Your {t.Label} timer is up." : "Time's up.");
+            _ = _services!.Tts.SpeakAsync(OneLine(spoken), System.Threading.CancellationToken.None);
+        }
+    }
+
+    private static async IAsyncEnumerable<string> OneLine(string s) { yield return s; await Task.CompletedTask; }
+
+    // TASK-R2: ALWAYS drop the cockpit card (source of truth) + a subtle tray ping; speak ONLY if
+    // Zach is free — not gaming, not DND, AEGIS idle, and actually at the desk. Never interrupt.
+    private Aegis.Core.Briefing.Briefing? _lastBriefing;
+    private static string LastBriefingPath => System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "last_briefing.json");
+
+    private void DeliverBriefing(Aegis.Core.Briefing.Briefing b)
+    {
+        _lastBriefing = b;
+        // Persist so the summary survives a restart (and can be re-shown) instead of vanishing.
+        try { System.IO.File.WriteAllText(LastBriefingPath, System.Text.Json.JsonSerializer.Serialize(b)); } catch { }
+        _cockpitWindow?.ShowBriefing(b);
+        _trayIcon?.ShowBalloonTip($"AEGIS · {b.Slot} briefing", b.Spoken, BalloonIcon.Info);
+        if (FreeToSpeak())
+            _ = _services!.Tts.SpeakAsync(OneLine(b.Spoken), System.Threading.CancellationToken.None);
+    }
+
+    // Re-show the most recent saved briefing on startup so it's waiting on the cockpit, not gone.
+    private void LoadLastBriefing()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(LastBriefingPath)) return;
+            var b = System.Text.Json.JsonSerializer.Deserialize<Aegis.Core.Briefing.Briefing>(
+                System.IO.File.ReadAllText(LastBriefingPath));
+            if (b is not null) { _lastBriefing = b; _cockpitWindow?.ShowBriefing(b); }
+        }
+        catch { /* a bad/old file just means no carried-over summary */ }
+    }
+
+    // Tray "Show last briefing": bring the cockpit up and re-show the summary (or compose a fresh
+    // one if none has fired yet this install).
+    private void ShowLastBriefing()
+    {
+        ShowMainWindow();
+        if (_lastBriefing is { } b) _cockpitWindow?.ShowBriefing(b);
+        else DeliverBriefing(_services!.Briefing.Compose("now"));
+    }
+
+    private bool FreeToSpeak() =>
+        _services is { } s
+        && s.Controller is { IsDnd: false, State: Aegis.Core.AssistantState.Idle }
+        && !Aegis.Core.FullscreenDetector.IsFullscreenAppForeground()   // not mid-game
+        && UserActivity.IdleTime() < TimeSpan.FromMinutes(10);          // at the desk, not AFK
+
+    // TASK-THEME0: overlay animation level (full/reduced/off) — persisted + applied live.
+    private void SetOverlayAnimation(string level)
+    {
+        _settings.OverlayAnimation = level;
+        _settings.Save();
+        _hudWindow?.SetAnimation(level);
+    }
+
+    // TASK-THEME0: switch the active theme, persist it (so it survives restarts), and apply it live.
+    // Marshalled to the UI thread because it mutates WPF brushes — safe from the picker OR a voice route.
+    public void SetTheme(string id) => Dispatcher.Invoke(() =>
+    {
+        _settings.ThemeId = id;
+        _settings.Save();
+        _services?.Theme.SetActive(id); // mutates shared brushes + raises Changed → cockpit/overlay retint
+    });
+
+    // Voice/remote: resolve a spoken theme name → id, switch, and acknowledge. null = not a theme phrase.
+    public string? SetThemeByName(string spoken)
+    {
+        var s = spoken.Trim().ToLowerInvariant();
+        var match = Theming.Themes.All.FirstOrDefault(t =>
+            s.Contains(t.Name.ToLowerInvariant()) || s.Contains(t.Id));
+        match ??= s.Contains("arcane") ? Theming.Themes.ById("arcanestudy")
+                : s.Contains("candlelit") || s.Contains("library") ? Theming.Themes.ById("library")
+                : s.Contains("forest") || s.Contains("wild") ? Theming.Themes.ById("deepwild")
+                : null;
+        if (match is null) return null;
+        SetTheme(match.Id);
+        return $"{match.Name} theme on. {match.Status}";
     }
 
     private void ShowSecretWarning(string message)
@@ -235,9 +531,14 @@ public partial class App : Application
     // cockpit's cached snapshot (immutable record) so it's safe off the request thread.
     private object BuildStatus()
     {
+        _services?.RecordPhonePoll(); // HAND1: a /status poll = the phone app is alive right now
         var state = (_services?.Controller.State ?? Aegis.Core.AssistantState.Idle).ToString().ToLowerInvariant();
+        // HAND1: a queued hand-off the phone hasn't shown yet (picked up by id on its poll).
+        object? handoff = _services?.PendingHandoff is { } h ? new { id = h.Id, text = h.Text } : null;
+        // TASK-THEME0: the active theme's colours so the phone page recolours to match.
+        var theme = ThemePayload();
         var s = _services?.Cockpit.Last;
-        if (s is null) return new { state, machine = Environment.MachineName };
+        if (s is null) return new { state, machine = Environment.MachineName, handoff, theme };
         double? weatherF = s.WeatherTempC is { } c ? Math.Round(c * 9 / 5 + 32) : null;
         return new
         {
@@ -252,6 +553,29 @@ public partial class App : Application
             weatherDesc = s.WeatherDesc,
             nowPlaying = s.NowPlaying,
             feed = s.ActionFeed,
+            handoff,
+            theme,
+        };
+    }
+
+    // TASK-THEME0: active theme colours for the phone page (hex strings; crit mirrors the cockpit —
+    // red only on cyberpunk, the theme's warm warning otherwise).
+    private object? ThemePayload()
+    {
+        if (_services is not { } sv) return null;
+        var t = sv.Theme.Active;
+        string Hex(System.Windows.Media.Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        return new
+        {
+            name = t.Name,
+            accent = Hex(t.AccentPrimary),
+            glow = Hex(t.Glow),
+            warn = Hex(t.Warning),
+            crit = t.Id == "cyberpunk" ? "#FF4757" : Hex(t.Warning),
+            bg = Hex(t.BgBase),
+            surface = Hex(t.BgSurface),
+            text = Hex(t.TextBright),
+            dim = Hex(t.TextDim),
         };
     }
 
@@ -272,8 +596,12 @@ public partial class App : Application
         catch { /* best-effort */ }
     }
 
+    // The ?v= cache-buster makes a fresh scan fetch the CURRENT page even if the phone cached an
+    // older one (bump it when the page changes). The token still rides the # fragment; /status and
+    // /command are relative so the query doesn't affect them.
+    private const string PageVersion = "7"; // + phone Stop button (barge-in)
     private string RemoteUrl =>
-        $"http://{TailnetHost()}:{_settings.RemotePort}/#{_remoteToken}";
+        $"http://{TailnetHost()}:{_settings.RemotePort}/?v={PageVersion}#{_remoteToken}";
 
     // TASK-19R: the QR host must be reachable from the phone over the tunnel. The bare
     // Windows machine name does NOT resolve on cellular — use the Tailscale 100.x address
@@ -294,12 +622,33 @@ public partial class App : Application
             {
                 var ip = p.StandardOutput.ReadLine()?.Trim();
                 p.WaitForExit(3000);
-                if (!string.IsNullOrWhiteSpace(ip) && ip.StartsWith("100.", StringComparison.Ordinal))
+                // CRITICAL: `tailscale ip` reports the assigned 100.x EVEN WHEN Tailscale is STOPPED, but
+                // that address is then NOT on any interface — binding a server to it throws "requested
+                // address is not valid in its context" (WSAEADDRNOTAVAIL) and kills the whole remote server.
+                // So only accept the 100.x if it's ACTUALLY bound to a live local interface right now.
+                if (!string.IsNullOrWhiteSpace(ip) && ip.StartsWith("100.", StringComparison.Ordinal) && IsLocalAddress(ip))
                     return _tailnetHost = ip;
             }
         }
         catch { /* Tailscale not installed / not on PATH — fall through */ }
-        return _tailnetHost = Environment.MachineName;
+        // Do NOT cache the fallback — Tailscale may simply not be up YET at boot. Returning it
+        // uncached lets the next call (and the tailnet watcher) re-resolve once the tunnel connects.
+        return Environment.MachineName;
+    }
+
+    // Is this IP actually assigned to a live network interface on THIS machine right now? (A stopped
+    // Tailscale still advertises its 100.x via the CLI, but the address isn't bindable until it's up.)
+    private static bool IsLocalAddress(string ip)
+    {
+        try
+        {
+            if (!System.Net.IPAddress.TryParse(ip, out var target)) return false;
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(ni => ni.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+                .SelectMany(ni => ni.GetIPProperties().UnicastAddresses)
+                .Any(a => a.Address.Equals(target));
+        }
+        catch { return false; }
     }
 
     private void EnsureWhisperModel()
@@ -351,6 +700,44 @@ public partial class App : Application
         hud.Click += (_, _) => SetOverlayEnabled(hud.IsChecked);
         _overlayMenuItem = hud;
 
+        // Always-on status pill (listening/thinking/speaking) — drag to move, right-click it to hide.
+        var statusOverlay = new WpfMenuItem
+        { Header = "Status overlay", IsCheckable = true, IsChecked = _settings.StatusOverlayVisible };
+        statusOverlay.Click += (_, _) => SetStatusOverlayEnabled(statusOverlay.IsChecked);
+        _statusOverlayMenuItem = statusOverlay;
+
+        // TASK-THEME0: dial the overlay's animation down (or off) if a game suffers.
+        var overlayAnim = new WpfMenuItem { Header = "Overlay animation" };
+        foreach (var level in new[] { "full", "reduced", "off" })
+        {
+            var item = new WpfMenuItem { Header = char.ToUpper(level[0]) + level[1..], IsCheckable = true, IsChecked = _settings.OverlayAnimation == level };
+            var lvl = level;
+            item.Click += (_, _) => { SetOverlayAnimation(lvl); foreach (WpfMenuItem mi in overlayAnim.Items) mi.IsChecked = (string)mi.Tag == lvl; };
+            item.Tag = lvl;
+            overlayAnim.Items.Add(item);
+        }
+
+        // TASK-INT2: context-aware tone on/off.
+        var contextAdapt = new WpfMenuItem
+        { Header = "Adapt tone to context", IsCheckable = true, IsChecked = _settings.ContextAdaptationEnabled };
+        contextAdapt.Click += (_, _) => { _settings.ContextAdaptationEnabled = contextAdapt.IsChecked; _settings.Save(); };
+
+        // TASK-INT3: proactive alerts — master + per-category opt-in (all OFF by default).
+        var proactiveMenu = new WpfMenuItem { Header = "Proactive alerts" };
+        WpfMenuItem Flag(string label, Func<bool> get, Action<bool> set)
+        {
+            var it = new WpfMenuItem { Header = label, IsCheckable = true, IsChecked = get() };
+            it.Click += (_, _) => { set(it.IsChecked); _settings.Save(); };
+            return it;
+        }
+        proactiveMenu.Items.Add(Flag("Enabled (master)", () => _settings.ProactiveAlertsEnabled, v => _settings.ProactiveAlertsEnabled = v));
+        proactiveMenu.Items.Add(new WpfSeparator());
+        proactiveMenu.Items.Add(Flag("Low disk", () => _settings.FlagDiskLow, v => _settings.FlagDiskLow = v));
+        proactiveMenu.Items.Add(Flag("Stale repo (no commits)", () => _settings.FlagStaleRepo, v => _settings.FlagStaleRepo = v));
+        proactiveMenu.Items.Add(Flag("App open too long", () => _settings.FlagLongProcess, v => _settings.FlagLongProcess = v));
+        proactiveMenu.Items.Add(Flag("Late night", () => _settings.FlagLateNight, v => _settings.FlagLateNight = v));
+        proactiveMenu.Items.Add(Flag("Health degrading", () => _settings.FlagHealth, v => _settings.FlagHealth = v));
+
         var mic = new WpfMenuItem { Header = "Microphone" };
         mic.SubmenuOpened += (_, _) => PopulateMicMenu(mic);
         mic.Items.Add(new WpfMenuItem { Header = "(scanning…)", IsEnabled = false });
@@ -359,6 +746,12 @@ public partial class App : Application
         var cockpitDisplay = new WpfMenuItem { Header = "Cockpit display" };
         cockpitDisplay.SubmenuOpened += (_, _) => PopulateCockpitDisplayMenu(cockpitDisplay);
         cockpitDisplay.Items.Add(new WpfMenuItem { Header = "(scanning…)", IsEnabled = false });
+
+        var briefNow = new WpfMenuItem { Header = "Briefing now" };
+        briefNow.Click += (_, _) => DeliverBriefing(_services!.Briefing.Compose("now"));
+
+        var showLastBrief = new WpfMenuItem { Header = "Show last briefing" };
+        showLastBrief.Click += (_, _) => ShowLastBriefing();
 
         var phoneQr = new WpfMenuItem { Header = "Show phone QR…" };
         phoneQr.Click += (_, _) => ShowPhoneQr();
@@ -375,6 +768,9 @@ public partial class App : Application
 
         var browserSetup = new WpfMenuItem { Header = "Browser hands setup…" };
         browserSetup.Click += (_, _) => ShowBrowserSetup();
+
+        var phoneVoiceSetup = new WpfMenuItem { Header = "Phone voice setup…" };
+        phoneVoiceSetup.Click += (_, _) => ShowPhoneVoiceSetup();
 
         // TASK-17b: proactive recall is opt-in; memory is always inspectable + wipeable.
         var proactive = new WpfMenuItem
@@ -403,6 +799,14 @@ public partial class App : Application
             Header = "Start in tray", IsCheckable = true, IsChecked = _settings.StartMinimized,
         };
         startInTray.Click += (_, _) => { _settings.StartMinimized = startInTray.IsChecked; _settings.Save(); };
+
+        // TASK-MORN1: silence the spoken morning greeting on mornings you don't want to be talked at
+        // (the cockpit card still shows).
+        var morningSpoken = new WpfMenuItem
+        {
+            Header = "Morning greeting (spoken)", IsCheckable = true, IsChecked = _settings.MorningSequenceSpoken,
+        };
+        morningSpoken.Click += (_, _) => { _settings.MorningSequenceSpoken = morningSpoken.IsChecked; _settings.Save(); };
 
         // TASK-29: premium voice toggle (D5 — last swap, gated, opt-in).
         var premiumVoice = new WpfMenuItem
@@ -436,17 +840,25 @@ public partial class App : Application
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
         menu.Items.Add(hud);
+        menu.Items.Add(statusOverlay);
+        menu.Items.Add(overlayAnim);
+        menu.Items.Add(contextAdapt);
+        menu.Items.Add(proactiveMenu);
         menu.Items.Add(cockpitDisplay);
         menu.Items.Add(proactive);
         menu.Items.Add(premiumVoice);
         menu.Items.Add(mic);
+        menu.Items.Add(briefNow);
+        menu.Items.Add(showLastBrief);
         menu.Items.Add(phoneQr);
         menu.Items.Add(regenToken);
         menu.Items.Add(browserSetup);
+        menu.Items.Add(phoneVoiceSetup);
         menu.Items.Add(clearMemory);
         menu.Items.Add(diagnostics);
         menu.Items.Add(autoStart);
         menu.Items.Add(startInTray);
+        menu.Items.Add(morningSpoken);
         menu.Items.Add(spend);
         menu.Items.Add(new WpfSeparator());
         menu.Items.Add(exit);
@@ -588,9 +1000,49 @@ public partial class App : Application
         _settings.Save();
     }
 
-    private void ShowPhoneQr()
+    private async void ShowPhoneQr()
     {
-        if (_remoteToken is null) return;
+        // The file token is the SOURCE OF TRUTH. Always hand the phone what the server actually serves:
+        // re-read it here and, if the running server's token has diverged from the file (or no server is
+        // up yet — slow cold boot), rebind cleanly to the file token BEFORE showing the QR. Without this
+        // the QR could encode a token the server rejects → the "re-scan every reboot" loop.
+        var fileTok = SecretStore.Get("remote_token");
+
+        // TRUE FIRST RUN ONLY: the store reads fine (Ok) but there's genuinely no token yet → mint once,
+        // HERE, where the user explicitly asked for a QR and the store is confirmed readable. This is the
+        // one safe place to mint (boot never mints anymore). If the store is Unreadable, we do NOT mint —
+        // that would clobber an existing token that simply isn't decrypting yet.
+        if (string.IsNullOrWhiteSpace(fileTok) && SecretStore.State == Aegis.Core.Secrets.SecretStore.StoreState.Empty)
+        {
+            fileTok = NewRemoteToken();
+            if (!SecretStore.Set("remote_token", fileTok))
+            {
+                ShowSecretWarning("Couldn't create a phone token — the secret store isn't writable right now.");
+                return;
+            }
+            TokenLog($"first-run mint via QR: {Tok(fileTok)}");
+        }
+
+        if (string.IsNullOrWhiteSpace(fileTok))
+        {
+            ShowSecretWarning("Phone remote is still starting — couldn't read the saved token yet. Give it a few seconds and try Show phone QR again.");
+            return;
+        }
+        if (_remoteServer is null || _remoteToken != fileTok
+            || !await LoopbackAcceptsAsync(_settings!.RemotePort, fileTok))
+        {
+            _remoteToken = fileTok;
+            if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
+            StartListener();
+        }
+        ShowQrWindow();
+    }
+
+    // Just render the QR for the CURRENT token/URL. Callers that have already aligned the server to the
+    // file token (RegeneratePhoneToken) use this directly so they don't trigger a second rebind/probe
+    // against their own freshly-started listener (which would race the port).
+    private void ShowQrWindow()
+    {
         var url = RemoteUrl;
         // If the host isn't a Tailscale 100.x address, the tunnel isn't ready — the QR will
         // only work on the same LAN. Say so plainly instead of letting the phone time out.
@@ -612,6 +1064,26 @@ public partial class App : Application
             "AEGIS — Browser hands", MessageBoxButton.YesNo, MessageBoxImage.Information);
         if (result == MessageBoxResult.Yes && Directory.Exists(folder))
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+    }
+
+    // LIFE1: hold-to-talk from the phone needs the page served over HTTPS (browsers block mic access on
+    // plain http). Tailscale can issue a real cert + front the page — but you enable HTTPS once in the
+    // admin console. This explains the steps honestly; speak-back + keyboard dictation already work without it.
+    private void ShowPhoneVoiceSetup()
+    {
+        var result = MessageBox.Show(
+            "Talking to AEGIS from your phone:\n\n" +
+            "• Replies SPEAK BACK now (tap 🔊 on the page) — works today.\n" +
+            "• Typing + your keyboard's 🎤 dictation work today.\n\n" +
+            "Hold-to-talk (the in-page 🎤) needs the page over HTTPS, because browsers only allow mic\n" +
+            "access on a secure address. To unlock it (one time):\n\n" +
+            "1. In the Tailscale admin console → DNS, enable MagicDNS and HTTPS Certificates.\n" +
+            "2. Then run, in a terminal:  tailscale serve --bg 5800\n" +
+            $"3. On your phone, open:  https://{TailnetHost()}/  (instead of the http link).\n\n" +
+            "Until then, dictation + speak-back cover voice both ways. Open the Tailscale admin page now?",
+            "AEGIS — Phone voice setup", MessageBoxButton.YesNo, MessageBoxImage.Information);
+        if (result == MessageBoxResult.Yes)
+            Process.Start(new ProcessStartInfo("https://login.tailscale.com/admin/dns") { UseShellExecute = true });
     }
 
     private void TogglePremiumVoice(WpfMenuItem item)
@@ -693,6 +1165,17 @@ public partial class App : Application
         SyncOverlay();
     }
 
+    // Always-on status pill toggle — keeps tray item + persisted setting in sync. Unlike the game
+    // overlay, it shows whenever enabled (not gated on the cockpit being out of the way).
+    public void SetStatusOverlayEnabled(bool on)
+    {
+        _settings.StatusOverlayVisible = on;
+        _settings.Save();
+        if (_statusOverlayMenuItem is not null) _statusOverlayMenuItem.IsChecked = on;
+        if (on) _statusOverlay?.Show();
+        else _statusOverlay?.Hide();
+    }
+
     // The overlay and the home base are different surfaces: show the HUD only while the
     // cockpit is out of the way (minimized/hidden — i.e. you're in a game), never on top of it.
     private void SyncOverlay()
@@ -705,15 +1188,92 @@ public partial class App : Application
         else if (_settings.HudVisible) _hudWindow?.Show();
     }
 
-    // TASK-C2: once a startup routine has been learned (TASK-38 → save_startup_routine),
-    // offer to run it on boot — offer only, never auto-run.
-    private void MaybeShowStartupPrompt()
+    // TASK-MORN1: the "wake up to your assistant" moment. Once per day on the first boot: greeting →
+    // weather → yesterday's notes/reminders → the offer to launch the usual apps (TASK-C2/38). Composes
+    // existing pieces; the work is the sequencing + once-per-day + DND/skippable rules.
+    private void MaybeRunMorningSequence()
     {
         if (_services is null || _cockpitWindow is null) return;
+        // Once per day — a midday restart must NOT re-run the morning greeting.
+        if (_settings.LastMorningSequence.Date == DateTime.Today) return;
+        _settings.LastMorningSequence = DateTime.Today;
+        _settings.Save();
+        _ = RunMorningSequenceAsync();
+    }
+
+    private async Task RunMorningSequenceAsync()
+    {
+        var c = _services!.Controller;
+        var greeting = MorningGreeting();
+        var weather = await MorningWeatherLineAsync();
+        var notes = MorningNotesLine();
+        var body = string.Join(" ", new[] { greeting, weather, notes }.Where(s => s.Length > 0));
+
         var steps = _services.Memory.GetRoutine("startup");
-        if (steps is null || steps.Count == 0) return;
-        _cockpitWindow.ShowStartupPrompt(string.Join("  ·  ", steps), "startup",
-            () => _ = _services.Controller.SubmitTextAsync("startup"));
+        var hasRoutine = steps is { Count: > 0 };
+
+        // Cockpit card ALWAYS (so it's reviewable if the audio was missed). With a routine it's the
+        // launch card (click-Yes runs it); without one, a tray balloon stands in (nothing to launch).
+        if (hasRoutine)
+            _cockpitWindow!.ShowStartupPrompt(body, "startup", () => _ = c.SubmitTextAsync("startup"));
+        else
+            _trayIcon?.ShowBalloonTip("AEGIS — good morning", body, BalloonIcon.Info);
+
+        // Speak it — unless the morning voice is switched off or DND is on (then the card/balloon stands in).
+        var canSpeak = _settings.MorningSequenceSpoken && c.SpeakEnabled && !c.IsDnd
+                       && c.State == Aegis.Core.AssistantState.Idle;
+        if (!canSpeak) return;
+
+        if (hasRoutine)
+            // One warm spoken moment ending in the question; the F4 follow-up + answer-interception handle yes/no.
+            await c.OfferStartupAsync($"{body} Want me to open your usual startup apps?");
+        else if (body.Length > 0)
+            await _services.Tts.SpeakAsync(OneLine(body), System.Threading.CancellationToken.None);
+    }
+
+    private string MorningGreeting()
+    {
+        var h = DateTime.Now.Hour;
+        var part = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+        var sal = string.IsNullOrWhiteSpace(_settings.MorningSalutation) ? "" : $", {_settings.MorningSalutation.Trim()}";
+        return $"{part}{sal}.";
+    }
+
+    private static async Task<string> MorningWeatherLineAsync()
+    {
+        try
+        {
+            var w = await new Aegis.Core.WeatherService().GetAsync();
+            if (w is { } x)
+            {
+                var f = (int)Math.Round(x.TempC * 9 / 5 + 32);
+                var city = string.IsNullOrWhiteSpace(x.City) ? "" : $" in {x.City}";
+                return $"It's {f} and {x.Description.ToLowerInvariant()}{city} today.";
+            }
+        }
+        catch { /* weather is best-effort — skip the line if it fails */ }
+        return "";
+    }
+
+    // Yesterday's captured notes + any reminders due today/overdue — the "here's what was on your plate."
+    private string MorningNotesLine()
+    {
+        var parts = new List<string>();
+        var yesterday = DateTime.Today.AddDays(-1);
+
+        var notes = _services!.Memory.RecentCaptures(20)
+            .Where(c => c.Ts.ToLocalTime().Date == yesterday)
+            .Select(c => c.Content).Take(3).ToList();
+        if (notes.Count > 0)
+            parts.Add($"Yesterday you noted: {string.Join("; ", notes)}.");
+
+        var due = _services.Reminders.Pending()
+            .Where(r => r.DueUtc.ToLocalTime().Date <= DateTime.Today)
+            .Select(r => r.Text).Take(3).ToList();
+        if (due.Count > 0)
+            parts.Add($"You have {(due.Count == 1 ? "a reminder" : "reminders")}: {string.Join("; ", due)}.");
+
+        return string.Join(" ", parts);
     }
 
     // Tray / single-instance / double-click entry point — brings the cockpit home base up.
@@ -724,10 +1284,12 @@ public partial class App : Application
         IsExiting = true;
         _hotkeys?.Dispose();
         _bootObserver?.Dispose();
+        _proactiveWatcher?.Dispose();
         _services?.Cockpit.Stop();
         _trayIcon?.Dispose();
         _cockpitWindow?.Close();
         _hudWindow?.Close();
+        _statusOverlay?.Close();
         if (_remoteServer is not null) _ = _remoteServer.DisposeAsync();
         _services?.Dispose();
         Shutdown();

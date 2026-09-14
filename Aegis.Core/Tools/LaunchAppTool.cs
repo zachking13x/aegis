@@ -20,7 +20,8 @@ public sealed class LaunchAppTool(AppResolver resolver) : ITool
         ["terminal"] = "wt",
         ["chrome"] = "chrome",
         ["edge"] = "msedge",
-        ["browser"] = "msedge",
+        // NOTE: no generic "browser" alias — that resolves to the system DEFAULT browser
+        // in AppResolver (IsBrowserRequest), so it opens whatever Zach actually uses.
         ["spotify"] = "spotify",
         ["steam"] = @"C:\Program Files (x86)\Steam\steam.exe",
         ["discord"] = Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\Discord\Update.exe"),

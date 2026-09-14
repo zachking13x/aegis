@@ -16,6 +16,10 @@ public sealed class LiveContext
 
     public Func<bool> IsDnd { get; set; } = () => false;
 
+    // TASK-INT2: context-aware behavior (tone/verbosity only — no new capability). Toggleable.
+    public Func<bool> ContextAdaptEnabled { get; set; } = () => true;
+    public Func<int?> FocusScoreToday { get; set; } = () => null;
+
     public string Build(string? lastCommand, bool overBudget)
     {
         var sb = new StringBuilder();
@@ -29,6 +33,23 @@ public sealed class LiveContext
         sb.AppendLine($"last_command: {lastCommand ?? "none"}");
         if (overBudget)
             sb.AppendLine("budget: daily token budget exceeded â€” keep replies minimal and mention it once");
+
+        // TASK-INT2: behavior hint (tone/verbosity only). Honors DND; never re-enables anything.
+        if (ContextAdaptEnabled())
+        {
+            var hints = new List<string>();
+            if (FullscreenDetector.IsFullscreenAppForeground())
+                hints.Add("Zach is in a fullscreen game — keep replies minimal, only what's asked, no chit-chat");
+            else if (FocusScoreToday() is int fs && fs >= 70)
+                hints.Add("Zach is in deep-focus work — be terse, skip pleasantries");
+            var hour = DateTime.Now.Hour;
+            if (hour >= 18 || hour < 5)
+                hints.Add("it's evening/late — a slightly warmer, relaxed tone is fine");
+            if (IsDnd())
+                hints.Add("DND is on — be brief; never suggest re-enabling anything DND turned off");
+            if (hints.Count > 0)
+                sb.AppendLine($"behavior: {string.Join("; ", hints)}");
+        }
         sb.Append("</context>");
 
         var block = sb.ToString();

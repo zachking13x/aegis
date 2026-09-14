@@ -4,10 +4,13 @@
         xmlns:views="clr-namespace:Aegis.App.Views"
         Title="AEGIS" Width="1100" Height="720"
         WindowStartupLocation="Manual" ResizeMode="NoResize"
-        WindowStyle="None" AllowsTransparency="False" Background="#07090C"
+        WindowStyle="None" AllowsTransparency="False" Background="{StaticResource BgBaseBrush}"
         ShowInTaskbar="True" Topmost="False" FontFamily="Consolas">
-    <Border Background="#07090C" BorderBrush="#13202C" BorderThickness="1">
+    <Border Background="{StaticResource BgBaseBrush}" BorderBrush="#13202C" BorderThickness="1">
         <Grid>
+            <!-- TASK-THEME0: animated, theme-driven background scene (drawn behind the radial). -->
+            <Canvas x:Name="SceneLayer" ClipToBounds="True" />
+
             <!-- Dashboard: the radial HUD, laid out in code (TASK-41/42 + fullscreen redesign) -->
             <Canvas x:Name="Root" ClipToBounds="True" />
 
@@ -19,6 +22,7 @@
                 <views:ChatView x:Name="ChatPanel" Visibility="Collapsed" />
                 <views:DiagnosticsView x:Name="DiagPanel" Visibility="Collapsed" />
                 <views:VoiceView x:Name="VoicePanel" Visibility="Collapsed" />
+                <views:ThemeView x:Name="ThemePanel" Visibility="Collapsed" />
             </Grid>
 
             <!-- left nav rail -->
@@ -29,7 +33,7 @@
 
             <!-- startup-cluster prompt (TASK-C2), shown only when a routine is learned -->
             <Border x:Name="StartupPrompt" Visibility="Collapsed" HorizontalAlignment="Center"
-                    VerticalAlignment="Top" Margin="0,20,0,0" Background="#0D1117"
+                    VerticalAlignment="Top" Margin="0,20,0,0" Background="{StaticResource BgSurfaceBrush}"
                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="12"
                     Padding="18,14" MaxWidth="640">
                 <Border.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="18" Opacity="0.35" /></Border.Effect>
@@ -64,6 +68,30 @@
                 <Button Content="—" Style="{StaticResource ChromeButton}" Click="OnMinimize" ToolTip="Minimize to tray" />
                 <Button Content="✕" Style="{StaticResource ChromeButton}" Click="OnHide" ToolTip="Hide to tray" />
             </StackPanel>
+
+            <!-- TASK-R2: briefing card (the source of truth — always populated when a report fires;
+                 visible whenever the cockpit is open). Bottom-right so it clears the radial + nav. -->
+            <Border x:Name="BriefingCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Margin="0,0,24,24" Width="400" Background="{StaticResource BgSurfaceBrush}"
+                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
+                <Border.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="20" Opacity="0.35" /></Border.Effect>
+                <StackPanel>
+                    <Grid x:Name="BriefingHeader" Margin="0,0,0,8" Cursor="Hand" Background="Transparent"
+                          MouseLeftButtonUp="OnToggleBriefing" ToolTip="Click to collapse/expand">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="BriefingChevron" Text="▾" Foreground="{StaticResource AccentBrush}"
+                                       FontSize="12.5" FontWeight="Bold" Margin="0,0,7,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="BriefingTitle" Text="BRIEFING" Foreground="{StaticResource AccentBrush}"
+                                       FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center">
+                                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+                            </TextBlock>
+                        </StackPanel>
+                        <Button Content="✕" Style="{StaticResource ChromeButton}" HorizontalAlignment="Right" Click="OnDismissBriefing"
+                                ToolTip="Hide (reopen from the tray: Show last briefing)" />
+                    </Grid>
+                    <StackPanel x:Name="BriefingBody" />
+                </StackPanel>
+            </Border>
         </Grid>
     </Border>
 </Window>

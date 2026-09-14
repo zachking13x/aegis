@@ -1,0 +1,190 @@
+# AEGIS — Feature List
+
+A Jarvis-class desktop assistant for Windows. Voice + phone + dashboard, with a security
+spine that gates every harmful or outward action.
+
+> Keep this file current: update it whenever a feature is added, changed, or removed.
+> Last updated: 2026-06-23.
+
+---
+
+## Voice & interaction
+- **Wake word** ("Hey Jarvis") — hands-free activation; suppressed only during fullscreen games and
+  while AEGIS is speaking. (Do Not Disturb does NOT disable it — DND only stops proactive interruptions.)
+- **Push-to-talk** — Ctrl+CapsLock hold; kill all with Ctrl+Shift+CapsLock.
+- **Barge-in (cut it off)** — interrupt AEGIS mid-sentence: say the wake word ("Hey Jarvis") while it's
+  talking, tap push-to-talk to jump in, hit the kill hotkey, or tap **Stop** on the phone. It stops
+  speaking instantly and (for wake/PTT) starts listening for your next thing.
+- **Conversational follow-up** — when AEGIS asks a question, the mic reopens so you just answer.
+- **Voice picker** — choose the TTS engine + voice, hear a test, swap live:
+  - **Local neural (Piper)** — free, runs on your PC (no account/key/network), near-premium quality;
+    downloads the voice model once. The recommended default.
+  - **Windows voices** — now lists *all* installed voices (via WinRT), not just David/Zira; install the
+    "Natural" voices in Windows Settings → Speech to get the good ones here.
+  - **ElevenLabs** — optional paid cloud voice (API key), still available for anyone who wants it.
+- **Microphone picker** — choose any input device (incl. USB desk mics) in the Voice panel; switches live.
+- **Listening tuning** — sliders for wake sensitivity, pause-before-done, and max command length.
+
+## Control & actions
+- **Launch apps/games** — fuzzy name match, real launch verification, Steam/Epic game URIs.
+- **Open websites** — default browser, taught aliases ("my repo"), bare domains.
+- **Web lookup** — searches and *tells* you the answer aloud, not just opening a tab.
+- **Volume / media** — set/raise/lower/mute, play-pause/next/prev.
+- **Close / restart apps** — graceful with honest reporting; force-kill needs confirmation.
+- **Power** — sleep/restart/shutdown/hibernate, with optional countdown + "cancel" — all gated.
+- **Window snapping** — left/right/maximize/minimize.
+- **Cross-monitor window moves** — "move this to screen 2," "put Chrome on my second monitor," "move it back."
+
+## Files, search & clipboard
+- **Fuzzy file/folder search** — "open my resume," "find the budget" → opens it, or asks one clean
+  question if ambiguous. Opening is non-destructive.
+- **File read/write/delete** — read broadly; writes/deletes are gated, deletes go to the Recycle Bin,
+  protected paths blocked.
+- **Clipboard capture** — "remember this" saves it; "what did I copy?" lists recent captures.
+
+## Context modes
+- **Work / school modes** — bundle apps + URLs + quiet. Voice-editable ("work mode should also open X",
+  "what's in my work mode?"). School *opens* the SNHU page but never logs in.
+- **Game mode** — launches Clean Aim Tracker + Apple Music, offers to close your browser tabs and Claude
+  (asks first unless you say to go ahead/override), then asks "what do you want to play?" and listens for
+  your answer to launch it.
+- **New modes are one command** — "make a new mode called X."
+
+## Awareness & dev (intelligence layer)
+- **Ask about your past** — "what did I do today?", "how was my focus this week vs last?", "when did I last
+  use X?", "what did I capture yesterday?" — answered from local logs only (read-only, nothing leaves the PC).
+- **Context-aware tone** — AEGIS gets terser in deep focus, minimal in a fullscreen game, warmer in the
+  evening (tone/length only; never overrides DND). Toggle in the tray.
+- **Proactive alerts** (opt-in, off by default) — low disk, stale repo, an app open too long, late night,
+  degrading health. Per-category in the tray; DND/idle-aware; cooled down so it never nags; offer-only.
+- **Voice dev shortcuts** — "git status of aegis" / "last commit" (read, runs freely); "build aegis" /
+  "run the tests" (require your confirmation). Scoped to known repos; never pushes or runs destructive git.
+
+## Everyday life assistant
+- **Lists** — grocery, to-do, or any named list by voice: "add milk to my grocery list", "what's on my
+  to-do?", "remove milk", "clear my list", "what lists do I have?". Stored locally, persists across days.
+- **Timers & alarms** — "set a 10-minute timer", "alarm for 3pm", "how much time left?", "cancel the pasta
+  timer". Counts down and alerts (spoken + tray) when done. Rock-solid while the PC is on.
+- **Quick answers** — "what's the weather", "convert 2 cups to ml", "how many ounces in a pound", quick facts
+  and web lookups — answered aloud, with conversational follow-ups.
+
+## Household care — Anna
+- **"Anna's home"** — a warm, reliable arrival greeting (fires deterministically, every time): "Good evening,
+  Miss Anna," delivers any messages Zach queued for her (then clears them), her medicine nudge, whether she
+  works tomorrow, and asks Zach about the nightly shutdown.
+- **Queue a message** — "tell Anna X when she's home" → delivered next arrival, once.
+- **Work schedule** — "Anna works tomorrow" / "Anna's off Friday"; AEGIS reports her next-day status on arrival.
+- **Medicine reminder** — a kind evening nudge when she's home. *Honest note:* it's a friendly supplement,
+  **not** a guaranteed medication alarm — keep one on her phone, since AEGIS can only remind her while the PC's
+  on and she's here. (Voice-ID and auto presence-detection aren't built — the manual trigger is the reliable path.)
+
+## Memory & intelligence
+- **Remembers** — aliases, preferences, routines (you say what to remember).
+- **Routines** — "set up my dev session" runs multi-step setups.
+- **Reminders** — real persistent reminders you can set, list, and cancel by voice; they fire when due. Ask
+  "what were you supposed to remind me about?" and it recalls them — both upcoming AND ones that recently
+  came due (so it never forgets what a reminder was, or makes you re-tell it).
+  *Honest limit:* they surface (spoken / cockpit) only while the PC is on — not a phone push when it's
+  asleep/off, so don't lean on one like a phone alarm for a critical bill. AEGIS says so when it matters.
+- **Morning boot greeting** — on the first boot of the day, AEGIS wakes up with you: "Good morning, sir"
+  (time-aware, the salutation's customizable), today's weather, yesterday's notes + reminders due, then
+  *offers to launch your usual apps* (yes by voice runs them). Once per day (a midday restart won't repeat
+  it), spoken **and** shown as a cockpit card; on DND or with the spoken greeting toggled off (tray →
+  "Morning greeting"), it shows the card silently instead.
+- **Learned startup** — notices your daily boot apps, *offers* to save a routine (never silent); the launch
+  offer rides the morning greeting and listens for your spoken yes/no.
+- **Routine keeps up with you** — once a startup routine exists, AEGIS keeps watching; if you start
+  consistently opening something new, it *offers once* to add it to the routine (never edits silently, and
+  say no to mute that suggestion). Boot learning now records reliably every logon (Fast-Startup-proof).
+- **Proactive recall** — optional, fact-based suggestions (off by default).
+
+## Screen vision (on-demand, describe-only)
+- **"What's on my screen?" / "read this error"** — captures the screen on demand and describes it.
+- **Safe by design** — only when you ask (never watching), describe-only, screen text is treated as
+  untrusted data (it reports injected instructions, never obeys them), and a daily cap on reads.
+
+## Screen actions (the careful tier)
+- **"Click the Submit button" / "close that popup" / "focus Chrome" / "scroll down"** — AEGIS can now ACT on
+  screen, but only SIMPLE, REVERSIBLE actions: click a button/link, close/focus a window, scroll. Done
+  locally via the accessibility tree — no screenshot leaves the machine.
+- **Every action is confirmed first**, naming exactly what and where ("Click the button labeled 'Submit'") —
+  never a vague "do it?". One action, one confirmation; sequences aren't batched.
+- **Hard limits = the safety**: no typing, form-submitting, deleting, buying, sending, or anything
+  irreversible (refused as out-of-scope); on-demand only (never unprompted); **at the PC only** (refused from
+  the phone). Screen text is untrusted — if the screen contains instruction-like text, the confirmation
+  **flags** that the screen might be steering the action. The real safeguard is *you reading each confirm*.
+
+## Themes (switchable living looks)
+- **Nine themes** — Cyberpunk (default cyan), Deep Wild / Treeline / Canopy (green forest, each distinct),
+  Candlelit Library (amber/gold), Arcane Study (violet/gold), plus Foxfire (autumn amber pines), Emberfall
+  (glowing red/orange embers), Wildfire Grove (forest green lit by glowing orange), and Emberwood (a smouldering green grove with deep
+  ember-red glow). Each has its own palette, glow, font, and animated background, with little specks
+  always drifting across.
+- **Theme tab in the cockpit** — pick a theme from the gallery; it applies **instantly** (cockpit + chat +
+  panels + overlay) and is **saved across restarts**. Cyberpunk stays the default.
+- **Animated, code-drawn backgrounds** — each theme has its own scene: Cyberpunk light shafts, Deep Wild
+  fog + will-o'-wisps, Treeline pine silhouettes receding into mist + shafts, Canopy overhead branches +
+  dappled light, Candlelit Library shelves + flickering candle flames, Arcane Study shelves + floating
+  open books. All dim backdrop; data/numbers stay bright on top for legibility.
+- **Overlay animation dial** — tray → Overlay animation → Full / Reduced / Off, to keep the in-game overlay
+  light on the GPU.
+
+## Dashboards & monitoring
+- **HUD cockpit** — fullscreen radial dashboard: CPU/GPU/RAM/disk/network/weather/now-playing, live gauges.
+- **Game overlay** — click-through HUD that floats over fullscreen games.
+- **Status overlay** — a tiny always-on pill that shows AEGIS's state at a glance (idle / listening /
+  thinking / speaking) without the full cockpit open. Floats over any screen, drag to position (remembered),
+  right-click to hide, toggle from the tray. Themed, never steals focus. Independent of the game overlay.
+- **Self-diagnostics** — "how are you running?" — latency, success rate, spend, crashes.
+- **3×-daily briefing + "what's my day?"** — morning/afternoon/evening PC + health + FocusLens summary
+  (silent during games), and **askable on demand**: "what's my day look like?" / "brief me" pulls the same
+  sources plus today's reminders and your lists into one spoken rundown. The cockpit summary card is
+  **collapsible** (state remembered) and **persists across restarts**; reopen via tray → **Show last briefing**.
+- **FocusLens bridge** — read-only productivity stats ("how productive was I today?").
+
+## Phone remote
+- **Pocket cockpit** — live vitals on your phone over Tailscale (QR pairing).
+- **Remote commands** — same brain/router as voice, with confirm taps for gated actions.
+- **Talk from your phone** — AEGIS's replies **speak back** aloud on the phone (🔊 toggle), so you can
+  ask and listen hands-light. A **hold-to-talk 🎤** does on-device speech-to-text where the browser allows
+  it. *Note:* browsers only permit mic access over HTTPS, so in-page hold-to-talk needs a one-time Tailscale
+  HTTPS step (tray → **Phone voice setup**); until then your keyboard's dictation mic + speak-back cover voice
+  both ways. Works home and away over Tailscale, no new network surface.
+- **Hand-off** — "continue on my phone" pushes the last reply to the phone, which speaks it; continue there.
+  Graceful if the phone isn't connected (it's queued for when you open the page).
+
+## Updates
+- **Winget updates** — lists what's upgradable; installs only what you name and approve (never games).
+- **Install apps** — "install Spotify" → gated confirmation.
+
+## Security (structural, not bolt-on)
+- **One approval gate** — every destructive/external action shows the full payload first.
+- **Deny-by-default** — destructive primitives won't even compile without a gate token.
+- **Untrusted-content firewall** — file/web content is treated as data, never commands.
+- **Locked outward door** — phone server binds to loopback + Tailscale only, bad-token lockout,
+  secrets DPAPI-encrypted and never leaked.
+
+See [SECURITY.md](SECURITY.md) for the full security report.
+
+---
+
+Each theme also carries its own **font** (Cyberpunk mono; the forest/library/arcane themes serif), applied
+across the cockpit, chrome, and theme cards.
+
+## Deferred / not yet built
+- **Always-available when the PC is off (cloud)** — parked by choice. Lists/timers/reminders/answers are
+  reliable *while the PC is on*; the "reaches you even when the PC's asleep" version (phone-push reminders,
+  calendar sync) points AEGIS at existing cloud services (Google/Apple) rather than a self-hosted server.
+  Revisit once the ecosystem (Google vs Apple) is decided — same OAuth category as the email question.
+- **Hold-to-talk over HTTPS** — page support is built; just needs Tailscale HTTPS enabled once (tray →
+  Phone voice setup). Speak-back + keyboard dictation work today without it.
+- **Anna auto-presence + voice-ID** — deferred by choice. The "Anna's home" trigger is manual for
+  reliability; auto Wi-Fi presence detection (router-blocked, phone-sleep false reads) and true speaker
+  recognition (Anna's voice vs Zach's) are separate, bigger features that can feed the same arrival behaviors later.
+- **Audio-output device switching** — deferred.
+- **Account OAuth** — Outlook email + live Store analytics (needs a dedicated Entra tenant).
+- **Cockpit Modes panel (visual)** — modes are voice/tool editable now; a visual panel is a later polish.
+- **Screen actions — riskier tiers (deliberately not built):** typing / form-filling / submitting,
+  destructive or irreversible actions, continuous/background watching, batched sequence approval, and
+  screen-acting from the phone. Each needs its own fresh design pass. The current tier — reversible actions,
+  on-demand, each gated, at-desk only, screen-as-untrusted — is the safe boundary.

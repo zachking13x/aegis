@@ -5,7 +5,9 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
+using Aegis.App.Theming;
 using Aegis.Core;
+using Aegis.Core.Briefing;
 
 namespace Aegis.App;
 
@@ -17,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Theme }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -26,12 +28,22 @@ public partial class CockpitWindow : Window
 
     private static SolidColorBrush B(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
     private static SolidColorBrush B(byte a, byte r, byte g, byte bl) { var b = new SolidColorBrush(Color.FromArgb(a, r, g, bl)); b.Freeze(); return b; }
-    private static readonly Brush CyanB = B(Cyan), DimB = B(DimC), TextB = B(Color.FromRgb(0xE6, 0xED, 0xF3));
-    private static readonly Brush FrameB = B(Color.FromRgb(0x13, 0x20, 0x2C)), PanelBg = B(0xCC, 0x0D, 0x11, 0x17), TrackC = B(Color.FromRgb(0x0A, 0x0E, 0x14));
+    // TASK-THEME0: these shared brushes are NON-frozen so ApplyTheme can mutate .Color in place and
+    // every element that uses them (panel titles, labels, nav, frames, tracks, bars, feed) reskins live.
+    private static readonly SolidColorBrush CyanB = new(Cyan), DimB = new(DimC), TextB = new(Color.FromRgb(0xE6, 0xED, 0xF3));
+    private static readonly SolidColorBrush FrameB = new(Color.FromRgb(0x13, 0x20, 0x2C)), PanelBg = new(Color.FromArgb(0xCC, 0x0D, 0x11, 0x17)), TrackC = new(Color.FromRgb(0x0A, 0x0E, 0x14));
+
+    // TASK-THEME0: live theme colours (seeded from the active theme in the ctor; updated by ApplyTheme).
+    private Color _accent = Cyan, _accent2 = Cyan, _warn = Amber, _red = Red, _dim = DimC, _glow = Cyan;
+    private SolidColorBrush AccentWash(byte a) => new(Color.FromArgb(a, _accent.R, _accent.G, _accent.B));
+    private Color AccentArgb(byte a) => Color.FromArgb(a, _accent.R, _accent.G, _accent.B);
+    private ThemeBackground _scene = null!;
 
     private readonly AegisServices _services;
     private readonly App _app;
     private readonly CockpitMetrics _metrics;
+    private readonly Settings _settings;
+    private readonly Action _saveSettings;
 
     private readonly ArcGauge _cpu = new("CPU", 1.8), _gpu = new("GPU", 1.8),
                               _ram = new("RAM", 1.8), _disk = new("DISK", 1.8);
@@ -84,13 +96,22 @@ public partial class CockpitWindow : Window
         _services = services;
         _app = app;
         _metrics = services.Cockpit;
+        _settings = settings;
+        _saveSettings = saveSettings;
+        SeedThemeColors(services.Theme.Active); // so the radial builds in the active theme's colours
         InitializeComponent();
+        _scene = new ThemeBackground(SceneLayer);
         BuildPersistentVisuals();
+        RetintRadial(); // apply the active theme's accent to the clock/rings/bloom at startup too
+        RetintChrome(); // and the briefing card / startup prompt glows
         BuildNav();
+        FontFamily = new FontFamily(services.Theme.Active.Font);
+        services.Theme.Changed += t => Dispatcher.Invoke(() => ApplyTheme(t)); // live reskin on switch
 
         ChatPanel.Bind(services.Controller, services.Usage.CostToday());
         DiagPanel.Bind(services.Diagnostics, services.Memory, services.Usage);
-        VoicePanel.Bind(services.Tts, services.Controller, settings, saveSettings);
+        VoicePanel.Bind(services.Tts, services.Controller, services.Mic, settings, saveSettings);
+        ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker
         SetOverlayChecked(settings.HudVisible); // TASK-M2 initial state
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
@@ -98,9 +119,10 @@ public partial class CockpitWindow : Window
         c.StateChanged += s => Dispatcher.InvokeAsync(() => OnVoiceState(s));
         c.TtsAmplitude += a => Dispatcher.InvokeAsync(() => OnLevel(a));
         c.MicLevel += a => Dispatcher.InvokeAsync(() => OnLevel(a));
+        c.StartupAnswered += () => Dispatcher.Invoke(() => StartupPrompt.Visibility = Visibility.Collapsed);
 
-        Loaded += (_, _) => { Layout(); StartAnimations(); ShowView(View.Dashboard); };
-        SizeChanged += (_, _) => Layout();
+        Loaded += (_, _) => { Layout(); StartAnimations(); BuildScene(); ShowView(View.Dashboard); };
+        SizeChanged += (_, _) => { Layout(); BuildScene(); };
         _metrics.Updated += OnUpdated;
         Closed += (_, _) => _metrics.Updated -= OnUpdated;
         KeyDown += OnKey;
@@ -113,13 +135,14 @@ public partial class CockpitWindow : Window
         AddNav(View.Chat, "▤", "CHAT");
         AddNav(View.Diagnostics, "◈", "DIAG");
         AddNav(View.Voice, "♪", "VOICE");
+        AddNav(View.Theme, "◑", "THEME");
     }
 
     private void AddNav(View view, string glyph, string label)
     {
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         stack.Children.Add(new TextBlock { Text = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, Foreground = DimB });
-        stack.Children.Add(new TextBlock { Text = label, FontSize = 9, FontFamily = Mono(), Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = DimB });
+        stack.Children.Add(new TextBlock { Text = label, FontSize = 9, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = DimB });
         var btn = new Button { Content = stack, Width = 64, Height = 62, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Template = NavTemplate() };
         btn.Click += (_, _) => ShowView(view);
         Nav.Children.Add(btn);
@@ -149,6 +172,7 @@ public partial class CockpitWindow : Window
         ChatPanel.Visibility = view == View.Chat ? Visibility.Visible : Visibility.Collapsed;
         DiagPanel.Visibility = view == View.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
         VoicePanel.Visibility = view == View.Voice ? Visibility.Visible : Visibility.Collapsed;
+        ThemePanel.Visibility = view == View.Theme ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
         if (view == View.Chat) ChatPanel.FocusInput();
@@ -159,7 +183,7 @@ public partial class CockpitWindow : Window
             var active = v == view;
             foreach (var child in ((StackPanel)b.Content).Children.OfType<TextBlock>())
                 child.Foreground = active ? CyanB : DimB;
-            b.Background = active ? B(0x22, 0x00, 0xD4, 0xFF) : Brushes.Transparent;
+            b.Background = active ? AccentWash(0x22) : Brushes.Transparent;
         }
     }
 
@@ -172,6 +196,54 @@ public partial class CockpitWindow : Window
 
     private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void OnHide(object sender, RoutedEventArgs e) => Hide();
+
+    // TASK-R2: the briefing card — populated whenever a report fires (even if the cockpit is
+    // hidden), so it's there waiting when Zach opens the cockpit. Themed to match. Collapsible
+    // (chevron / click the header), and the last one is remembered so it can be re-shown.
+    public void ShowBriefing(Briefing b)
+    {
+        BriefingTitle.Text = $"BRIEFING · {b.Slot.ToUpperInvariant()} · {b.LocalTime:HH:mm}";
+        BriefingBody.Children.Clear();
+        foreach (var s in b.Sections)
+        {
+            BriefingBody.Children.Add(new TextBlock
+            {
+                Text = s.Title, Foreground = CyanB,
+                FontSize = 10.5, FontWeight = FontWeights.SemiBold, Opacity = 0.85, Margin = new Thickness(0, 9, 0, 3),
+            });
+            foreach (var line in s.Lines)
+                BriefingBody.Children.Add(new TextBlock
+                {
+                    Text = line, Foreground = TextB,
+                    FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1),
+                });
+        }
+        ApplyBriefingCollapsed(_settings.BriefingCardCollapsed); // honor the remembered state
+        BriefingCard.Visibility = Visibility.Visible;
+    }
+
+    private void ApplyBriefingCollapsed(bool collapsed)
+    {
+        BriefingBody.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        BriefingChevron.Text = collapsed ? "▸" : "▾";
+    }
+
+    // Click the header (or chevron) to collapse to just the title bar / expand again; remembered.
+    private void OnToggleBriefing(object sender, MouseButtonEventArgs e)
+    {
+        _settings.BriefingCardCollapsed = !_settings.BriefingCardCollapsed;
+        ApplyBriefingCollapsed(_settings.BriefingCardCollapsed);
+        _saveSettings();
+    }
+
+    private void OnDismissBriefing(object sender, RoutedEventArgs e) => BriefingCard.Visibility = Visibility.Collapsed;
+
+    /// <summary>Re-show the last briefing (tray "Show last briefing" / on cockpit open). No-op if none yet.</summary>
+    public bool HasBriefing => BriefingBody.Children.Count > 0;
+    public void ReshowBriefing()
+    {
+        if (HasBriefing) { ApplyBriefingCollapsed(_settings.BriefingCardCollapsed); BriefingCard.Visibility = Visibility.Visible; }
+    }
 
     // Drag the fullscreen home base onto another monitor; on drop, snap-fill whichever
     // display the window centre landed on and remember it (persists as the cockpit monitor).
@@ -233,16 +305,16 @@ public partial class CockpitWindow : Window
         _bloom.Fill = new RadialGradientBrush(
             new GradientStopCollection
             {
-                new(Color.FromArgb(0x55, 0x00, 0xD4, 0xFF), 0),
-                new(Color.FromArgb(0x11, 0x00, 0xD4, 0xFF), 0.55),
-                new(Color.FromArgb(0x00, 0x00, 0xD4, 0xFF), 1),
+                new(AccentArgb(0x55), 0),
+                new(AccentArgb(0x11), 0.55),
+                new(AccentArgb(0x00), 1),
             });
 
-        _ring.Stroke = B(Cyan); _ring.StrokeThickness = 2.5; _ring.StrokeDashArray = new DoubleCollection { 7, 5 };
+        _ring.Stroke = B(_accent); _ring.StrokeThickness = 2.5; _ring.StrokeDashArray = new DoubleCollection { 7, 5 };
         _ring.RenderTransformOrigin = new Point(0.5, 0.5); _ring.RenderTransform = _ringRotate;
-        _ring.Effect = new DropShadowEffect { Color = Cyan, ShadowDepth = 0, BlurRadius = 12, Opacity = 0.75 };
+        _ring.Effect = new DropShadowEffect { Color = _accent, ShadowDepth = 0, BlurRadius = 12, Opacity = 0.75 };
 
-        _ring2.Stroke = B(Color.FromArgb(0x66, 0x00, 0xD4, 0xFF)); _ring2.StrokeThickness = 1.4;
+        _ring2.Stroke = B(AccentArgb(0x66)); _ring2.StrokeThickness = 1.4;
         _ring2.StrokeDashArray = new DoubleCollection { 2, 6 };
         _ring2.RenderTransformOrigin = new Point(0.5, 0.5); _ring2.RenderTransform = _ring2Rotate;
 
@@ -271,7 +343,7 @@ public partial class CockpitWindow : Window
 
         _gpuPanel = Panel("GPU", out var gpuBody);
         gpuBody.Children.Add(_gpuName);
-        gpuBody.Children.Add(new TextBlock { Text = "VRAM", Foreground = DimB, FontFamily = Mono(), FontSize = 10.5, Margin = new Thickness(0, 6, 0, 2) });
+        gpuBody.Children.Add(new TextBlock { Text = "VRAM", Foreground = DimB, FontSize = 10.5, Margin = new Thickness(0, 6, 0, 2) });
         gpuBody.Children.Add(_vramText);
         gpuBody.Children.Add(Bar(out _vramBar));
 
@@ -288,6 +360,7 @@ public partial class CockpitWindow : Window
 
         _feedPanel = Panel("ACTIVITY", out var feedBody);
         _feed.ItemTemplate = FeedTemplate();
+        _feed.Foreground = CyanB; // inherited by the feed items (kept out of the sealed template)
         feedBody.Children.Add(_feed);
 
         foreach (var p in new[] { _netPanel, _gpuPanel, _diskPanel, _envPanel, _feedPanel })
@@ -307,14 +380,14 @@ public partial class CockpitWindow : Window
         foreach (var d in _decor) Root.Children.Remove(d);
         _decor.Clear();
 
-        Ring(cx, cy, R, Color.FromArgb(0xCC, 0x1C, 0x33, 0x40), 1.6);
-        Ring(cx, cy, R * 0.86, Color.FromArgb(0x99, 0x1C, 0x33, 0x40), 1.2);
-        Ring(cx, cy, R * 0.66, Color.FromArgb(0x66, 0x1C, 0x33, 0x40), 1.0);
-        Ring(cx, cy, R * 0.46, Color.FromArgb(0x44, 0x1C, 0x33, 0x40), 1.0);
+        Ring(cx, cy, R, AccentArgb(0x55), 1.6);
+        Ring(cx, cy, R * 0.86, AccentArgb(0x3D), 1.2);
+        Ring(cx, cy, R * 0.66, AccentArgb(0x2A), 1.0);
+        Ring(cx, cy, R * 0.46, AccentArgb(0x1F), 1.0);
         AddTicks(cx, cy, R * 1.0, 60, 5, R * 0.05, R * 0.10);
         AddRadials(cx, cy, R * 0.46, R * 0.66, 12);
-        AddArc(cx, cy, R * 0.92, 200, 60, B(0x55, 0x00, 0xD4, 0xFF), 2, new DoubleCollection { 3, 4 });
-        AddArc(cx, cy, R * 0.92, 20, 60, B(0x55, 0x00, 0xD4, 0xFF), 2, new DoubleCollection { 3, 4 });
+        AddArc(cx, cy, R * 0.92, 200, 60, AccentWash(0x55), 2, new DoubleCollection { 3, 4 });
+        AddArc(cx, cy, R * 0.92, 20, 60, AccentWash(0x55), 2, new DoubleCollection { 3, 4 });
 
         Place(_bloom, cx, cy, R * 1.7);
         Place(_ring, cx, cy, R * 2 * 1.13);
@@ -376,13 +449,13 @@ public partial class CockpitWindow : Window
         if (s.VramUsedGb is { } vu && s.VramTotalGb is { } vt && vt > 0)
         {
             _vramText.Text = $"{vu:0.0} / {vt:0.0} GB";
-            SetBar(_vramBar, _vramBarW, vu / vt, vu / vt > 0.9 ? Amber : Cyan);
+            SetBar(_vramBar, _vramBarW, vu / vt, vu / vt > 0.9 ? _warn : _accent);
         }
-        else { _vramText.Text = "—"; SetBar(_vramBar, _vramBarW, 0, Cyan); }
+        else { _vramText.Text = "—"; SetBar(_vramBar, _vramBarW, 0, _accent); }
 
         _diskText.Text = $"{s.DiskFreePct:0}% free";
         _diskSub.Text = s.DiskLabel;
-        SetBar(_diskBar, _diskBarW, 1 - s.DiskFreePct / 100.0, s.DiskFreePct < 10 ? Red : s.DiskFreePct < 20 ? Amber : Cyan);
+        SetBar(_diskBar, _diskBarW, 1 - s.DiskFreePct / 100.0, s.DiskFreePct < 10 ? _red : s.DiskFreePct < 20 ? _warn : _accent);
 
         // TASK-F3: weather in °F (component temps stay °C — different data source).
         _weatherText.Text = s.WeatherTempC is { } t ? $"{t * 9 / 5 + 32:0} °F" : "— °F";
@@ -397,14 +470,14 @@ public partial class CockpitWindow : Window
         _voice = s;
         switch (s)
         {
-            case AssistantState.Listening: SetCore("LISTENING", Red); break;
+            case AssistantState.Listening: SetCore("LISTENING", _red); break;
             case AssistantState.Transcribing:
-            case AssistantState.Thinking: SetCore("• • •", Amber); break;
-            case AssistantState.Speaking: SetCore("SPEAKING", Cyan); break;
+            case AssistantState.Thinking: SetCore("• • •", _warn); break;
+            case AssistantState.Speaking: SetCore("SPEAKING", _accent); break;
             default: // Idle → restore the clock look (OnUpdated refreshes the time)
                 _clock.FontSize = 54;
-                _clock.Foreground = B(Cyan);
-                _clockGlow.Color = Cyan; _clockGlow.BlurRadius = 14; _clockGlow.Opacity = 0.7;
+                _clock.Foreground = B(_glow);
+                _clockGlow.Color = _glow; _clockGlow.BlurRadius = 14; _clockGlow.Opacity = 0.7;
                 break;
         }
     }
@@ -471,6 +544,69 @@ public partial class CockpitWindow : Window
         _bloomScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
     }
 
+    // ---- TASK-THEME0: live theming ----
+    // Seed the live colours + mutate the shared brushes (recolors all StaticResource consumers).
+    private void SeedThemeColors(Theme t)
+    {
+        _accent = t.AccentPrimary; _accent2 = t.AccentSecondary; _warn = t.Warning;
+        _red = t.Id == "cyberpunk" ? Red : t.Warning; // non-cyber themes use one warm warning, not red
+        _dim = t.TextDim; _glow = t.Glow;
+        Recolor(CyanB, _accent);
+        Recolor(DimB, _dim);
+        Recolor(TextB, t.TextBright);
+        Recolor(FrameB, AccentArgb(0x2E));                 // faint accent panel borders
+        Recolor(PanelBg, Color.FromArgb(0xCC, t.BgSurface.R, t.BgSurface.G, t.BgSurface.B)); // translucent so scenery shows
+        Recolor(TrackC, t.BgBase);
+    }
+
+    // Mutate only if the brush isn't frozen (a sealed template can freeze a shared brush — never crash).
+    private static void Recolor(SolidColorBrush b, Color c) { if (!b.IsFrozen) b.Color = c; }
+
+    // Re-tint the persistent radial elements (built with frozen/literal brushes) to the new accent.
+    private void RetintRadial()
+    {
+        _bloom.Fill = new RadialGradientBrush(new GradientStopCollection
+        { new(AccentArgb(0x55), 0), new(AccentArgb(0x11), 0.55), new(AccentArgb(0x00), 1) });
+        _ring.Stroke = B(_accent);
+        _ring.Effect = new DropShadowEffect { Color = _accent, ShadowDepth = 0, BlurRadius = 12, Opacity = 0.75 };
+        _ring2.Stroke = B(AccentArgb(0x66));
+        _netDownLine.Stroke = B(_accent);
+        // The clock/time uses the theme GLOW colour (e.g. Emberwood's warm orange) — a deliberate
+        // contrast against the accent-coloured rings/gauges.
+        if (_voice == AssistantState.Idle) { _clock.Foreground = B(_glow); _clockGlow.Color = _glow; }
+    }
+
+    private void BuildScene()
+    {
+        if (ActualWidth > 60 && ActualHeight > 60)
+            _scene.Build(_services.Theme.Active, ActualWidth, ActualHeight, reduced: false);
+    }
+
+    // Briefing card + startup prompt carry hardcoded cyan glow effects in XAML — retint them (and
+    // their accent borders, already via AccentBrush) to the theme so they match the chosen look.
+    private void RetintChrome()
+    {
+        Reglow(BriefingCard.Effect, _glow);
+        Reglow(BriefingTitle.Effect, _glow);
+        Reglow(StartupPrompt.Effect, _glow);
+    }
+
+    private static void Reglow(System.Windows.Media.Effects.Effect? eff, Color c)
+    {
+        if (eff is DropShadowEffect d && !d.IsFrozen) d.Color = c;
+    }
+
+    /// <summary>Switch the whole cockpit to a theme: colours, font, radial, decor, and the scene.</summary>
+    public void ApplyTheme(Theme t)
+    {
+        SeedThemeColors(t);
+        FontFamily = new FontFamily(t.Font);
+        RetintRadial();
+        RetintChrome();
+        Layout();      // rebuild decor (rings/ticks/arcs) with the new accent washes
+        BuildScene();
+    }
+
     // ---- geometry helpers ----
     private void Ring(double cx, double cy, double r, Color c, double th)
     {
@@ -494,8 +630,8 @@ public partial class CockpitWindow : Window
             fig.Segments.Add(new LineSegment(p2, true));
             (maj ? major : minor).Figures.Add(fig);
         }
-        AddDecorPath(minor, B(0x77, 0x1C, 0x33, 0x40), 1.2);
-        AddDecorPath(major, B(0xCC, 0x00, 0xD4, 0xFF), 2.0);
+        AddDecorPath(minor, AccentWash(0x33), 1.2);
+        AddDecorPath(major, AccentWash(0xCC), 2.0);
     }
 
     private void AddRadials(double cx, double cy, double rIn, double rOut, int count)
@@ -510,7 +646,7 @@ public partial class CockpitWindow : Window
             fig.Segments.Add(new LineSegment(p2, true));
             geo.Figures.Add(fig);
         }
-        AddDecorPath(geo, B(0x44, 0x1C, 0x33, 0x40), 1.0);
+        AddDecorPath(geo, AccentWash(0x2A), 1.0);
     }
 
     private void AddArc(double cx, double cy, double r, double startDeg, double sweepDeg, Brush stroke, double th, DoubleCollection dash)
@@ -553,7 +689,7 @@ public partial class CockpitWindow : Window
         body = new StackPanel { Margin = new Thickness(12, 9, 12, 11) };
         body.Children.Add(new TextBlock
         {
-            Text = title, Foreground = CyanB, FontFamily = Mono(), FontSize = 10.5,
+            Text = title, Foreground = CyanB, FontSize = 10.5,
             FontWeight = FontWeights.SemiBold, Opacity = 0.85, Margin = new Thickness(0, 0, 0, 5),
         });
         return new Border
@@ -580,8 +716,8 @@ public partial class CockpitWindow : Window
         var t = new DataTemplate();
         var f = new FrameworkElementFactory(typeof(TextBlock));
         f.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding());
-        f.SetValue(TextBlock.ForegroundProperty, CyanB);
-        f.SetValue(TextBlock.FontFamilyProperty, Mono());
+        // NOTE: do NOT bake CyanB into this DataTemplate — sealing the template would FREEZE the
+        // shared brush and break live theming. The feed inherits its colour from _feed.Foreground.
         f.SetValue(TextBlock.FontSizeProperty, 13.0);
         f.SetValue(TextBlock.MarginProperty, new Thickness(0, 1.5, 0, 1.5));
         f.SetValue(TextBlock.OpacityProperty, 0.85);
@@ -590,19 +726,20 @@ public partial class CockpitWindow : Window
         return t;
     }
 
-    private static FontFamily Mono() => new("Consolas");
-
+    // No FontFamily set here on purpose — these inherit the cockpit Window's FontFamily, which
+    // ApplyTheme sets to the active theme's font (Consolas for Cyberpunk, serif for the others),
+    // so the whole radial reskins its typeface live with the theme. (TASK-THEME0 font theming.)
     private static TextBlock Core(string text, byte r, byte g, byte b, double size, bool bold) => new()
     {
         Text = text, HorizontalAlignment = HorizontalAlignment.Center,
         Foreground = B(Color.FromRgb(r, g, b)), FontSize = size,
         FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
-        FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 1, 0, 0),
+        Margin = new Thickness(0, 1, 0, 0),
     };
 
     private static TextBlock Mono(Color c, double size) => new()
     {
-        Foreground = B(c), FontFamily = new FontFamily("Consolas"), FontSize = size,
+        Foreground = B(c), FontSize = size,
         Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis,
     };
 
@@ -612,13 +749,13 @@ public partial class CockpitWindow : Window
     private static string Temp(double? t) => t is { } v ? $"{v:0}°C" : "—";
     private static string Rate(double kbps) => kbps >= 1024 ? $"{kbps / 1024:0.0} MB/s" : $"{kbps:0} KB/s";
 
-    private static Color LoadColor(double? load, double? tempC, double tempRed)
+    private Color LoadColor(double? load, double? tempC, double tempRed)
     {
         var hot = 0;
         if (tempC is { } t && tempRed > 0) hot = t >= tempRed ? 2 : t >= tempRed - 10 ? 1 : 0;
         var loaded = load is { } l ? (l >= 90 ? 2 : l >= 75 ? 1 : 0) : 0;
-        return Math.Max(hot, loaded) switch { 2 => Red, 1 => Amber, _ => Cyan };
+        return Math.Max(hot, loaded) switch { 2 => _red, 1 => _warn, _ => _accent };
     }
 
-    private static Color DiskColor(double freePct) => freePct < 10 ? Red : freePct < 20 ? Amber : Cyan;
+    private Color DiskColor(double freePct) => freePct < 10 ? _red : freePct < 20 ? _warn : _accent;
 }

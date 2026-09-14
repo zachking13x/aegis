@@ -28,9 +28,65 @@ public sealed class LocalIntentRouter
     public LocalIntentRouter(
         AppResolver resolver, SetVolumeTool volume, MediaControlTool media, SystemStatsTool stats,
         MemoryStore? memory = null, WindowTool? window = null, Action<bool>? setDnd = null,
-        OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null)
+        OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
+        Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
+        Func<string, string?>? setTheme = null)
     {
         _memory = memory;
+
+        // TASK-THEME0: "switch to <theme> theme" changes the look by voice (returns null → brain if it
+        // isn't actually a known theme, so it doesn't swallow unrelated "theme" talk).
+        if (setTheme is not null)
+        {
+            Add(@"^(switch to|use|set|change to|go to|activate)?\s*(the )?(?<t>.+?) (theme|skin)$",
+                m => setTheme(m.Groups["t"].Value));
+        }
+
+        // TASK-HAND1: "continue on my phone" pushes the last reply to the phone (which speaks it);
+        // the conversation continues there. Graceful if the phone isn't connected.
+        if (handoffToPhone is not null)
+        {
+            Add(@"^(continue|carry on|keep going|pick (this|it) up|resume)( the (conversation|convo|chat))? (on|to)( my)? phone$",
+                _ => handoffToPhone());
+            Add(@"^(move|send|push|hand|throw|put)( this| it| that| the (conversation|convo|chat))?( over| off)? (to|onto|on)( my)? phone$",
+                _ => handoffToPhone());
+        }
+
+        // TASK-ANNA1: "Anna's home" fires the warm arrival DETERMINISTICALLY (zero tokens, always speaks the
+        // full greeting) — the trigger was chosen for reliability, so it must not depend on the model relaying
+        // a tool result. The brain's anna_home tool stays as a fallback for unusual phrasings.
+        if (memory is not null)
+        {
+            Add(@"^anna('?s| is)? (just )?((got|came|walked) (in|home)|home|back|in)$",
+                _ => Aegis.Core.Household.Anna.ArrivalScript(memory));
+        }
+
+        // TASK-MODE1: "done gaming" / "exit gaming mode" runs the mode's exit actions (restore DND/overlay).
+        if (exitMode is not null)
+        {
+            Add(@"^(done|finished|stop|out of)( with)? (?<m>gaming|working|school|studying)$", m =>
+            {
+                var word = m.Groups["m"].Value;
+                var mode = word switch { "working" => "work", "studying" => "school", _ => word == "gaming" ? "gaming" : word };
+                return exitMode(mode);
+            });
+            Add(@"^(exit|leave|end)( the)? (?<m>.+?) mode$", m => exitMode(m.Groups["m"].Value));
+        }
+
+        // TASK-MODE1: overlay on/off as a routable step (so a mode routine can carry "overlay off").
+        if (setOverlay is not null)
+        {
+            Add(@"^(overlay|game overlay|hud)( mode)? on$|^(show|enable|turn on)( the)? (overlay|game overlay|hud)$", _ =>
+            {
+                setOverlay(true);
+                return Ack("Overlay on.", "HUD up.");
+            });
+            Add(@"^(overlay|game overlay|hud)( mode)? off$|^(hide|disable|turn off)( the)? (overlay|game overlay|hud)$", _ =>
+            {
+                setOverlay(false);
+                return Ack("Overlay off.", "HUD hidden.");
+            });
+        }
 
         // TASK-40: summon/dismiss the cockpit by voice, instantly.
         if (setCockpit is not null)
@@ -53,6 +109,12 @@ public sealed class LocalIntentRouter
             // Multi-intent ("open X and ...") or long phrases go to the brain.
             if (app.Contains(" and ") || app.Split(' ').Length > 4) return null;
 
+            // "launch/open/go to <X> mode" is a CONTEXT MODE, not an app — never try to launch an
+            // app called "game mode". Hand it to the brain (game mode is an interactive procedure;
+            // work/school enter via manage_modes). Plain "work mode"/"school mode" still fire as
+            // routines above; this only catches the launch-verb phrasings.
+            if (app.Trim().EndsWith("mode", StringComparison.OrdinalIgnoreCase)) return null;
+
             // TASK-17: resolve a taught alias ("the tracker" -> "Clean Aim Tracker") first.
             var target = memory?.ResolveAlias(app) ?? app;
 
@@ -67,13 +129,11 @@ public sealed class LocalIntentRouter
 
             var (launched, message, candidates) = resolver.Launch(target);
             memory?.LogAction("launch_app", target, launched);
-            if (launched)
-                return Ack($"On it — {app} is up.",
-                           $"{app}, coming right up.",
-                           $"Launching {app}.",
-                           $"Done. {app} is loading.");
-            // Resolver knows similar apps: answer locally with "did you mean", zero tokens.
-            // No candidates at all -> probably not a launch request, let the brain banter.
+            // Use the resolver's HONEST message — it only claims "X is up" when a window actually
+            // appeared, else says it couldn't confirm. Never fake success with a generic ack.
+            if (launched) return message;
+            // Resolver knows similar apps: answer locally with "did you mean" (a question that
+            // opens the follow-up mic). No candidates -> not a launch request, let the brain banter.
             return candidates.Count > 0 ? message : null;
         });
 

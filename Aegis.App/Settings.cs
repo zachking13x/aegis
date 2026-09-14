@@ -10,18 +10,56 @@ public sealed class Settings
     public bool WakeWordEnabled { get; set; }
     public bool HudVisible { get; set; } = true;
     public string HudCorner { get; set; } = "BottomRight"; // TASK-34: persisted anchor
+
+    // Always-on status pill: a tiny draggable badge showing listening/thinking/speaking, independent of
+    // the cockpit and the game overlay, so you always know AEGIS's state without the full cockpit open.
+    public bool StatusOverlayVisible { get; set; } = true;
+    public double? StatusOverlayX { get; set; }            // persisted screen position; null = default spot
+    public double? StatusOverlayY { get; set; }
     public int RemotePort { get; set; } = 5800;             // TASK-19R
     public bool ProactiveRecallEnabled { get; set; }        // TASK-17b: OFF by default
-    public int MemoryRetentionDays { get; set; } = 30;      // TASK-17b: action_log prune window
+    public int MemoryRetentionDays { get; set; } = 90;      // TASK-17b: action_log prune window (recall reaches back this far)
     public bool UsePremiumVoice { get; set; }               // TASK-29: ElevenLabs, OFF by default (D5)
     public string ElevenLabsVoiceId { get; set; } = "21m00Tcm4TlvDq8ikWAM"; // Rachel (default public voice)
     public string? CockpitMonitor { get; set; }             // fullscreen-per-monitor override (Screen.DeviceName); null = primary
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"
     public string? WindowsVoiceName { get; set; }           // TASK-V1: chosen SAPI voice; null = system default
     public bool StartMinimized { get; set; }                // TASK-C2: boot straight to tray instead of the cockpit
+
+    // TASK-MORN1: warm morning boot sequence (greeting + weather + yesterday's notes + launch offer).
+    public bool MorningSequenceSpoken { get; set; } = true;  // false = still show the card, just don't talk
+    public string MorningSalutation { get; set; } = "sir";   // customizable ("Good morning, <salutation>")
+    public DateTime LastMorningSequence { get; set; } = DateTime.MinValue; // once-per-day guard
     public double WakeThreshold { get; set; } = 0.4;        // TASK-L1: wake-word sensitivity (lower = more sensitive)
     public int ListenSilenceMs { get; set; } = 1300;        // TASK-L2: silence before a turn ends (don't cut off pauses)
     public double ListenMaxSeconds { get; set; } = 12;      // TASK-L2: max length of one spoken command
+
+    // TASK-R1: 3x-daily briefing. Morning fires on startup/unlock; afternoon/evening at these hours.
+    public bool BriefingsEnabled { get; set; } = true;
+    public int AfternoonReportHour { get; set; } = 13;      // ~1pm
+    public int EveningReportHour { get; set; } = 19;        // ~7pm
+    public string LastMorningReport { get; set; } = "";     // "yyyy-MM-dd" per-slot last-fired (no double-fire)
+    public string LastAfternoonReport { get; set; } = "";
+    public string LastEveningReport { get; set; } = "";
+    public bool BriefingCardCollapsed { get; set; }         // remembers if the cockpit summary card is collapsed
+    public int ScreenReadDailyCap { get; set; } = 25;       // TASK-VIS1 cost guard: max on-demand screen-reads/day
+    public string ThemeId { get; set; } = "cyberpunk";      // TASK-THEME0 active theme (persists across restart)
+    public string OverlayAnimation { get; set; } = "reduced"; // full | reduced | off — overlay scene cost dial
+    public bool ContextAdaptationEnabled { get; set; } = true;  // TASK-INT2 tone/verbosity adapts to context
+    public string PiperVoiceId { get; set; } = "en_US-amy-medium"; // TASK-VOICE-A local neural voice
+
+    // TASK-INT3 proactive alerts — OFF by default, opt-in PER category. Informational/offer-only,
+    // DND-respecting, idle-aware, cooled down so it never nags.
+    public bool ProactiveAlertsEnabled { get; set; }            // master switch (off = quiet everything)
+    public bool FlagDiskLow { get; set; }
+    public int DiskLowPct { get; set; } = 10;
+    public bool FlagStaleRepo { get; set; }
+    public int StaleRepoDays { get; set; } = 5;
+    public bool FlagLongProcess { get; set; }
+    public int LongProcessHours { get; set; } = 10;
+    public bool FlagLateNight { get; set; }
+    public bool FlagHealth { get; set; }
+    public int ProactiveCooldownHours { get; set; } = 6;
 
     private static string FilePath => Path.Combine(AegisPaths.DataDir, "settings.json");
 

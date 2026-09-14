@@ -1,0 +1,23 @@
+<UserControl x:Class="Aegis.App.Views.ThemeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Consolas">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
+            <TextBlock Text="THEME" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
+                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+            </TextBlock>
+            <TextBlock Text="switch the look — applies instantly, saved for next time"
+                       Foreground="{StaticResource TextDimBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <WrapPanel x:Name="Gallery" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>

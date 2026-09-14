@@ -29,7 +29,94 @@ public sealed class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS action_log(ts TEXT NOT NULL, tool TEXT NOT NULL, input TEXT, ok INTEGER);
             CREATE TABLE IF NOT EXISTS boot_clusters(day TEXT PRIMARY KEY, apps TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS learned_decisions(key TEXT PRIMARY KEY, status TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS captures(ts TEXT NOT NULL, content TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS lists(list TEXT NOT NULL, item TEXT NOT NULL, ts TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS anna(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS anna_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, text TEXT NOT NULL);
             """);
+    }
+
+    // ---- household: Anna (TASK-ANNA1-4). Kept OUT of the brain's memory block (not GetPreferences) so her
+    // details aren't shipped to the API every turn — only read when an Anna tool/trigger actually runs. ----
+
+    public void SetAnnaValue(string key, string value) =>
+        Execute("INSERT INTO anna(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = $2", key, value.Trim());
+
+    public string? GetAnnaValue(string key)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM anna WHERE key = $1";
+        cmd.Parameters.AddWithValue("$1", key);
+        return cmd.ExecuteScalar() as string;
+    }
+
+    /// <summary>Queue a "tell Anna when she's home" message.</summary>
+    public void QueueAnnaMessage(string text)
+    {
+        var t = text.Trim();
+        if (t.Length > 0) Execute("INSERT INTO anna_messages(ts, text) VALUES($1, $2)", DateTime.UtcNow.ToString("o"), t);
+    }
+
+    public IReadOnlyList<string> GetAnnaMessages() =>
+        Query("SELECT text FROM anna_messages ORDER BY id", r => r.GetString(0));
+
+    /// <summary>Deliver-then-clear: read the queued messages and remove them (so they don't repeat).</summary>
+    public IReadOnlyList<string> TakeAnnaMessages()
+    {
+        var msgs = GetAnnaMessages();
+        if (msgs.Count > 0) ExecuteCount("DELETE FROM anna_messages");
+        return msgs;
+    }
+
+    // ---- named lists (TASK-LIFE2): grocery / to-do / any custom list, by voice ----
+
+    /// <summary>Append an item to a named list. Duplicates (case-insensitive) are skipped so "add milk"
+    /// twice doesn't stack. Returns true if added, false if it was already there.</summary>
+    public bool AddListItem(string list, string item)
+    {
+        var l = Normalize(list);
+        var text = item.Trim();
+        if (text.Length == 0) return false;
+        using (var check = _db.CreateCommand())
+        {
+            check.CommandText = "SELECT 1 FROM lists WHERE list = $1 AND item = $2 COLLATE NOCASE LIMIT 1";
+            check.Parameters.AddWithValue("$1", l);
+            check.Parameters.AddWithValue("$2", text);
+            if (check.ExecuteScalar() is not null) return false;
+        }
+        Execute("INSERT INTO lists(list, item, ts) VALUES($1, $2, $3)", l, text, DateTime.UtcNow.ToString("o"));
+        Bump();
+        return true;
+    }
+
+    /// <summary>Remove an item from a list (case-insensitive substring match). Returns what was removed.</summary>
+    public IReadOnlyList<string> RemoveListItem(string list, string item)
+    {
+        var l = Normalize(list);
+        var needle = item.Trim();
+        if (needle.Length == 0) return [];
+        var matches = Query(
+            "SELECT rowid, item FROM lists WHERE list = $1 AND item LIKE $2 COLLATE NOCASE",
+            r => (r.GetInt64(0), r.GetString(1)), l, $"%{needle}%");
+        foreach (var (rowid, _) in matches) ExecuteCount("DELETE FROM lists WHERE rowid = $1", rowid);
+        if (matches.Count > 0) Bump();
+        return matches.Select(m => m.Item2).ToList();
+    }
+
+    /// <summary>Items on a named list, oldest first (the order they were added).</summary>
+    public IReadOnlyList<string> GetList(string list) =>
+        Query("SELECT item FROM lists WHERE list = $1 ORDER BY ts", r => r.GetString(0), Normalize(list));
+
+    /// <summary>All list names that currently have at least one item.</summary>
+    public IReadOnlyList<string> GetListNames() =>
+        Query("SELECT DISTINCT list FROM lists ORDER BY list", r => r.GetString(0));
+
+    /// <summary>Empty a named list. Returns how many items were removed.</summary>
+    public int ClearList(string list)
+    {
+        var n = ExecuteCount("DELETE FROM lists WHERE list = $1", Normalize(list));
+        if (n > 0) Bump();
+        return n;
     }
 
     // ---- aliases ----
@@ -131,6 +218,58 @@ public sealed class MemoryStore : IDisposable
         return results;
     }
 
+    // ---- clipboard quick-capture (TASK-CLIP1) ----
+
+    /// <summary>"Remember this" → save the current clipboard text, timestamped.</summary>
+    public void SaveCapture(string content)
+    {
+        var text = content.Trim();
+        if (text.Length == 0) return;
+        if (text.Length > 4000) text = text[..4000]; // cap a runaway paste
+        Execute("INSERT INTO captures(ts, content) VALUES($1, $2)", DateTime.UtcNow.ToString("o"), text);
+    }
+
+    /// <summary>"What did I copy earlier?" → most recent captures first.</summary>
+    public IReadOnlyList<(DateTime Ts, string Content)> RecentCaptures(int count = 10) =>
+        Query($"SELECT ts, content FROM captures ORDER BY ts DESC LIMIT {count}",
+            r => (DateTime.Parse(r.GetString(0), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+                  r.GetString(1)));
+
+    /// <summary>Captures auto-prune past N days so the store can't grow unbounded.</summary>
+    public int PruneCaptures(int retentionDays)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-retentionDays).ToString("o");
+        return ExecuteCount("DELETE FROM captures WHERE ts < $1", cutoff);
+    }
+
+    // ---- queryable history (TASK-INT1, read-only over the action log) ----
+
+    public IReadOnlyList<(DateTime Ts, string Tool, string Input, bool Ok)> ActionsInRange(DateTime fromUtc, DateTime toUtc)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT ts, tool, input, ok FROM action_log WHERE ts >= $1 AND ts < $2 ORDER BY ts DESC";
+        cmd.Parameters.AddWithValue("$1", fromUtc.ToString("o"));
+        cmd.Parameters.AddWithValue("$2", toUtc.ToString("o"));
+        using var r = cmd.ExecuteReader();
+        var res = new List<(DateTime, string, string, bool)>();
+        while (r.Read())
+            res.Add((DateTime.Parse(r.GetString(0), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+                r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.GetInt32(3) == 1));
+        return res;
+    }
+
+    /// <summary>Most recent logged action whose tool or input matches the term (e.g. "when did I last touch X").</summary>
+    public (DateTime Ts, string Tool, string Input)? LastActionMatching(string term)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT ts, tool, input FROM action_log WHERE tool LIKE $1 OR input LIKE $1 ORDER BY ts DESC LIMIT 1";
+        cmd.Parameters.AddWithValue("$1", $"%{term.Trim()}%");
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        return (DateTime.Parse(r.GetString(0), null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+            r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2));
+    }
+
     // ---- boot clusters + consented decisions (TASK-38) ----
 
     public void RecordBootCluster(string day, IEnumerable<string> apps)
@@ -192,7 +331,8 @@ public sealed class MemoryStore : IDisposable
     public void ClearAll()
     {
         Execute("DELETE FROM aliases; DELETE FROM preferences; DELETE FROM routines; " +
-                "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions;");
+                "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
+                "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages;");
         Bump();
     }
 
@@ -247,10 +387,12 @@ public sealed class MemoryStore : IDisposable
         return cmd.ExecuteNonQuery();
     }
 
-    private List<T> Query<T>(string sql, Func<SqliteDataReader, T> map)
+    private List<T> Query<T>(string sql, Func<SqliteDataReader, T> map, params object[] args)
     {
         using var cmd = _db.CreateCommand();
         cmd.CommandText = sql;
+        for (var i = 0; i < args.Length; i++)
+            cmd.Parameters.AddWithValue($"${i + 1}", args[i]);
         using var reader = cmd.ExecuteReader();
         var results = new List<T>();
         while (reader.Read()) results.Add(map(reader));

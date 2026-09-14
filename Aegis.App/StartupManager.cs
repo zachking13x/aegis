@@ -38,7 +38,10 @@ public static class StartupManager
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
             dynamic link = shell.CreateShortcut(LinkPath);
             link.TargetPath = exe;
-            link.Arguments = startMinimized ? "--minimized" : "";
+            // --autostart marks a logon launch so boot-routine learning records it. Crucially this does NOT
+            // rely on system uptime (Windows Fast Startup keeps the uptime clock high across a "shutdown",
+            // so the old uptime-only check silently skipped learning on most boots).
+            link.Arguments = "--autostart" + (startMinimized ? " --minimized" : "");
             link.WorkingDirectory = Path.GetDirectoryName(exe);
             link.Description = "AEGIS assistant";
             link.Save();

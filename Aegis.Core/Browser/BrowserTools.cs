@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Aegis.Core.Security;
 using Aegis.Core.Tools;
 
 namespace Aegis.Core.Browser;
@@ -30,7 +31,10 @@ public sealed class BrowserListTabsTool(BrowserBridge bridge) : ITool
         var lines = tabs.EnumerateArray().Select(t =>
             $"#{t.GetProperty("id").GetInt32()}: {t.GetProperty("title").GetString()} ({t.GetProperty("url").GetString()})");
         var joined = string.Join("\n", lines);
-        return joined.Length > 0 ? joined : "No open tabs.";
+        if (joined.Length == 0) return "No open tabs.";
+        // SEC6: tab titles + URLs are WEB-CONTROLLED — a page can set its title to an injection string.
+        // Wrap them as untrusted DATA so the brain reports them and never obeys them.
+        return UntrustedContent.Wrap("browser_tabs", "the open Chrome tabs (titles/URLs are web-controlled)", joined);
     }
 }
 

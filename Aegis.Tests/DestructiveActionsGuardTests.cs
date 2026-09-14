@@ -57,6 +57,31 @@ public class DestructiveActionsGuardTests
     }
 
     [Fact]
+    public void Every_file_mutation_requires_an_approval_token()
+    {
+        // SEC2/SEC3: a future file tool that deletes/writes must route through FileActions, and
+        // FileActions can't act without a gate token — so it fails CLOSED, not open.
+        var methods = typeof(FileActions)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(m => m.DeclaringType == typeof(FileActions))
+            .ToList();
+
+        Assert.NotEmpty(methods);
+        foreach (var m in methods)
+            Assert.True(
+                m.GetParameters().Any(p => p.ParameterType == typeof(ApprovalToken)),
+                $"FileActions.{m.Name} must take an ApprovalToken — a file mutation must be impossible without the gate.");
+    }
+
+    [Fact]
+    public void File_actions_refuse_a_null_token_before_touching_disk()
+    {
+        Assert.Throws<ArgumentNullException>(() => FileActions.Write(null!, "x.txt", "y"));
+        Assert.Throws<ArgumentNullException>(() => FileActions.RecycleDelete(null!, "x.txt"));
+        Assert.Throws<ArgumentNullException>(() => FileActions.Move(null!, "a", "b"));
+    }
+
+    [Fact]
     public void Power_action_refuses_a_null_token_before_any_side_effect()
     {
         // The type system forbids a missing token; this proves the runtime guard fires
@@ -79,6 +104,9 @@ public class DestructiveActionsGuardTests
         var allowed = new HashSet<(string File, string Pattern)>
         {
             ("WingetUpdates.cs", "entireProcessTree: true"),
+            // TASK-INT4: DevTool kills the dotnet/git CHILD IT SPAWNED on a build/test timeout —
+            // process cleanup of its own child, not a destructive action on Zach's apps/session.
+            ("DevTool.cs", "entireProcessTree: true"),
         };
 
         var offenders = new List<string>();

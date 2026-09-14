@@ -28,6 +28,7 @@ public sealed class DiagnosticsStore : IDisposable
             CREATE TABLE IF NOT EXISTS turns(ts TEXT, source TEXT, routed INT, stt_ms INT, brain_ms INT, tts_ms INT, total_ms INT, ok INT);
             CREATE TABLE IF NOT EXISTS wake(ts TEXT, false_positive INT);
             CREATE TABLE IF NOT EXISTS sessions(ts TEXT, clean INT);
+            CREATE TABLE IF NOT EXISTS screen_reads(ts TEXT);
             """);
         Exec("INSERT INTO sessions(ts, clean) VALUES($1, 0)", DateTime.UtcNow.ToString("o"));
         _sessionRowId = Convert.ToInt64(Scalar("SELECT last_insert_rowid()") ?? 0L);
@@ -42,6 +43,17 @@ public sealed class DiagnosticsStore : IDisposable
 
     public void RecordWake(bool falsePositive) =>
         Exec("INSERT INTO wake(ts, false_positive) VALUES($1, $2)", DateTime.UtcNow.ToString("o"), falsePositive ? 1 : 0);
+
+    /// <summary>VIS1 cost guard: record a screen-read (each ships an image = ~10-50× a text turn).</summary>
+    public void RecordScreenRead() =>
+        Exec("INSERT INTO screen_reads(ts) VALUES($1)", DateTime.UtcNow.ToString("o"));
+
+    /// <summary>How many screen-reads since local midnight (the daily cap is checked against this).</summary>
+    public int ScreenReadsToday()
+    {
+        var since = DateTime.Now.Date.ToUniversalTime().ToString("o");
+        return Convert.ToInt32(Scalar("SELECT COUNT(*) FROM screen_reads WHERE ts >= $1", since) ?? 0);
+    }
 
     /// <summary>Mark this session as a clean shutdown (called on graceful dispose).</summary>
     public void MarkCleanExit() => Exec("UPDATE sessions SET clean = 1 WHERE rowid = $1", _sessionRowId);
@@ -58,7 +70,7 @@ public sealed class DiagnosticsStore : IDisposable
     {
         var cutoff = DateTime.UtcNow.AddDays(-days).ToString("o");
         var n = 0;
-        foreach (var t in new[] { "turns", "wake", "sessions" })
+        foreach (var t in new[] { "turns", "wake", "sessions", "screen_reads" })
             n += ExecCount($"DELETE FROM {t} WHERE ts < $1", cutoff);
         return n;
     }

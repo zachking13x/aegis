@@ -31,6 +31,10 @@ public static class SecretStore
     /// <summary>Result of the most recent load. Callers can refuse secret-dependent work when Unreadable.</summary>
     public static StoreState State { get; private set; } = StoreState.Empty;
 
+    /// <summary>Does the encrypted store file physically exist? Distinguishes a genuine first run
+    /// (no file) from a transiently-unreadable store at logon (file present, just not ready yet).</summary>
+    public static bool SecretsFileExists => File.Exists(FilePath);
+
     private static bool _warned; // throttle: one warning per Unreadable streak
 
     public static string? Get(string key) =>

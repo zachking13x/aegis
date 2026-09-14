@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Aegis.App.Theming;
 using Aegis.Core;
 
 namespace Aegis.App;
@@ -59,9 +60,33 @@ public partial class HudWindow : Window
 
     private void StartRingRotation()
     {
+        if (_anim == "off") { RingRotate.BeginAnimation(RotateTransform.AngleProperty, null); return; }
         // One continuous transform animation — composition-friendly, no layout (R7).
-        RingRotate.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty,
-            new DoubleAnimation(0, 360, TimeSpan.FromSeconds(14)) { RepeatBehavior = RepeatBehavior.Forever });
+        var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(14)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(spin, 30); // cap fps so the overlay stays inside the R7 budget over a game
+        RingRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
+    }
+
+    // TASK-THEME0: recolor the overlay ring/glow/core/wave to the active theme's accent.
+    public void ApplyTheme(Theme t)
+    {
+        var accent = new SolidColorBrush(t.AccentPrimary);
+        Ring.Stroke = accent;
+        Wave.Stroke = accent;
+        Core.Fill = accent;
+        Glow.Fill = new RadialGradientBrush(new GradientStopCollection
+        {
+            new(Color.FromArgb(0x99, t.Glow.R, t.Glow.G, t.Glow.B), 0),
+            new(Color.FromArgb(0x00, t.Glow.R, t.Glow.G, t.Glow.B), 1),
+        });
+    }
+
+    // TASK-THEME0: overlay animation dial — "off" freezes the ring (cheapest over a game).
+    private string _anim = "reduced";
+    public void SetAnimation(string level)
+    {
+        _anim = level;
+        if (IsLoaded) StartRingRotation();
     }
 
     private void OnState(AssistantState state)

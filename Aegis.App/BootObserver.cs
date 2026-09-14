@@ -26,11 +26,16 @@ public sealed class BootObserver : IDisposable
         _baseline = Snapshot(); // what's already open when AEGIS comes up
     }
 
-    public void Start()
+    /// <param name="isAutostart">true when AEGIS was launched at logon (the Startup shortcut / resume task
+    /// pass --autostart/--minimized). This is the RELIABLE boot signal — uptime is NOT, because Windows
+    /// Fast Startup keeps the uptime clock high across a "shutdown", which made the old uptime-only check
+    /// skip learning on nearly every boot (only one true cold boot ever got recorded).</param>
+    public void Start(bool isAutostart)
     {
-        // Only meaningful if we came up near boot. If the box has been on a while,
-        // this is a manual launch — don't record a phantom "startup" cluster.
-        if (Environment.TickCount64 > (long)_window.TotalMilliseconds + 5 * 60_000) return;
+        // Record a startup cluster when this is a logon launch, OR (fallback) when the box genuinely just
+        // booted. A mid-day MANUAL launch (no autostart flag, high uptime) still won't record a phantom.
+        var freshBoot = Environment.TickCount64 <= (long)_window.TotalMilliseconds + 5 * 60_000;
+        if (!isAutostart && !freshBoot) return;
 
         _endUtc = DateTime.UtcNow + _window;
         _timer = new Timer(_ => Poll(), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));

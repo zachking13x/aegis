@@ -78,6 +78,39 @@ public sealed class ConversationController : IDisposable
     // TASK-F4: only AEGIS-initiated questions open the follow-up mic (a trailing '?').
     internal static bool EndsWithQuestion(string reply) => reply.TrimEnd().EndsWith('?');
 
+    /// <summary>HAND1: the last thing AEGIS said on the desk (so "continue on my phone" can push it).</summary>
+    public string? LastReply { get; private set; }
+
+    // Startup offer (boot): AEGIS asks aloud whether to open the usual apps, listens for the answer,
+    // and acts on it; no answer leaves it queued. _startupOffer makes the NEXT utterance be read as
+    // the answer. StartupAnswered tells the App to hide the queued card once the answer is handled.
+    private bool _startupOffer;
+    public event Action? StartupAnswered;
+
+    /// <summary>Speak the startup question and open the mic for the reply. If it can't speak/listen
+    /// right now (muted / DND / busy), it no-ops so the App's visual card stays queued for later.</summary>
+    public async Task OfferStartupAsync(string question)
+    {
+        if (State != AssistantState.Idle || !SpeakEnabled || IsDnd) return;
+        _startupOffer = true;
+        _tts.SpeakingStarted += OnSpeakingStartedNoop;
+        SetState(AssistantState.Speaking);
+        try { await _tts.SpeakAsync(Single(question), CancellationToken.None); }
+        catch { /* a TTS hiccup shouldn't strand the boot flow */ }
+        finally { _tts.SpeakingStarted -= OnSpeakingStartedNoop; SetState(AssistantState.Idle); }
+        _pendingFollowUp = true; // the question ends with '?'; open the mic for the answer
+        MaybeBeginFollowUp();
+    }
+
+    private void OnSpeakingStartedNoop() { }
+
+    // Whether AEGIS "just asked something" is a property of what it SAID, not which subsystem
+    // produced it — so a local-router ack (e.g. launch disambiguation "which Xbox app?") arms
+    // the follow-up mic exactly like a brain reply does. Voice-only, never in DND. The phone
+    // path deliberately never calls this, so a remote turn can't open the desk mic.
+    private void ArmFollowUpIfQuestion(string spoken) =>
+        _pendingFollowUp = SpeakEnabled && !IsDnd && EndsWithQuestion(spoken);
+
     // TASK-F4 conversational follow-up: after AEGIS asks a question, open the mic for the
     // reply with NO wake word/PTT — but time-boxed and never while it's still speaking.
     private bool _followUpListen;
@@ -171,6 +204,11 @@ public sealed class ConversationController : IDisposable
 
     public void BeginPushToTalk()
     {
+        // BARGE-IN: pressing the talk key mid-reply cuts AEGIS off (stops the TTS + cancels the turn),
+        // then immediately starts listening — the natural "let me jump in" gesture.
+        if (State is AssistantState.Speaking or AssistantState.Thinking or AssistantState.Transcribing)
+            CancelAll(); // → Idle, synchronously
+
         lock (_stateLock)
         {
             if (State != AssistantState.Idle) return;
@@ -202,10 +240,17 @@ public sealed class ConversationController : IDisposable
     public void EnableWakeWord()
     {
         DisableWakeWord();
-        // Suppression rules (all required, UNCHANGED): DND, fullscreen game, and any
-        // non-idle state — Speaking included, so AEGIS's own voice can't re-trigger it (R6).
+        // Suppression rules: a real fullscreen game, and the mid-capture/thinking states (so a half-heard
+        // word can't restart a capture). Speaking is DELIBERATELY allowed now — saying the wake word while
+        // AEGIS is talking is BARGE-IN: it cuts the reply off and listens (handled in OnWakeDetected). The
+        // wake phrase is specific enough that AEGIS's own voice won't trip it.
+        // NOTE: DND deliberately does NOT suppress the wake word. DND means "don't proactively
+        // interrupt me" (it still mutes briefings, proactive recall, and follow-up auto-listen) —
+        // it must NOT make you unable to summon AEGIS. Otherwise a mode that flips DND on (e.g.
+        // work mode) would silently kill the wake word, which is the one thing you use to talk to it.
         _wakeWord = new WakeWordSource(() =>
-            IsDnd || State != AssistantState.Idle || FullscreenDetector.IsFullscreenAppForeground(),
+            (State is not AssistantState.Idle and not AssistantState.Speaking)
+                || FullscreenDetector.IsFullscreenAppForeground(),
             _wakeThreshold);
         _wakeWord.WakeDetected += OnWakeDetected;
         _wakeWordWantsMic = true;
@@ -226,6 +271,9 @@ public sealed class ConversationController : IDisposable
 
     private void OnWakeDetected()
     {
+        // BARGE-IN: the wake word firing WHILE AEGIS is speaking cuts the reply off, then listens for the
+        // new command. CancelAll stops the TTS + returns to Idle synchronously, so the block below proceeds.
+        if (State == AssistantState.Speaking) CancelAll();
         lock (_stateLock)
         {
             if (State != AssistantState.Idle) return;
@@ -284,6 +332,9 @@ public sealed class ConversationController : IDisposable
         if (followUpGaveUp)
         {
             if (!_wakeWordWantsMic) _mic.Stop();
+            // Startup offer got no answer → leave it QUEUED (the App's card stays); just stop treating
+            // the next utterance as the answer so a later unrelated command isn't misread.
+            _startupOffer = false;
             StatusLine?.Invoke("no answer — standing by");
             SetState(AssistantState.Idle);
             return;
@@ -356,6 +407,33 @@ public sealed class ConversationController : IDisposable
             await _turnGate.WaitAsync(ct); // serialize with remote turns
             gateHeld = true;
 
+            // Startup-offer answer (boot): yes → run the saved 'startup' routine; no → leave it; any
+            // other request → treat it as "something different" and just run it normally.
+            if (_startupOffer)
+            {
+                _startupOffer = false;
+                StartupAnswered?.Invoke(); // App hides the queued card — we're handling it now
+                var a = text.Trim().TrimEnd('.', '!').ToLowerInvariant();
+                var decline = a is "no" or "nope" or "nah" or "not now" or "nothing" or "no thanks"
+                    or "leave it" or "leave it queued" or "ignore it" || a.StartsWith("no ") || a.StartsWith("nah ");
+                if (decline)
+                {
+                    if (SpeakEnabled)
+                    {
+                        _tts.SpeakingStarted += OnSpeakingStarted;
+                        try { await _tts.SpeakAsync(Single("Okay — I'll leave it."), ct); }
+                        finally { _tts.SpeakingStarted -= OnSpeakingStarted; }
+                    }
+                    SetState(AssistantState.Idle);
+                    return; // finally releases the gate
+                }
+                var accept = a is "yes" or "yeah" or "yep" or "sure" or "ok" or "okay" or "go ahead"
+                    or "do it" or "please" or "open them" or "open it" or "open it up"
+                    || a.StartsWith("yes") || a.Contains("usual") || a.Contains("regular") || a.Contains("normal");
+                if (accept) text = "startup"; // run the saved routine via the router
+                // else: fall through and process `text` as the requested alternative command.
+            }
+
             // D3: deterministic commands never hit the API — but they still speak.
             if (_router.TryMatch(text, out var ack))
             {
@@ -367,6 +445,10 @@ public sealed class ConversationController : IDisposable
                     try { await _tts.SpeakAsync(Single(ack), ct); }
                     finally { _tts.SpeakingStarted -= OnSpeakingStarted; }
                 }
+                // A router ack can be a question too (disambiguation) — arm the follow-up mic
+                // the same way the brain path does, so it doesn't ask and then go deaf.
+                ArmFollowUpIfQuestion(ack);
+                LastReply = ack;
                 StatusLine?.Invoke($"{(sttMs is not null ? $"{sttMs}ms STT | " : "")}local route | 0 tokens");
                 _diag?.RecordTurn("desktop", routed: true, sttMs, null,
                     firstAudioMs >= 0 ? firstAudioMs : null, turnWatch.ElapsedMilliseconds, ok: true);
@@ -385,11 +467,22 @@ public sealed class ConversationController : IDisposable
             try
             {
                 var chunker = new SentenceChunker();
+                var thinkFilter = new ReasoningTagFilter(); // strip <thinking>… so it's neither shown nor spoken
                 await foreach (var delta in _brain.ConverseStreamAsync(text, ct))
                 {
-                    reply.Append(delta);
-                    AssistantDelta?.Invoke(delta);
-                    foreach (var sentence in chunker.Push(delta))
+                    var visible = thinkFilter.Push(delta);
+                    if (visible.Length == 0) continue;
+                    reply.Append(visible);
+                    AssistantDelta?.Invoke(visible);
+                    foreach (var sentence in chunker.Push(visible))
+                        await sentences.Writer.WriteAsync(sentence, ct);
+                }
+                var tail = thinkFilter.Flush();
+                if (tail.Length > 0)
+                {
+                    reply.Append(tail);
+                    AssistantDelta?.Invoke(tail);
+                    foreach (var sentence in chunker.Push(tail))
                         await sentences.Writer.WriteAsync(sentence, ct);
                 }
                 foreach (var sentence in chunker.Flush())
@@ -413,8 +506,9 @@ public sealed class ConversationController : IDisposable
             _diag?.RecordTurn("desktop", routed: false, sttMs, brainWatch.ElapsedMilliseconds,
                 firstAudioMs >= 0 ? firstAudioMs : null, turnWatch.ElapsedMilliseconds, ok: true);
             // TASK-F4: if AEGIS just asked the user something (voice context), auto-listen for
-            // the reply after it finishes speaking. Skipped in DND or text-only mode.
-            _pendingFollowUp = SpeakEnabled && !IsDnd && EndsWithQuestion(reply.ToString());
+            // the reply after it finishes speaking. Same rule as the router path above.
+            ArmFollowUpIfQuestion(reply.ToString());
+            LastReply = reply.ToString();
             MaybeProactive();
         }
         catch (OperationCanceledException)

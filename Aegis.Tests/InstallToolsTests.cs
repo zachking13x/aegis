@@ -28,4 +28,12 @@ public class InstallToolsTests
     {
         Assert.Empty(WingetUpdates.ParseSearch("No package found matching input criteria.\n"));
     }
+
+    [Fact]
+    public void StoreUri_known_app_deep_links_to_product_page()
+        => Assert.Equal("ms-windows-store://pdp/?productid=9PFHDD62MXS1", InstallAppTool.StoreUri("Apple Music"));
+
+    [Fact]
+    public void StoreUri_unknown_app_falls_back_to_search()
+        => Assert.Equal("ms-windows-store://search/?query=Some%20Random%20App", InstallAppTool.StoreUri("Some Random App"));
 }

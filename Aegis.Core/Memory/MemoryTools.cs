@@ -141,8 +141,9 @@ public sealed class SaveStartupRoutineTool(StartupLearner learner) : ITool
 {
     public string Name => "save_startup_routine";
     public string Description =>
-        "Call ONLY when the user agrees to save their observed startup app cluster as a routine " +
-        "(after you offered it). Writes a normal, editable 'startup' routine. Never call unprompted.";
+        "Call ONLY when the user agrees to an offer you made about their startup routine — either to SAVE " +
+        "their observed startup cluster as a new 'startup' routine, OR to ADD a newly-habitual app you " +
+        "offered to add to the existing routine. Writes/updates the editable 'startup' routine. Never unprompted.";
     public object InputSchema => new { type = "object", properties = new { } };
     public Task<string> ExecuteAsync(JsonElement input) => Task.FromResult(learner.Accept());
 }

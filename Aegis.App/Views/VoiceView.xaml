@@ -19,19 +19,38 @@
         <Border Grid.Row="1" Background="{StaticResource BgSurfaceBrush}" CornerRadius="12"
                 BorderBrush="#13202C" BorderThickness="1" VerticalAlignment="Top">
             <StackPanel Margin="20,18" MaxWidth="520" HorizontalAlignment="Left">
+                <!-- TASK-MIC1: input device picker (lists all mics incl. USB; persists; switches live) -->
+                <TextBlock Text="MICROPHONE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
+                <ComboBox x:Name="MicBox" Width="340" HorizontalAlignment="Left"
+                          Style="{StaticResource DarkCombo}" SelectionChanged="OnMicChanged" />
+                <TextBlock x:Name="MicHint" Text="input device for wake word + commands"
+                           Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,16" />
+                <Border Height="1" Background="#13202C" Margin="0,0,0,16" />
+
                 <TextBlock Text="ENGINE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
                 <ComboBox x:Name="EngineBox" Width="300" HorizontalAlignment="Left"
                           Style="{StaticResource DarkCombo}" SelectionChanged="OnEngineChanged">
-                    <ComboBoxItem Content="Windows (built-in, free)" Tag="Windows" />
-                    <ComboBoxItem Content="ElevenLabs (API key)" Tag="ElevenLabs" />
-                    <ComboBoxItem Content="Local neural (Piper/Kokoro) — coming soon" Tag="Local" IsEnabled="False" />
+                    <ComboBoxItem Content="Local neural (Piper) — free, on-device" Tag="Piper" />
+                    <ComboBoxItem Content="Windows voices (all installed)" Tag="Windows" />
+                    <ComboBoxItem Content="ElevenLabs (API key, paid)" Tag="ElevenLabs" />
                 </ComboBox>
 
-                <!-- Windows SAPI voice picker -->
-                <StackPanel x:Name="WindowsPanel" Margin="0,16,0,0">
+                <!-- TASK-VOICE-A: local neural (Piper) voice picker -->
+                <StackPanel x:Name="PiperPanel" Margin="0,16,0,0">
+                    <TextBlock Text="NEURAL VOICE (LOCAL, FREE)" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
+                    <ComboBox x:Name="PiperVoiceBox" Width="340" HorizontalAlignment="Left"
+                              Style="{StaticResource DarkCombo}" DisplayMemberPath="Label" />
+                    <TextBlock Text="Runs on your PC — no account, no key, nothing leaves the machine. The voice model downloads once (~60MB)."
+                               Foreground="{StaticResource TextDimBrush}" FontSize="11" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" Margin="2,5,0,0" />
+                </StackPanel>
+
+                <!-- TASK-VOICE-B: Windows voice picker (WinRT — shows ALL installed, not just David/Zira) -->
+                <StackPanel x:Name="WindowsPanel" Margin="0,16,0,0" Visibility="Collapsed">
                     <TextBlock Text="WINDOWS VOICE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
                     <ComboBox x:Name="WindowsVoiceBox" Width="340" HorizontalAlignment="Left"
                               Style="{StaticResource DarkCombo}" />
+                    <TextBlock Text="For much better Windows voices, install the 'Natural' voices in Windows Settings → Time &amp; Language → Speech → Manage voices — they'll appear here."
+                               Foreground="{StaticResource TextDimBrush}" FontSize="11" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" Margin="2,5,0,0" />
                 </StackPanel>
 
                 <!-- ElevenLabs config -->
