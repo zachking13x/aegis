@@ -19,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Theme }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Theme }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -113,6 +113,7 @@ public partial class CockpitWindow : Window
         VoicePanel.Bind(services.Tts, services.Controller, services.Mic, settings, saveSettings);
         ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker
         SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
+        KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what AEGIS knows" trust view
         SetOverlayChecked(settings.HudVisible); // TASK-M2 initial state
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
@@ -137,11 +138,18 @@ public partial class CockpitWindow : Window
         AddNav(View.Diagnostics, "◈", "DIAG");
         AddNav(View.Voice, "♪", "VOICE");
         AddNav(View.Schedule, "▦", "SCHED");
+        AddNav(View.Knowledge, "◐", "KNOWS");
         AddNav(View.Theme, "◑", "THEME");
     }
 
     /// <summary>Bring the cockpit's Schedule tab up (used by "show my schedule").</summary>
     public void ShowSchedule() => ShowView(View.Schedule);
+
+    /// <summary>Bring the "what AEGIS knows about you" tab up.</summary>
+    public void ShowKnowledge() => ShowView(View.Knowledge);
+
+    /// <summary>Re-render the knowledge tab if it's the one showing (e.g. after an undo elsewhere).</summary>
+    public void RefreshKnowledgeIfVisible() { if (_current == View.Knowledge) KnowledgePanel.Refresh(); }
 
     private void AddNav(View view, string glyph, string label)
     {
@@ -178,10 +186,12 @@ public partial class CockpitWindow : Window
         DiagPanel.Visibility = view == View.Diagnostics ? Visibility.Visible : Visibility.Collapsed;
         VoicePanel.Visibility = view == View.Voice ? Visibility.Visible : Visibility.Collapsed;
         SchedulePanel.Visibility = view == View.Schedule ? Visibility.Visible : Visibility.Collapsed;
+        KnowledgePanel.Visibility = view == View.Knowledge ? Visibility.Visible : Visibility.Collapsed;
         ThemePanel.Visibility = view == View.Theme ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
         if (view == View.Schedule) SchedulePanel.Refresh(); // always show the latest events
+        if (view == View.Knowledge) KnowledgePanel.Refresh(); // always reflect what's stored right now
         if (view == View.Chat) ChatPanel.FocusInput();
 
         // nav highlight

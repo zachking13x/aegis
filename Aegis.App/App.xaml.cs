@@ -31,6 +31,7 @@ public partial class App : Application
     private TimerService? _timerService;
     private BriefingScheduler? _briefingScheduler;
     private ProactiveWatcher? _proactiveWatcher;
+    private DayRhythm? _dayRhythm;
     private string? _remoteToken;
     private Settings _settings = new();
 
@@ -107,6 +108,17 @@ public partial class App : Application
             apiKey = dialog.ApiKey;
             SecretStore.Set("anthropic_api_key", apiKey);
         }
+
+        // Reliability: if a restore was staged from the tray, apply it NOW — before any store or the
+        // settings file is opened, so we're never fighting a live SQLite/file lock. Best-effort; a failure
+        // leaves the staging in place to retry next launch rather than half-applying.
+        try
+        {
+            var applied = new Aegis.Core.Backup.BackupService().ApplyPendingRestore();
+            if (applied.Count > 0)
+                Log($"restore applied {applied.Count} file(s): {string.Join(", ", applied)}");
+        }
+        catch (Exception ex) { Log("restore-apply failed: " + ex); }
 
         _settings = Settings.Load();
         _services = new AegisServices(apiKey, _settings);
@@ -193,6 +205,33 @@ public partial class App : Application
             m => _ = _services.Tts.SpeakAsync(OneLine(m), System.Threading.CancellationToken.None),
             (title, msg) => { _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info); PushToPhone(msg, title); });
         _proactiveWatcher.Start();
+
+        // Proactive daily rhythm: morning brief + event heads-ups + evening recap, pushed to the phone
+        // (and spoken/ballooned at the desk). Reaches out on its own; PC must be on to send.
+        _dayRhythm = new DayRhythm(_settings, _services.Memory, _services.Reminders,
+            (m, t) => PushToPhone(m, t),
+            (title, msg) => _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info),
+            text => _services.Tts.SpeakAsync(OneLine(text), System.Threading.CancellationToken.None),
+            FreeToSpeak,
+            () => _settings.Save());
+        _dayRhythm.Start();
+
+        // Reliability: a silent rolling backup of everything AEGIS holds (schedule, reminders, memory,
+        // conversation, settings). Runs off-thread so it never delays boot; skips if a backup was already
+        // made in the last 6h so frequent restarts don't churn; keeps the last 10. This is the real safety
+        // net — the data has no other copy.
+        Task.Run(() =>
+        {
+            try
+            {
+                var backup = new Aegis.Core.Backup.BackupService();
+                if (backup.NewestBackupAge() is { } age && age < TimeSpan.FromHours(6)) return;
+                var r = backup.Create();
+                backup.Rotate(10);
+                Log($"auto-backup ok: {r.Files.Count} files, {r.Bytes} bytes → {r.Path}");
+            }
+            catch (Exception ex) { Log("auto-backup failed: " + ex.Message); }
+        });
 
         // TASK-38: observe the boot-window app cluster so AEGIS keeps learning the startup routine. We tag
         // logon launches with --autostart (Startup shortcut) / --minimized (resume task); either means
@@ -317,6 +356,19 @@ public partial class App : Application
             "Phone remote isn't up yet: AEGIS couldn't read its saved access token at startup and won't " +
             "generate a new one (that would unpair your phone). It'll come up on its own once the store " +
             "reads, or open 'Show phone QR' from the tray.");
+    }
+
+    // General append-only trail (%APPDATA%\Aegis\error.log) for boot-time events worth keeping — restore
+    // applies, backup failures, and the like. Best-effort; never throws into startup.
+    private static void Log(string msg)
+    {
+        try
+        {
+            System.IO.File.AppendAllText(
+                Path.Combine(Aegis.Core.AegisPaths.DataDir, "error.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {msg}{Environment.NewLine}");
+        }
+        catch { /* logging must never break startup */ }
     }
 
     // Append-only token-decision trail (in %APPDATA%\Aegis\token.log) so a reboot that still misbehaves
@@ -552,6 +604,33 @@ public partial class App : Application
         new DiagnosticsWindow(() => Aegis.Core.Diag.DiagnosticsReport.Build(s.Diagnostics, s.Memory, s.Usage)).Show();
     }
 
+    // Reliability: open the cockpit to the "what AEGIS knows about you" tab.
+    private void ShowKnowledge()
+    {
+        ShowMainWindow();
+        _cockpitWindow?.ShowKnowledge();
+    }
+
+    // Reliability: undo the last saved change (fact/alias/routine/schedule/list), with a peek + confirm.
+    private void UndoLastChange()
+    {
+        if (_services is not { } s) return;
+        var next = s.Memory.PeekUndo();
+        if (next is not { } n)
+        {
+            MessageBox.Show("There's nothing to undo — no reversible change has been saved.",
+                "AEGIS — undo", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var ok = MessageBox.Show($"Undo the last change?\n\nI {n.Label}.\n\nThis restores the previous state.",
+            "AEGIS — undo", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (ok != MessageBoxResult.Yes) return;
+        var label = s.Memory.UndoLast();
+        _cockpitWindow?.RefreshKnowledgeIfVisible();
+        MessageBox.Show(label is null ? "Nothing to undo." : $"Undone: {label}.",
+            "AEGIS — undo", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void TryRegisterBrowserHost()
     {
         try { NativeHostInstaller.EnsureRegistered(); }
@@ -753,6 +832,10 @@ public partial class App : Application
         { Header = "Adapt tone to context", IsCheckable = true, IsChecked = _settings.ContextAdaptationEnabled };
         contextAdapt.Click += (_, _) => { _settings.ContextAdaptationEnabled = contextAdapt.IsChecked; _settings.Save(); };
 
+        // Proactive daily rhythm (morning brief + event heads-ups + evening recap).
+        var dayRhythm = new WpfMenuItem { Header = "Daily rhythm (proactive)", IsCheckable = true, IsChecked = _settings.DayRhythmEnabled };
+        dayRhythm.Click += (_, _) => { _settings.DayRhythmEnabled = dayRhythm.IsChecked; _settings.Save(); };
+
         // TASK-INT3: proactive alerts — master + per-category opt-in (all OFF by default).
         var proactiveMenu = new WpfMenuItem { Header = "Proactive alerts" };
         WpfMenuItem Flag(string label, Func<bool> get, Action<bool> set)
@@ -838,8 +921,31 @@ public partial class App : Application
             _services!.Proactive.Enabled = proactive.IsChecked;
         };
 
+        // Reliability: back up / restore everything AEGIS holds. Dialogs are deferred so the tray menu
+        // fully closes first (otherwise the click passes through and dismisses the dialog instantly).
+        var backup = new WpfMenuItem { Header = "Back up && restore" };
+        var backupNow = new WpfMenuItem { Header = "Back up now" };
+        backupNow.Click += (_, _) => Dispatcher.BeginInvoke(new Action(BackupNow), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var backupExport = new WpfMenuItem { Header = "Export a copy…" };
+        backupExport.Click += (_, _) => Dispatcher.BeginInvoke(new Action(ExportBackup), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var backupRestore = new WpfMenuItem { Header = "Restore from backup…" };
+        backupRestore.Click += (_, _) => Dispatcher.BeginInvoke(new Action(RestoreBackup), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        var backupFolder = new WpfMenuItem { Header = "Open backups folder" };
+        backupFolder.Click += (_, _) => OpenBackupsFolder();
+        backup.Items.Add(backupNow);
+        backup.Items.Add(backupExport);
+        backup.Items.Add(backupRestore);
+        backup.Items.Add(new WpfSeparator());
+        backup.Items.Add(backupFolder);
+
         var clearMemory = new WpfMenuItem { Header = "Clear memory…" };
         clearMemory.Click += (_, _) => ClearMemory();
+
+        var knows = new WpfMenuItem { Header = "What AEGIS knows…" };
+        knows.Click += (_, _) => ShowKnowledge();
+
+        var undoLast = new WpfMenuItem { Header = "Undo last change" };
+        undoLast.Click += (_, _) => Dispatcher.BeginInvoke(new Action(UndoLastChange), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
         // TASK-T1: AEGIS's own health report.
         var diagnostics = new WpfMenuItem { Header = "Diagnostics…" };
@@ -895,6 +1001,7 @@ public partial class App : Application
         menu.Items.Add(statusOverlay);
         menu.Items.Add(overlayAnim);
         menu.Items.Add(contextAdapt);
+        menu.Items.Add(dayRhythm);
         menu.Items.Add(proactiveMenu);
         menu.Items.Add(cockpitDisplay);
         menu.Items.Add(proactive);
@@ -907,6 +1014,9 @@ public partial class App : Application
         menu.Items.Add(browserSetup);
         menu.Items.Add(phoneVoiceSetup);
         menu.Items.Add(phonePush);
+        menu.Items.Add(backup);
+        menu.Items.Add(knows);
+        menu.Items.Add(undoLast);
         menu.Items.Add(clearMemory);
         menu.Items.Add(diagnostics);
         menu.Items.Add(autoStart);
@@ -1232,6 +1342,140 @@ public partial class App : Application
         _settings.Save();
     }
 
+    // Reliability: quick backup into the rolling backups folder.
+    private void BackupNow()
+    {
+        try
+        {
+            var svc = new Aegis.Core.Backup.BackupService();
+            var r = svc.Create();
+            svc.Rotate(10);
+            var open = MessageBox.Show(
+                $"Backed up {r.Files.Count} data file(s) ({Human(r.Bytes)}).\n\nSaved to:\n{r.Path}\n\n" +
+                "This includes your schedule, reminders, memory, and conversation history — but not your API/phone " +
+                "keys (those never travel in a backup).\n\nOpen the backups folder?",
+                "AEGIS — backup complete", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (open == MessageBoxResult.Yes) OpenBackupsFolder();
+        }
+        catch (Exception ex)
+        {
+            Log("BackupNow failed: " + ex);
+            MessageBox.Show("Couldn't complete the backup:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // Reliability: save a copy of the backup wherever the user chooses (e.g. a USB drive / cloud folder).
+    private void ExportBackup()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export an AEGIS backup",
+            FileName = $"aegis-backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+            Filter = "AEGIS backup (*.zip)|*.zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var r = new Aegis.Core.Backup.BackupService().Create(dlg.FileName);
+            MessageBox.Show(
+                $"Exported {r.Files.Count} data file(s) ({Human(r.Bytes)}) to:\n{r.Path}",
+                "AEGIS — export complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            Log("ExportBackup failed: " + ex);
+            MessageBox.Show("Couldn't export the backup:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // Reliability: restore from a chosen backup. Staged + applied on next launch (never fights a live db lock);
+    // a fresh safety backup of the CURRENT state is taken first, so an unwanted restore is itself reversible.
+    private void RestoreBackup()
+    {
+        var svc = new Aegis.Core.Backup.BackupService();
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Restore AEGIS from a backup",
+            Filter = "AEGIS backup (*.zip)|*.zip",
+            InitialDirectory = svc.BackupsDir,
+            CheckFileExists = true,
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var files = svc.PeekFiles(dlg.FileName);
+        if (files is null)
+        {
+            MessageBox.Show("That file isn't an AEGIS backup — no backup manifest inside it.",
+                "AEGIS — restore", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            $"Restore from:\n{System.IO.Path.GetFileName(dlg.FileName)}\n\n" +
+            $"This will REPLACE your current data ({string.Join(", ", files)}) with the backup's copy.\n\n" +
+            "AEGIS will take a safety backup of your current state first, then restart to apply the restore. " +
+            "Continue?",
+            "AEGIS — restore", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        try
+        {
+            var r = svc.StageRestore(dlg.FileName);
+            Log($"restore staged from {dlg.FileName}; safety backup {r.SafetyBackupPath}; files {string.Join(", ", r.Files)}");
+            var restart = MessageBox.Show(
+                $"Ready to restore {r.Files.Count} file(s). Your current state was safely backed up to:\n{r.SafetyBackupPath}\n\n" +
+                "Restart AEGIS now to apply it?",
+                "AEGIS — restore ready", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (restart == MessageBoxResult.Yes) RelaunchAfterExit();
+            else MessageBox.Show("The restore will be applied the next time AEGIS starts.", "AEGIS",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            Log("RestoreBackup failed: " + ex);
+            MessageBox.Show("Couldn't stage the restore:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OpenBackupsFolder()
+    {
+        try
+        {
+            var dir = new Aegis.Core.Backup.BackupService().BackupsDir;
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log("OpenBackupsFolder failed: " + ex.Message); }
+    }
+
+    // Restart AEGIS cleanly: a detached waiter holds until THIS process exits (so the single-instance mutex
+    // is free and the pending restore applies before any store opens), then relaunches minimized.
+    private void RelaunchAfterExit()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    Arguments = $"-NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id {Environment.ProcessId} " +
+                                $"-ErrorAction SilentlyContinue; Start-Process -FilePath '{exe}' -ArgumentList '--minimized'\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+            }
+        }
+        catch (Exception ex) { Log("RelaunchAfterExit failed: " + ex); }
+        ExitApplication();
+    }
+
+    private static string Human(long bytes) =>
+        bytes >= 1 << 20 ? $"{bytes / (double)(1 << 20):0.#} MB"
+        : bytes >= 1 << 10 ? $"{bytes / (double)(1 << 10):0.#} KB"
+        : $"{bytes} B";
+
     private void ClearMemory()
     {
         var confirm = MessageBox.Show(
@@ -1413,6 +1657,7 @@ public partial class App : Application
         _hotkeys?.Dispose();
         _bootObserver?.Dispose();
         _proactiveWatcher?.Dispose();
+        _dayRhythm?.Dispose();
         _services?.Cockpit.Stop();
         _trayIcon?.Dispose();
         _cockpitWindow?.Close();

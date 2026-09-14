@@ -24,6 +24,7 @@
                 <views:VoiceView x:Name="VoicePanel" Visibility="Collapsed" />
                 <views:ThemeView x:Name="ThemePanel" Visibility="Collapsed" />
                 <views:ScheduleView x:Name="SchedulePanel" Visibility="Collapsed" />
+                <views:KnowledgeView x:Name="KnowledgePanel" Visibility="Collapsed" />
             </Grid>
 
             <!-- left nav rail -->

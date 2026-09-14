@@ -30,6 +30,14 @@ public sealed class Settings
     public bool MorningSequenceSpoken { get; set; } = true;  // false = still show the card, just don't talk
 
     public bool PhonePushEnabled { get; set; } = true;       // push reminders/timers/alerts to the phone (Pushover); keys in SecretStore
+
+    // Proactive "daily rhythm": morning brief + event alerts + evening recap, pushed to phone (PC must be on).
+    public bool DayRhythmEnabled { get; set; } = true;
+    public string MorningBriefTime { get; set; } = "07:00";  // HH:mm; brief fires at/after this once a day
+    public string EveningRecapTime { get; set; } = "20:00";
+    public int EventAlertLeadMinutes { get; set; } = 30;     // heads-up this long before a timed schedule event
+    public DateTime LastMorningBrief { get; set; } = DateTime.MinValue;
+    public DateTime LastEveningRecap { get; set; } = DateTime.MinValue;
     public string MorningSalutation { get; set; } = "sir";   // customizable ("Good morning, <salutation>")
     public DateTime LastMorningSequence { get; set; } = DateTime.MinValue; // once-per-day guard
     public double WakeThreshold { get; set; } = 0.4;        // TASK-L1: wake-word sensitivity (lower = more sensitive)

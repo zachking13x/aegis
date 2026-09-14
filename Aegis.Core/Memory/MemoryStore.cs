@@ -34,20 +34,118 @@ public sealed class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS anna(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS anna_messages(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, text TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS schedule(date TEXT NOT NULL, minutes INTEGER NOT NULL, time_display TEXT NOT NULL, description TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS undo_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, label TEXT NOT NULL, inverse TEXT NOT NULL);
             """);
+    }
+
+    // ---- undo journal ----------------------------------------------------------------------------------
+    // Every reversible save (a preference, alias, routine, schedule event, or list item) records a
+    // before-image + the inverse operation here, so "undo that" restores the EXACT prior state — including
+    // the old value when a save overwrote one, not just a blanket delete. Bounded to the last few dozen.
+    // Applying an undo is itself suppressed from the journal so it never becomes undoable-in-a-loop.
+
+    private bool _suppressUndo;
+    private const int UndoKeep = 40;
+
+    private void PushUndo(string label, object inverse)
+    {
+        if (_suppressUndo) return;
+        Execute("INSERT INTO undo_log(ts, label, inverse) VALUES($1, $2, $3)",
+            DateTime.UtcNow.ToString("o"), label, JsonSerializer.Serialize(inverse));
+        // keep the journal bounded
+        Execute("DELETE FROM undo_log WHERE id NOT IN (SELECT id FROM undo_log ORDER BY id DESC LIMIT $1)", UndoKeep);
+    }
+
+    /// <summary>The most recent undoable change, or null if there's nothing to undo.</summary>
+    public (string Label, DateTime Ts)? PeekUndo()
+    {
+        var rows = Query("SELECT label, ts FROM undo_log ORDER BY id DESC LIMIT 1",
+            r => (r.GetString(0), DateTime.Parse(r.GetString(1), null, System.Globalization.DateTimeStyles.RoundtripKind)));
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    /// <summary>Reverse the most recent reversible change and return a description of what was undone
+    /// (null if there was nothing). Restores the prior value where a save had overwritten one.</summary>
+    public string? UndoLast()
+    {
+        var rows = Query("SELECT id, label, inverse FROM undo_log ORDER BY id DESC LIMIT 1",
+            r => (r.GetInt64(0), r.GetString(1), r.GetString(2)));
+        if (rows.Count == 0) return null;
+        var (id, label, inverseJson) = rows[0];
+
+        _suppressUndo = true;
+        try { ApplyInverse(inverseJson); }
+        finally { _suppressUndo = false; }
+
+        ExecuteCount("DELETE FROM undo_log WHERE id = $1", id);
+        Bump(); // memory (preferences/aliases/routines) may have changed → let the brain re-read
+        return label;
+    }
+
+    private void ApplyInverse(string inverseJson)
+    {
+        using var doc = JsonDocument.Parse(inverseJson);
+        var root = doc.RootElement;
+        var op = root.GetProperty("op").GetString();
+        string S(string p) => root.TryGetProperty(p, out var v) ? v.GetString() ?? "" : "";
+        bool Had() => root.TryGetProperty("had", out var v) && v.GetBoolean();
+
+        switch (op)
+        {
+            case "pref":
+                if (Had()) SetPreference(S("key"), S("old")); else DeletePreference(S("key"));
+                break;
+            case "alias":
+                if (Had()) SetAlias(S("term"), S("old")); else DeleteAlias(S("term"));
+                break;
+            case "routine":
+                if (Had()) Execute("INSERT INTO routines(name, steps_json) VALUES($1, $2) ON CONFLICT(name) DO UPDATE SET steps_json = $2", S("name"), S("old"));
+                else Execute("DELETE FROM routines WHERE name = $1", S("name"));
+                break;
+            case "schedule.add":
+                // delete ONE row matching exactly what was inserted (rowid keeps it to a single event)
+                var sid = Query("SELECT rowid FROM schedule WHERE date = $1 AND minutes = $2 AND description = $3 LIMIT 1",
+                    r => r.GetInt64(0), S("date"), root.GetProperty("minutes").GetInt32(), S("description"));
+                if (sid.Count > 0) ExecuteCount("DELETE FROM schedule WHERE rowid = $1", sid[0]);
+                break;
+            case "list.add":
+                RemoveExactListItem(S("list"), S("item"));
+                break;
+        }
+    }
+
+    private void DeletePreference(string key) => Execute("DELETE FROM preferences WHERE key = $1", Normalize(key));
+    private void DeleteAlias(string term) => Execute("DELETE FROM aliases WHERE term = $1", Normalize(term));
+    private void RemoveExactListItem(string list, string item)
+    {
+        var id = Query("SELECT rowid FROM lists WHERE list = $1 AND item = $2 COLLATE NOCASE LIMIT 1",
+            r => r.GetInt64(0), Normalize(list), item);
+        if (id.Count > 0) ExecuteCount("DELETE FROM lists WHERE rowid = $1", id[0]);
     }
 
     // ---- weekly schedule (give AEGIS the week ahead; the morning brief reads today's). Events are DATED
     // (yyyy-MM-dd) with a sortable minutes-since-midnight + a friendly time string. ----
 
-    public void AddScheduleEvent(string date, int minutes, string timeDisplay, string description) =>
+    public void AddScheduleEvent(string date, int minutes, string timeDisplay, string description)
+    {
+        var desc = description.Trim();
+        var when = timeDisplay.Length > 0 ? $"{desc} at {timeDisplay}" : desc;
+        PushUndo($"added \"{when}\" to {date}'s schedule",
+            new { op = "schedule.add", date, minutes, description = desc });
         Execute("INSERT INTO schedule(date, minutes, time_display, description) VALUES($1, $2, $3, $4)",
-            date, minutes, timeDisplay, description.Trim());
+            date, minutes, timeDisplay, desc);
+    }
 
     /// <summary>One day's events, earliest first.</summary>
     public IReadOnlyList<(string Time, string Description)> GetSchedule(string date) =>
         Query("SELECT time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
             r => (r.GetString(0), r.GetString(1)), date);
+
+    /// <summary>One day's events WITH their start-minute (for proactive "X minutes before" alerts). NoTime
+    /// entries have minutes = 1440.</summary>
+    public IReadOnlyList<(int Minutes, string Time, string Description)> GetScheduleTimed(string date) =>
+        Query("SELECT minutes, time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
+            r => (r.GetInt32(0), r.GetString(1), r.GetString(2)), date);
 
     /// <summary>Events across a date range (inclusive), grouped-friendly: ordered by date then time.</summary>
     public IReadOnlyList<(string Date, string Time, string Description)> GetScheduleRange(string fromDate, string toDate) =>
@@ -120,6 +218,7 @@ public sealed class MemoryStore : IDisposable
             check.Parameters.AddWithValue("$2", text);
             if (check.ExecuteScalar() is not null) return false;
         }
+        PushUndo($"added \"{text}\" to your {l} list", new { op = "list.add", list = l, item = text });
         Execute("INSERT INTO lists(list, item, ts) VALUES($1, $2, $3)", l, text, DateTime.UtcNow.ToString("o"));
         Bump();
         return true;
@@ -159,8 +258,12 @@ public sealed class MemoryStore : IDisposable
 
     public void SetAlias(string term, string meaning)
     {
+        var t = Normalize(term);
+        var old = ResolveAlias(t);
+        PushUndo(old is null ? $"saved the shortcut \"{t}\"" : $"changed the shortcut \"{t}\"",
+            new { op = "alias", term = t, had = old is not null, old = old ?? "" });
         Execute("INSERT INTO aliases(term, meaning) VALUES($1, $2) ON CONFLICT(term) DO UPDATE SET meaning = $2",
-            Normalize(term), meaning.Trim());
+            t, meaning.Trim());
         Bump();
     }
 
@@ -180,9 +283,21 @@ public sealed class MemoryStore : IDisposable
 
     public void SetPreference(string key, string value)
     {
+        var k = Normalize(key);
+        var old = GetPreference(k);
+        PushUndo(old is null ? $"saved the fact \"{k}\"" : $"changed the fact \"{k}\"",
+            new { op = "pref", key = k, had = old is not null, old = old ?? "" });
         Execute("INSERT INTO preferences(key, value) VALUES($1, $2) ON CONFLICT(key) DO UPDATE SET value = $2",
-            Normalize(key), value.Trim());
+            k, value.Trim());
         Bump();
+    }
+
+    private string? GetPreference(string normalizedKey)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT value FROM preferences WHERE key = $1";
+        cmd.Parameters.AddWithValue("$1", normalizedKey);
+        return cmd.ExecuteScalar() as string;
     }
 
     public IReadOnlyList<(string Key, string Value)> GetPreferences() =>
@@ -193,9 +308,21 @@ public sealed class MemoryStore : IDisposable
 
     public void SaveRoutine(string name, IReadOnlyList<string> steps)
     {
+        var n = Normalize(name);
+        var oldJson = GetRoutineJson(n);
+        PushUndo(oldJson is null ? $"saved the routine \"{n}\"" : $"changed the routine \"{n}\"",
+            new { op = "routine", name = n, had = oldJson is not null, old = oldJson ?? "" });
         Execute("INSERT INTO routines(name, steps_json) VALUES($1, $2) ON CONFLICT(name) DO UPDATE SET steps_json = $2",
-            Normalize(name), JsonSerializer.Serialize(steps));
+            n, JsonSerializer.Serialize(steps));
         Bump();
+    }
+
+    private string? GetRoutineJson(string normalizedName)
+    {
+        using var cmd = _db.CreateCommand();
+        cmd.CommandText = "SELECT steps_json FROM routines WHERE name = $1";
+        cmd.Parameters.AddWithValue("$1", normalizedName);
+        return cmd.ExecuteScalar() as string;
     }
 
     public IReadOnlyList<string>? GetRoutine(string name)
@@ -368,7 +495,8 @@ public sealed class MemoryStore : IDisposable
     {
         Execute("DELETE FROM aliases; DELETE FROM preferences; DELETE FROM routines; " +
                 "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
-                "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; DELETE FROM schedule;");
+                "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; " +
+                "DELETE FROM schedule; DELETE FROM undo_log;");
         Bump();
     }
 

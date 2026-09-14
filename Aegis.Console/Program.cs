@@ -473,6 +473,7 @@ tools.Register(new RecallTool(memory));
 tools.Register(new Aegis.Core.Memory.RecallConversationTool(new Aegis.Core.Memory.ConversationStore())); // search past chats
 tools.Register(new RecentActionsTool(memory));
 tools.Register(new ForgetTool(memory));
+tools.Register(new UndoLastTool(memory));               // "undo that" — revert the last saved change
 var startupLearner = new StartupLearner(memory);
 tools.Register(new SaveStartupRoutineTool(startupLearner));
 tools.Register(new DismissStartupRoutineTool(startupLearner));
@@ -490,6 +491,7 @@ tools.Register(new EnterGameModeTool(resolver));
 tools.Register(new FindFileTool(fileIndex));
 tools.Register(new CaptureClipboardTool(memory, () => null));
 tools.Register(new ListCapturesTool(memory));
+tools.Register(new Aegis.Core.Backup.BackupTool());     // export/list local backups
 var modes = new ModeManager(memory, cmd => { var ok = router.TryMatch(cmd, out var r); return (ok, r); });
 tools.Register(new ManageModesTool(modes));
 

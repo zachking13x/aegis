@@ -141,6 +141,9 @@ public sealed class AegisServices : IDisposable
 
         Browser = new BrowserBridge();
 
+        Conversation = new Aegis.Core.Memory.ConversationStore(); // persists chat across restarts — built BEFORE
+                                                                  // tool registration so RecallConversationTool gets a real store
+
         // TASK-17: tool executor writes the action log automatically.
         var tools = new ToolRegistry(Memory);
         tools.Register(launch);
@@ -181,6 +184,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Memory.RecallConversationTool(Conversation)); // search past chats
         tools.Register(new RecentActionsTool(Memory));
         tools.Register(new ForgetTool(Memory));
+        tools.Register(new UndoLastTool(Memory));               // "undo that" — revert the last saved change
         tools.Register(new SaveStartupRoutineTool(StartupLearner));
         tools.Register(new DismissStartupRoutineTool(StartupLearner));
         tools.Register(new ConfirmSelfTestTool(Confirm)); // TASK-43 spine diagnostic
@@ -198,6 +202,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
+        tools.Register(new Aegis.Core.Backup.BackupTool());      // export/list local backups (restore is tray-only)
 
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.
@@ -224,7 +229,6 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        Conversation = new Aegis.Core.Memory.ConversationStore(); // persists chat across restarts
         Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing

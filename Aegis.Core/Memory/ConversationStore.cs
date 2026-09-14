@@ -67,6 +67,9 @@ public sealed class ConversationStore
         }
     }
 
+    /// <summary>How many turns are archived — for the "what AEGIS knows" view. Best-effort.</summary>
+    public int Count { get { lock (_lock) return LoadRaw().Count; } }
+
     public void Clear()
     {
         lock (_lock)

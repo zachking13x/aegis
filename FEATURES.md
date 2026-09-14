@@ -4,7 +4,7 @@ A Jarvis-class desktop assistant for Windows. Voice + phone + dashboard, with a 
 spine that gates every harmful or outward action.
 
 > Keep this file current: update it whenever a feature is added, changed, or removed.
-> Last updated: 2026-06-23.
+> Last updated: 2026-09-14.
 
 ---
 
@@ -49,6 +49,15 @@ spine that gates every harmful or outward action.
   (asks first unless you say to go ahead/override), then asks "what do you want to play?" and listens for
   your answer to launch it.
 - **New modes are one command** — "make a new mode called X."
+
+## Proactive — reaches out on its own
+- **Morning brief to your phone** — each morning (default 7am, while the PC's on) AEGIS pushes your day:
+  weather now + today's high, today's schedule with times, and any reminders due. Spoken at the desk too.
+- **Event heads-ups** — a nudge to your phone a set lead time (default 30 min) before each timed schedule
+  event, so nothing sneaks up on you.
+- **Evening recap** — around 8pm, tomorrow's schedule + an early-start warning if you're up early.
+- All local, opt-outable (tray → **Daily rhythm**), and honest about the boundary: it sends while the PC's
+  on/reachable — a real phone alarm is still the backup for anything you can't afford to miss.
 
 ## Awareness & dev (intelligence layer)
 - **Ask about your past** — "what did I do today?", "how was my focus this week vs last?", "when did I last
@@ -111,6 +120,26 @@ spine that gates every harmful or outward action.
   consistently opening something new, it *offers once* to add it to the routine (never edits silently, and
   say no to mute that suggestion). Boot learning now records reliably every logon (Fast-Startup-proof).
 - **Proactive recall** — optional, fact-based suggestions (off by default).
+
+## Reliability & your data
+- **What AEGIS knows about you** — a **KNOWS tab** (and tray → "What AEGIS knows…") shows, in one honest
+  read-only screen, everything it has saved: remembered facts, name shortcuts, routines, lists, the week's
+  schedule, active reminders, and how many turns of conversation it's holding — with a pointer on how to
+  change or **forget** each. A trust surface: no hidden memory.
+- **Undo the last change** — "undo that" / tray → "Undo last change" reverses the most recent thing AEGIS
+  saved (a fact, shortcut, routine, schedule event, or list item) and **restores the previous value** if a
+  save had overwritten one — not just a blanket delete. It'll tell you what it's about to undo first.
+- **Automatic backups** — on launch (at most once every 6h) AEGIS quietly snapshots everything it holds —
+  schedule, reminders, memory, conversation, settings — into a rolling set of the last 10 zips under
+  `%APPDATA%\Aegis\backups`. The data has no other copy; this is the safety net.
+- **Back up / export / restore** — tray → **"Back up & restore"**: back up now, **export a copy** anywhere
+  (USB, cloud folder), or **restore from a backup**. Restore takes a fresh safety backup of the current
+  state first, then applies on the next launch (never fighting a live database lock), so an unwanted restore
+  is itself reversible. You can also just say **"back up my data"**. *By design a backup excludes your
+  API/phone keys* — those never travel in it, so re-enter them if you ever restore onto a fresh setup.
+- **Acceptance test suite** — the by-hand checks (add a shift → ask tomorrow → correct it → restart → ask
+  again; a fact survives a restart; undo; a backup surviving data loss) are now repeatable tests, so those
+  reliability guarantees are enforced on every build.
 
 ## Screen vision (on-demand, describe-only)
 - **"What's on my screen?" / "read this error"** — captures the screen on demand and describes it.
