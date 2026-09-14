@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Aegis.Core.Memory;
+using Aegis.Core.Schedule;
 using Aegis.Core.Tools;
 
 namespace Aegis.Core.Routing;
@@ -64,6 +65,40 @@ public sealed class LocalIntentRouter
         {
             Add(@"^anna('?s| is)? (just )?((got|came|walked) (in|home)|home|back|in)$",
                 _ => Aegis.Core.Household.Anna.ArrivalScript(memory));
+        }
+
+        // Deterministic schedule QUESTIONS — answered straight from SQLite, zero tokens, no model call.
+        // READ-ONLY, so they honor the router invariant (schedule EDITS stay in the gated/undoable tool).
+        // A shared `(?<day>…)` fragment (leading space, trimmed in the handler) makes "today/tomorrow/<weekday>"
+        // optional; when absent the answer defaults to today.
+        if (memory is not null)
+        {
+            const string Day = @"(?<day> today| tomorrow| monday| tuesday| wednesday| thursday| friday| saturday| sunday)?";
+            string DayVal(Match m) => m.Groups["day"].Value.Trim();
+
+            // "what's next" / "what's coming up next"
+            Add(@"^what('s| is) (coming up |up )?next( up| on my schedule)?$|^what('s| is) coming up( next)?$",
+                _ => ScheduleHelper.AnswerNext(memory));
+
+            // "what does my week look like" / "how's my week" / "what's on this week" / "my week"
+            Add(@"^(what('s| is) (on )?(this |the )?week('s schedule)?|what does my week look like|how('s| is) my week( look(ing)?)?|what('s| is) (on )?my week|my week( ahead)?)$",
+                _ => ScheduleHelper.AnswerWeek(memory));
+
+            // "what (time) do I work today/tomorrow/<weekday>" → work/shift events for that day
+            Add(@"^what( time)? do i work( (on|this))?" + Day + "$",
+                m => ScheduleHelper.AnswerDay(memory, DayVal(m), workOnly: true));
+
+            // "what's on my schedule (today/…)", "what's my schedule (tomorrow)"
+            Add(@"^(what('s| is)|whats)( on| going on| happening)?( my| the)? (schedule|agenda|calendar)" + Day + "$",
+                m => ScheduleHelper.AnswerDay(memory, DayVal(m), workOnly: false));
+
+            // "what do I have (today/on my schedule/<weekday>)", "what have I got tomorrow"
+            Add(@"^(what do i have|what have i got)( (on|planned|scheduled|going on))?( my| the)?( schedule| agenda| calendar)?" + Day + "$",
+                m => ScheduleHelper.AnswerDay(memory, DayVal(m), workOnly: false));
+
+            // "what's on today/tomorrow/<weekday>" (explicit day required so it can't grab generic chit-chat)
+            Add(@"^(what('s| is)|whats)( on| going on| happening)(?<day> today| tomorrow| monday| tuesday| wednesday| thursday| friday| saturday| sunday)$",
+                m => ScheduleHelper.AnswerDay(memory, DayVal(m), workOnly: false));
         }
 
         // TASK-MODE1: "done gaming" / "exit gaming mode" runs the mode's exit actions (restore DND/overlay).

@@ -104,10 +104,19 @@ spine that gates every harmful or outward action.
   apps* (yes by voice runs them). Once per day (a midday restart won't repeat it), spoken **and** shown as a
   cockpit card; on DND or with the spoken greeting toggled off (tray → "Morning greeting"), shows silently.
 - **Schedule** — tell it your week in plain language ("Tuesday I work 9 to 5, gym at 6; Friday band night");
-  it stores dated, timed events (work shifts as ranges, e.g. 9am–5pm). Ask any day naturally — "what's on
-  today?", "what do I work Wednesday?", "how's my week look?" — **"show me my schedule"** pops a visual
-  **SCHEDULE tab** (week ahead, today highlighted), and you can **fix a single event** ("remove just the gym
-  from Tuesday") without wiping the day. The morning brief reads that day's events automatically.
+  it stores dated, timed events (work shifts as ranges, e.g. 9am–5pm, each with its own id + start/end).
+  - **Instant, no-model answers** — "what's on my schedule?", "what do I have today?", "what do I work
+    tomorrow?", "what's next?", "what does my week look like?" are answered **straight from the database by
+    the local router** — zero tokens, no API call.
+  - **Precise edits** — "move gym tomorrow from 6 to 7" (keeps the shift's duration), "make Friday's shift
+    end at 4", "change dentist to 2:30", "rename band practice to rehearsal" — each edits the **one** matching
+    event by id, and is **undoable** ("undo that" puts it back).
+  - **No accidental duplicates or clashes** — adding an event that's already there is reported, not
+    duplicated; a new timed event that **overlaps** an existing one is flagged ("that overlaps dinner — keep
+    both?") and only added if you say so.
+  - **"show me my schedule"** pops a visual **SCHEDULE tab** (week ahead, today highlighted), and you can
+    **fix a single event** ("remove just the gym from Tuesday") without wiping the day. The morning brief
+    reads that day's events automatically.
 - **Remembers your conversations** — what you and AEGIS talked about persists across restarts (chat is saved
   locally and reloaded on launch), it keeps more of the current conversation in mind, and it can **search
   back** through old chats ("what did I say about the band schedule?") beyond what's still in view.

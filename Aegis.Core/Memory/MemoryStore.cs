@@ -36,6 +36,18 @@ public sealed class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS schedule(date TEXT NOT NULL, minutes INTEGER NOT NULL, time_display TEXT NOT NULL, description TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS undo_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, label TEXT NOT NULL, inverse TEXT NOT NULL);
             """);
+
+        // Migration: give schedule events an optional END time (start already lives in `minutes`). The
+        // event's own identity is its stable SQLite rowid — used for exact edit/delete. Non-destructive:
+        // ADD COLUMN leaves existing rows with NULL end.
+        EnsureColumn("schedule", "end_minutes", "INTEGER");
+    }
+
+    private void EnsureColumn(string table, string column, string type)
+    {
+        var cols = Query($"PRAGMA table_info({table})", r => r.GetString(1)); // col 1 = name
+        if (!cols.Any(c => string.Equals(c, column, StringComparison.OrdinalIgnoreCase)))
+            Execute($"ALTER TABLE {table} ADD COLUMN {column} {type}");
     }
 
     // ---- undo journal ----------------------------------------------------------------------------------
@@ -103,10 +115,17 @@ public sealed class MemoryStore : IDisposable
                 else Execute("DELETE FROM routines WHERE name = $1", S("name"));
                 break;
             case "schedule.add":
-                // delete ONE row matching exactly what was inserted (rowid keeps it to a single event)
-                var sid = Query("SELECT rowid FROM schedule WHERE date = $1 AND minutes = $2 AND description = $3 LIMIT 1",
-                    r => r.GetInt64(0), S("date"), root.GetProperty("minutes").GetInt32(), S("description"));
-                if (sid.Count > 0) ExecuteCount("DELETE FROM schedule WHERE rowid = $1", sid[0]);
+                // delete the exact row that was inserted, by its id
+                ExecuteCount("DELETE FROM schedule WHERE rowid = $1", root.GetProperty("id").GetInt64());
+                break;
+            case "schedule.update":
+                // restore the row's prior fields by id ("" end means it had no end time)
+                var endRaw = root.TryGetProperty("end", out var ev) ? ev.GetString() ?? "" : "";
+                ExecuteCount("UPDATE schedule SET minutes = $2, end_minutes = $3, time_display = $4, description = $5 WHERE rowid = $1",
+                    root.GetProperty("id").GetInt64(),
+                    root.GetProperty("minutes").GetInt32(),
+                    endRaw.Length == 0 ? DBNull.Value : int.Parse(endRaw),
+                    S("time"), S("description"));
                 break;
             case "list.add":
                 RemoveExactListItem(S("list"), S("item"));
@@ -126,20 +145,93 @@ public sealed class MemoryStore : IDisposable
     // ---- weekly schedule (give AEGIS the week ahead; the morning brief reads today's). Events are DATED
     // (yyyy-MM-dd) with a sortable minutes-since-midnight + a friendly time string. ----
 
-    public void AddScheduleEvent(string date, int minutes, string timeDisplay, string description)
+    /// <summary>Add a dated event. Optional <paramref name="endMinutes"/> records a range for overlap
+    /// checks and "end at X" edits (the friendly range string lives in <paramref name="timeDisplay"/>).
+    /// Returns the event's stable id (its rowid), used for exact edit/delete later.</summary>
+    public long AddScheduleEvent(string date, int minutes, string timeDisplay, string description, int? endMinutes = null)
     {
         var desc = description.Trim();
+        Execute("INSERT INTO schedule(date, minutes, time_display, description, end_minutes) VALUES($1, $2, $3, $4, $5)",
+            date, minutes, timeDisplay, desc, (object?)endMinutes ?? DBNull.Value);
+        var id = Query("SELECT last_insert_rowid()", r => r.GetInt64(0))[0];
         var when = timeDisplay.Length > 0 ? $"{desc} at {timeDisplay}" : desc;
-        PushUndo($"added \"{when}\" to {date}'s schedule",
-            new { op = "schedule.add", date, minutes, description = desc });
-        Execute("INSERT INTO schedule(date, minutes, time_display, description) VALUES($1, $2, $3, $4)",
-            date, minutes, timeDisplay, desc);
+        PushUndo($"added \"{when}\" to {date}'s schedule", new { op = "schedule.add", id });
+        return id;
     }
 
     /// <summary>One day's events, earliest first.</summary>
     public IReadOnlyList<(string Time, string Description)> GetSchedule(string date) =>
         Query("SELECT time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
             r => (r.GetString(0), r.GetString(1)), date);
+
+    public sealed record ScheduleEvent(long Id, string Date, int Minutes, int? EndMinutes, string Time, string Description);
+
+    private static ScheduleEvent MapEvent(SqliteDataReader r) => new(
+        r.GetInt64(0), r.GetString(1), r.GetInt32(2),
+        r.IsDBNull(3) ? null : r.GetInt32(3), r.GetString(4), r.GetString(5));
+
+    private const string EventCols = "rowid, date, minutes, end_minutes, time_display, description";
+
+    /// <summary>One day's events WITH id + end, earliest first — for precise edits and conflict checks.</summary>
+    public IReadOnlyList<ScheduleEvent> GetScheduleEvents(string date) =>
+        Query($"SELECT {EventCols} FROM schedule WHERE date = $1 ORDER BY minutes", MapEvent, date);
+
+    /// <summary>The event with this id, or null.</summary>
+    public ScheduleEvent? GetScheduleEvent(long id) =>
+        Query($"SELECT {EventCols} FROM schedule WHERE rowid = $1", MapEvent, id).FirstOrDefault();
+
+    /// <summary>Events across a date range whose description matches (case-insensitive substring) — lets an
+    /// edit find "the dentist" or "band practice" without the user naming a day.</summary>
+    public IReadOnlyList<ScheduleEvent> FindScheduleEvents(string fromDate, string toDate, string descNeedle)
+    {
+        var needle = descNeedle.Trim();
+        if (needle.Length == 0) return [];
+        return Query($"SELECT {EventCols} FROM schedule WHERE date >= $1 AND date <= $2 " +
+                     "AND description LIKE $3 COLLATE NOCASE ORDER BY date, minutes",
+            MapEvent, fromDate, toDate, $"%{needle}%");
+    }
+
+    /// <summary>The id of an identical event already on that day (same start + same description), or null —
+    /// so an add can report the existing one instead of duplicating it.</summary>
+    public long? FindDuplicateSchedule(string date, int minutes, string description)
+    {
+        var rows = Query("SELECT rowid FROM schedule WHERE date = $1 AND minutes = $2 " +
+                         "AND description = $3 COLLATE NOCASE LIMIT 1",
+            r => r.GetInt64(0), date, minutes, description.Trim());
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    /// <summary>Timed events on a day whose interval intersects [start,end) — for a conflict warning. A
+    /// point event (no end) is treated as a zero-length instant, so only a true time clash flags.</summary>
+    public IReadOnlyList<ScheduleEvent> FindScheduleOverlaps(string date, int startMinutes, int? endMinutes)
+    {
+        const int NoTime = 24 * 60;
+        if (startMinutes >= NoTime) return []; // untimed — nothing to clash with
+        var aEnd = endMinutes ?? startMinutes;
+        return GetScheduleEvents(date)
+            .Where(e => e.Minutes < NoTime)
+            .Where(e => { var bEnd = e.EndMinutes ?? e.Minutes; return startMinutes < bEnd && e.Minutes < aEnd; })
+            .ToList();
+    }
+
+    /// <summary>Change one event by id — only the non-null fields. Records a before-image so it's undoable.
+    /// Returns false if the id no longer exists.</summary>
+    public bool UpdateScheduleEvent(long id, int? newStart, int? newEnd, string? newTimeDisplay, string? newDescription)
+    {
+        var e = GetScheduleEvent(id);
+        if (e is null) return false;
+
+        PushUndo($"changed \"{e.Description}\" on {e.Date}",
+            new { op = "schedule.update", id, minutes = e.Minutes, end = e.EndMinutes?.ToString() ?? "", time = e.Time, description = e.Description });
+
+        Execute("UPDATE schedule SET minutes = $2, end_minutes = $3, time_display = $4, description = $5 WHERE rowid = $1",
+            id,
+            newStart ?? e.Minutes,
+            (object?)(newEnd ?? e.EndMinutes) ?? DBNull.Value,
+            newTimeDisplay ?? e.Time,
+            (newDescription ?? e.Description).Trim());
+        return true;
+    }
 
     /// <summary>One day's events WITH their start-minute (for proactive "X minutes before" alerts). NoTime
     /// entries have minutes = 1440.</summary>
