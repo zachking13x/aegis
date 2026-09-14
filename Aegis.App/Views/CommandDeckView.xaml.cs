@@ -97,29 +97,33 @@ public partial class CommandDeckView : UserControl
     // ================= nav rail =================
     private readonly Dictionary<string, Action> _navActions = new();
 
+    private static readonly Brush NavActiveBg = Frozen("#1743E07A");
+    private static readonly FontFamily Mdl2 = new("Segoe MDL2 Assets");
+
     private void BuildNav()
     {
         (string key, string glyph, string label)[] items =
         {
-            ("home", "⌂", "Home"), ("chat", "▤", "Chat"), ("calendar", "▦", "Calendar"),
-            ("files", "▢", "Files"), ("knowledge", "◈", "Knowledge"), ("settings", "⚙", "Settings"),
+            ("home", "", "Home"), ("chat", "", "Chat"), ("calendar", "", "Calendar"),
+            ("files", "", "Files"), ("knowledge", "", "Knowledge"), ("settings", "", "Settings"),
         };
         foreach (var (key, glyph, label) in items)
         {
             var active = key == "home";
-            var stack = new StackPanel { Margin = new Thickness(0, 0, 0, 20), HorizontalAlignment = HorizontalAlignment.Center };
-            var g = new TextBlock { Text = glyph, FontSize = 19, HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
-            var l = new TextBlock { Text = label, FontSize = 9.5, Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
+            var g = new TextBlock { Text = glyph, FontFamily = Mdl2, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
+            var l = new TextBlock { Text = label, FontSize = 9.5, Margin = new Thickness(0, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(g); stack.Children.Add(l);
-            var btn = new Button { Content = stack, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Template = FlatButton() };
+            var cell = new Border { Background = active ? NavActiveBg : Brushes.Transparent, CornerRadius = new CornerRadius(12), Padding = new Thickness(0, 10, 0, 9), Width = 66, Child = stack };
+            var btn = new Button { Content = cell, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Template = FlatButton(), Margin = new Thickness(0, 0, 0, 10) };
             var thisKey = key;
             btn.Click += (_, _) => { SetActiveNav(thisKey); if (_navActions.TryGetValue(thisKey, out var a)) a?.Invoke(); };
-            _navGlyphs[key] = (g, l);
+            _navGlyphs[key] = (g, l, cell);
             NavRail.Children.Add(btn);
         }
     }
 
-    private readonly Dictionary<string, (TextBlock glyph, TextBlock label)> _navGlyphs = new();
+    private readonly Dictionary<string, (TextBlock glyph, TextBlock label, Border cell)> _navGlyphs = new();
     public void SetActiveNav(string key)
     {
         foreach (var (k, tb) in _navGlyphs)
@@ -127,6 +131,7 @@ public partial class CommandDeckView : UserControl
             var on = k == key;
             tb.glyph.Foreground = on ? Green : Dim;
             tb.label.Foreground = on ? Green : Dim;
+            tb.cell.Background = on ? NavActiveBg : Brushes.Transparent;
         }
     }
 
@@ -152,48 +157,46 @@ public partial class CommandDeckView : UserControl
 
     private Border BuildGauge(int i, string label, string icon)
     {
-        // ring
-        var ringBg = new Ellipse { Width = 62, Height = 62, Stroke = CardBorder, StrokeThickness = 5 };
-        var arc = new Path { Stroke = Green, StrokeThickness = 5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        const double D = 66; // ring diameter
+        var ringBg = new Ellipse { Width = D, Height = D, Stroke = new SolidColorBrush(Color.FromArgb(0x30, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 4.5 };
+        var arc = new Path { Stroke = Green, StrokeThickness = 4.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         _arc[i] = arc;
-        var pct = new TextBlock { Text = "—", Foreground = Text, FontSize = 12.5, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        _pct[i] = pct;
-        var ring = new Grid { Width = 62, Height = 62, VerticalAlignment = VerticalAlignment.Center };
-        ring.Children.Add(ringBg); ring.Children.Add(arc); ring.Children.Add(pct);
+        var ringPct = new TextBlock { Text = "", Foreground = Text, FontSize = 12.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _ringSmall[i] = ringPct;
+        var ring = new Grid { Width = D, Height = D, VerticalAlignment = VerticalAlignment.Center };
+        ring.Children.Add(ringBg); ring.Children.Add(arc); ring.Children.Add(ringPct);
 
-        // right side: label, big value, sub, sparkline
-        var big = new TextBlock { Text = "—", Foreground = Text, FontSize = 26, FontWeight = FontWeights.Bold, Margin = new Thickness(0, -2, 0, 0) };
-        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontSize = 10.5, Margin = new Thickness(0, 1, 0, 0) };
-        // reuse _pct as the big value; keep ring center as small % — simpler: ring shows %, big shows %
-        _pct[i] = big; // the BIG number is the live percent
-        var ringPctSmall = new TextBlock { Text = "", Foreground = Dim, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        ring.Children.RemoveAt(2); ring.Children.Add(ringPctSmall);
-        _ringSmall[i] = ringPctSmall;
-
-        var spark = new Polyline { Stroke = Green, StrokeThickness = 1.4, Opacity = 0.85 };
-        _spark[i] = spark;
-        var sparkBox = new Border { Width = 96, Height = 40, Child = spark, VerticalAlignment = VerticalAlignment.Center };
-
-        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-        mid.Children.Add(new TextBlock { Text = label, Foreground = Dim, FontSize = 10.5, FontWeight = FontWeights.SemiBold });
+        var big = new TextBlock { Text = "—", Foreground = Text, FontSize = 29, FontWeight = FontWeights.Bold };
+        _pct[i] = big;
+        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        mid.Children.Add(new TextBlock { Text = label, Foreground = Dim, FontSize = 11, FontWeight = FontWeights.SemiBold });
         mid.Children.Add(big);
         mid.Children.Add(_sub[i]);
+
+        var fill = new Polygon { Fill = new SolidColorBrush(Color.FromArgb(0x22, GlowC.R, GlowC.G, GlowC.B)) };
+        _sparkFill[i] = fill;
+        var spark = new Polyline { Stroke = Green, StrokeThickness = 1.6, Opacity = 0.9, StrokeLineJoin = PenLineJoin.Round };
+        _spark[i] = spark;
+        var sparkGrid = new Grid { Width = 108, Height = 48, VerticalAlignment = VerticalAlignment.Center };
+        sparkGrid.Children.Add(fill); sparkGrid.Children.Add(spark);
 
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(ring, 0); Grid.SetColumn(mid, 1); Grid.SetColumn(sparkBox, 2);
-        row.Children.Add(ring); row.Children.Add(mid); row.Children.Add(sparkBox);
+        Grid.SetColumn(ring, 0); Grid.SetColumn(mid, 1); Grid.SetColumn(sparkGrid, 2);
+        row.Children.Add(ring); row.Children.Add(mid); row.Children.Add(sparkGrid);
 
         return new Border
         {
-            Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 12), Child = row,
+            Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 14), Child = row,
         };
     }
 
     private readonly TextBlock[] _ringSmall = new TextBlock[5];
+    private readonly Polygon[] _sparkFill = new Polygon[5];
 
     private void OnUpdated(CockpitSnapshot s)
     {
@@ -221,9 +224,9 @@ public partial class CommandDeckView : UserControl
     private void SetGauge(int i, double? loadPct, string bigText, string sub)
     {
         var frac = Math.Clamp((loadPct ?? 0) / 100.0, 0, 1);
-        _arc[i].Data = Arc(31, 31, 27, frac);
+        _arc[i].Data = Arc(33, 33, 28, frac);
         _arc[i].Stroke = frac > 0.85 ? Amber : Green;
-        _ringSmall[i].Text = loadPct is { } v && i != 4 ? $"{v:0}%" : "";
+        _ringSmall[i].Text = loadPct is { } v && i != 4 ? $"{v:0}%" : (i == 4 ? "⇅" : "");
         _pct[i].Text = bigText;
         _sub[i].Text = sub;
         if (i != 4) Push(i, loadPct ?? 0);
@@ -241,18 +244,22 @@ public partial class CommandDeckView : UserControl
     private void DrawSpark(int i)
     {
         var h = _hist[i]; var n = _histN[i];
-        if (n < 2) { _spark[i].Points = new PointCollection(); return; }
-        double w = 96, ht = 40, peak = 1;
+        if (n < 2) { _spark[i].Points = new PointCollection(); if (_sparkFill[i] != null) _sparkFill[i].Points = new PointCollection(); return; }
+        double w = 108, ht = 48, peak = 1;
         for (var k = h.Length - n; k < h.Length; k++) peak = Math.Max(peak, h[k]);
         var pts = new PointCollection();
         for (var k = 0; k < n; k++)
         {
             var val = h[h.Length - n + k];
             var x = w * k / (n - 1);
-            var y = ht - ht * Math.Min(1, val / peak) * 0.9 - 2;
+            var y = ht - ht * Math.Min(1, val / peak) * 0.82 - 3;
             pts.Add(new Point(x, y));
         }
         _spark[i].Points = pts;
+        var area = new PointCollection(pts) { };
+        area.Insert(0, new Point(pts[0].X, ht));
+        area.Add(new Point(pts[^1].X, ht));
+        _sparkFill[i].Points = area;
     }
 
     // ================= center orb =================
@@ -269,73 +276,99 @@ public partial class CommandDeckView : UserControl
         OrbCanvas.Children.Clear();
         double w = OrbCanvas.ActualWidth, h = OrbCanvas.ActualHeight;
         if (w < 40 || h < 40) return;
-        double cx = w / 2, cy = h / 2, R = Math.Min(w, h) * 0.30;
+        double cx = w / 2, cy = h / 2, R = Math.Min(w, h) * 0.34;
+        Color Ac(byte a) => Color.FromArgb(a, GlowC.R, GlowC.G, GlowC.B);
 
-        // faint concentric rings
-        for (var k = 0; k < 3; k++)
-            OrbCanvas.Children.Add(Circle(cx, cy, R * (0.55 + k * 0.28), Color.FromArgb((byte)(0x30 - k * 0x0C), GlowC.R, GlowC.G, GlowC.B), 1));
-
-        // two elliptical orbits (rotating)
-        var o1 = OrbitEllipse(cx, cy, R * 1.55, R * 0.7, _orbSpin);
-        var o2 = OrbitEllipse(cx, cy, R * 1.2, R * 1.5, _orbSpin2);
-        OrbCanvas.Children.Add(o1); OrbCanvas.Children.Add(o2);
-
-        // soft glow behind the sphere (contained, not a big blob)
+        // large soft glow behind the sphere
         var glow = new Ellipse
         {
-            Width = R * 2.0, Height = R * 2.0,
+            Width = R * 2.6, Height = R * 2.6,
             Fill = new RadialGradientBrush(new GradientStopCollection
             {
-                new(Color.FromArgb(0x66, GlowC.R, GlowC.G, GlowC.B), 0),
-                new(Color.FromArgb(0x1A, GlowC.R, GlowC.G, GlowC.B), 0.5),
-                new(Color.FromArgb(0x00, GlowC.R, GlowC.G, GlowC.B), 1),
+                new(Ac(0x5A), 0), new(Ac(0x22), 0.42), new(Ac(0x00), 1),
             }),
         };
-        Canvas.SetLeft(glow, cx - R); Canvas.SetTop(glow, cy - R);
+        Canvas.SetLeft(glow, cx - R * 1.3); Canvas.SetTop(glow, cy - R * 1.3);
         OrbCanvas.Children.Add(glow);
 
-        // wireframe sphere: outer circle + latitude + longitude ellipses
-        double Rs = R * 0.72;
-        OrbCanvas.Children.Add(Circle(cx, cy, Rs, Color.FromArgb(0xAA, GlowC.R, GlowC.G, GlowC.B), 1.3));
-        for (var k = -2; k <= 2; k++) // latitudes (flattened horizontal ellipses)
+        // three elliptical orbits (rotating), brighter
+        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.62, R * 0.72, _orbSpin, 0x88));
+        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.28, R * 1.55, _orbSpin2, 0x66));
+        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.5, R * 1.5, _orbSpin, 0x3A));
+
+        double Rs = R * 0.82;
+
+        // ---- networked sphere: a web of surface points + connecting lines (stable seed) ----
+        var rng = new Random(42);
+        var pts = new List<Point>();
+        for (var k = 0; k < 26; k++)
         {
-            var frac = k / 3.0;
+            var a = rng.NextDouble() * Math.PI * 2;
+            var rr = Rs * Math.Sqrt(rng.NextDouble()); // uniform over disk
+            pts.Add(new Point(cx + rr * Math.Cos(a), cy + rr * Math.Sin(a) * 0.9));
+        }
+        // connect near neighbours for a mesh
+        for (var a = 0; a < pts.Count; a++)
+            for (var b = a + 1; b < pts.Count; b++)
+            {
+                var dx = pts[a].X - pts[b].X; var dy = pts[a].Y - pts[b].Y;
+                if (dx * dx + dy * dy < (Rs * 0.42) * (Rs * 0.42))
+                    OrbCanvas.Children.Add(new Line { X1 = pts[a].X, Y1 = pts[a].Y, X2 = pts[b].X, Y2 = pts[b].Y, Stroke = new SolidColorBrush(Ac(0x30)), StrokeThickness = 0.7 });
+            }
+        foreach (var p in pts)
+        {
+            var d = new Ellipse { Width = 2.6, Height = 2.6, Fill = new SolidColorBrush(Ac(0xCC)) };
+            Canvas.SetLeft(d, p.X - 1.3); Canvas.SetTop(d, p.Y - 1.3);
+            OrbCanvas.Children.Add(d);
+        }
+
+        // ---- globe wireframe over the web: outer circle + dense latitudes + longitudes ----
+        OrbCanvas.Children.Add(Circle(cx, cy, Rs, Ac(0xC0), 1.4));
+        for (var k = -3; k <= 3; k++)
+        {
+            var frac = k / 4.0;
             var half = Rs * Math.Sqrt(Math.Max(0, 1 - frac * frac));
             var yy = cy + frac * Rs;
-            var lat = new Ellipse { Width = half * 2, Height = Math.Max(6, Rs * 0.5 * (1 - Math.Abs(frac) * 0.3)), Stroke = new SolidColorBrush(Color.FromArgb(0x4E, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 0.8 };
+            var lat = new Ellipse { Width = half * 2, Height = Math.Max(6, Rs * 0.46 * (1 - Math.Abs(frac) * 0.25)), Stroke = new SolidColorBrush(Ac(0x5A)), StrokeThickness = 0.8 };
             Canvas.SetLeft(lat, cx - half); Canvas.SetTop(lat, yy - lat.Height / 2);
             OrbCanvas.Children.Add(lat);
         }
-        for (var k = -2; k <= 2; k++) // longitudes (vertical ellipses of varying width)
+        for (var k = -3; k <= 3; k++)
         {
-            var frac = k / 3.0;
+            var frac = k / 4.0;
             var half = Rs * Math.Sqrt(Math.Max(0, 1 - frac * frac));
-            var lon = new Ellipse { Width = Math.Max(6, half * 2), Height = Rs * 2, Stroke = new SolidColorBrush(Color.FromArgb(0x3C, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 0.8 };
+            var lon = new Ellipse { Width = Math.Max(6, half * 2), Height = Rs * 2, Stroke = new SolidColorBrush(Ac(0x46)), StrokeThickness = 0.8 };
             Canvas.SetLeft(lon, cx - lon.Width / 2); Canvas.SetTop(lon, cy - Rs);
             OrbCanvas.Children.Add(lon);
         }
-        // bright core
+
+        // ---- bright core ----
         var core = new Ellipse
         {
-            Width = Rs * 0.5, Height = Rs * 0.5,
+            Width = Rs * 0.62, Height = Rs * 0.62,
             Fill = new RadialGradientBrush(new GradientStopCollection
             {
-                new(Color.FromArgb(0xFF, 0xCF, 0xFF, 0xDF), 0),
-                new(Color.FromArgb(0xCC, GlowC.R, GlowC.G, GlowC.B), 0.6),
-                new(Color.FromArgb(0x00, GlowC.R, GlowC.G, GlowC.B), 1),
+                new(Color.FromArgb(0xFF, 0xE6, 0xFF, 0xEE), 0),
+                new(Color.FromArgb(0xF0, 0x9C, 0xF6, 0xC0), 0.35),
+                new(Ac(0x99), 0.7), new(Ac(0x00), 1),
             }),
-            Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 34, ShadowDepth = 0, Opacity = 0.9 },
+            Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 46, ShadowDepth = 0, Opacity = 1 },
         };
-        Canvas.SetLeft(core, cx - Rs * 0.25); Canvas.SetTop(core, cy - Rs * 0.25);
+        Canvas.SetLeft(core, cx - Rs * 0.31); Canvas.SetTop(core, cy - Rs * 0.31);
         OrbCanvas.Children.Add(core);
 
-        // orbiting nodes
-        foreach (var (ang, col) in new[] { (20.0, GlowC), (140.0, GlowC), (250.0, (Color)ColorConverter.ConvertFromString("#E8A54B")), (320.0, GlowC) })
+        // ---- orbiting nodes (a couple amber, like the concept) ----
+        foreach (var (ang, rx, ry, col) in new[]
+        {
+            (20.0, R * 1.62, R * 0.72, GlowC), (200.0, R * 1.62, R * 0.72, GlowC),
+            (300.0, R * 1.28, R * 1.55, (Color)ColorConverter.ConvertFromString("#E8A54B")),
+            (110.0, R * 1.28, R * 1.55, GlowC), (250.0, R * 1.5, R * 1.5, (Color)ColorConverter.ConvertFromString("#E8A54B")),
+        })
         {
             var a = ang * Math.PI / 180;
-            var node = new Ellipse { Width = 9, Height = 9, Fill = new SolidColorBrush(col), Effect = new DropShadowEffect { Color = col, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.9 } };
-            Canvas.SetLeft(node, cx + Math.Cos(a) * R * 1.4 - 4.5);
-            Canvas.SetTop(node, cy + Math.Sin(a) * R * 0.9 - 4.5);
+            var node = new Ellipse { Width = 11, Height = 11, Fill = new SolidColorBrush(col), Effect = new DropShadowEffect { Color = col, BlurRadius = 14, ShadowDepth = 0, Opacity = 1 } };
+            Canvas.SetLeft(node, cx + Math.Cos(a) * rx - 5.5);
+            Canvas.SetTop(node, cy + Math.Sin(a) * ry - 5.5);
             OrbCanvas.Children.Add(node);
         }
     }
@@ -347,12 +380,12 @@ public partial class CommandDeckView : UserControl
         return e;
     }
 
-    private Ellipse OrbitEllipse(double cx, double cy, double rx, double ry, RotateTransform rot)
+    private Ellipse OrbitEllipse(double cx, double cy, double rx, double ry, RotateTransform rot, byte alpha = 0x55)
     {
         var e = new Ellipse
         {
             Width = rx * 2, Height = ry * 2,
-            Stroke = new SolidColorBrush(Color.FromArgb(0x55, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 1,
+            Stroke = new SolidColorBrush(Color.FromArgb(alpha, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 1,
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot,
         };
         Canvas.SetLeft(e, cx - rx); Canvas.SetTop(e, cy - ry);
@@ -445,7 +478,7 @@ public partial class CommandDeckView : UserControl
     private Border AgendaCard()
     {
         var body = new StackPanel();
-        body.Children.Add(CardHeader("▦", $"AGENDA · {DateTime.Now:ddd MMM d}".ToUpperInvariant()));
+        body.Children.Add(CardHeader("", $"AGENDA · {DateTime.Now:ddd MMM d}".ToUpperInvariant()));
         var today = DateTime.Today.ToString("yyyy-MM-dd");
         var events = _memory?.GetScheduleEvents(today) ?? [];
         var nowMin = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
@@ -485,7 +518,7 @@ public partial class CommandDeckView : UserControl
     private Border TaskFocusCard()
     {
         var body = new StackPanel();
-        body.Children.Add(CardHeader("◎", "TASK FOCUS"));
+        body.Children.Add(CardHeader("", "TASK FOCUS"));
         // Focus = the next upcoming event; progress = how far through today's schedule window we are.
         var today = DateTime.Today.ToString("yyyy-MM-dd");
         var events = _memory?.GetScheduleEvents(today) ?? [];
@@ -507,7 +540,7 @@ public partial class CommandDeckView : UserControl
     private Border EnvironmentCard()
     {
         var body = new StackPanel();
-        body.Children.Add(CardHeader("❋", "ENVIRONMENT"));
+        body.Children.Add(CardHeader("", "ENVIRONMENT"));
         var s = _metrics?.Last;
         var f = s?.WeatherTempC is { } c ? Math.Round(c * 9 / 5 + 32) : (double?)null;
         var top = new Grid { Margin = new Thickness(0, 8, 0, 0) };
@@ -555,18 +588,24 @@ public partial class CommandDeckView : UserControl
         return track;
     }
 
-    private static StackPanel CardHeader(string glyph, string title)
+    private static Grid CardHeader(string glyph, string title)
     {
+        var g = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        sp.Children.Add(new TextBlock { Text = glyph, Foreground = Green, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-        sp.Children.Add(new TextBlock { Text = title, Foreground = Green, FontSize = 12, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
-        return sp;
+        sp.Children.Add(new TextBlock { Text = glyph, FontFamily = Mdl2, Foreground = Green, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) });
+        sp.Children.Add(new TextBlock { Text = title, Foreground = Green, FontSize = 12.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
+        var chev = new TextBlock { Text = "›", Foreground = Dim, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(sp, 0); Grid.SetColumn(chev, 1);
+        g.Children.Add(sp); g.Children.Add(chev);
+        return g;
     }
 
     private Border Card(UIElement child) => new()
     {
-        Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-        Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(0, 0, 0, 12), Child = child,
+        Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+        Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(0, 0, 0, 14), Child = child,
     };
 
     // ================= day-rhythm rail =================
@@ -584,29 +623,53 @@ public partial class CommandDeckView : UserControl
         var morning = _settings?.MorningBriefTime ?? "07:00";
         var evening = _settings?.EveningRecapTime ?? "20:00";
 
-        var nodes = new List<(string title, string time, string sub, int min)>
+        var nodes = new List<(string title, string time, string sub, int min, string icon)>
         {
-            ("Morning Brief", To12(morning), "News • Calendar • Priorities", Mins(morning)),
-            focusEv is not null ? ("Focus Block", focusEv.Time, "Deep Work • " + focusEv.Description, focusEv.Minutes)
-                                 : ("Focus Block", "—", "Deep Work", 9 * 60),
-            nextEv is not null ? ("Next Event", nextEv.Time, nextEv.Description, nextEv.Minutes)
-                               : ("Next Event", "—", "nothing upcoming", 24 * 60),
-            ("Evening Recap", To12(evening), "Reflection • Notes • Tomorrow", Mins(evening)),
+            ("Morning Brief", To12(morning), "News • Calendar • Priorities", Mins(morning), ""),
+            focusEv is not null ? ("Focus Block", focusEv.Time, "Deep Work • " + focusEv.Description, focusEv.Minutes, "")
+                                 : ("Focus Block", "—", "Deep Work", 9 * 60, ""),
+            nextEv is not null ? ("Next Event", nextEv.Time, nextEv.Description, nextEv.Minutes, "")
+                               : ("Next Event", "—", "nothing upcoming", 24 * 60, ""),
+            ("Evening Recap", To12(evening), "Reflection • Notes • Tomorrow", Mins(evening), ""),
         };
 
+        var doneCount = nodes.Count(n => n.min < nowMin);
+        var amber = (Color)ColorConverter.ConvertFromString("#E8A54B");
+
         for (var i = 0; i < nodes.Count; i++) RhythmRail.ColumnDefinitions.Add(new ColumnDefinition());
+
+        // connector line behind the node markers: dim across, green up to the current point
+        var track = new Border { Height = 2, Background = new SolidColorBrush(Color.FromArgb(0x40, GlowC.R, GlowC.G, GlowC.B)), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 8, 30, 0) };
+        Grid.SetColumnSpan(track, nodes.Count);
+        RhythmRail.Children.Add(track);
+        if (doneCount > 0)
+        {
+            var lit = new Border { Height = 2, Background = Green, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(30, 8, 0, 0) };
+            Grid.SetColumnSpan(lit, Math.Min(nodes.Count, doneCount + 1));
+            lit.Loaded += (_, _) => lit.Width = Math.Max(0, RhythmRail.ActualWidth * (doneCount + 0.5) / nodes.Count - 30);
+            RhythmRail.Children.Add(lit);
+        }
+
         for (var i = 0; i < nodes.Count; i++)
         {
-            var (title, time, sub, min) = nodes[i];
+            var (title, time, sub, min, icon) = nodes[i];
             var state = min < nowMin ? 0 : (min <= nowMin + 90 ? 1 : 2); // done / current / upcoming
             var col = state == 0 ? Green : state == 1 ? Amber : Dim;
 
             var cell = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
-            var node = new StackPanel { Orientation = Orientation.Horizontal };
-            node.Children.Add(new Ellipse { Width = 14, Height = 14, Stroke = col, StrokeThickness = 2, Fill = state == 1 ? Amber : Brushes.Transparent, Margin = new Thickness(0, 0, 0, 8), Effect = state == 1 ? new DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#E8A54B"), BlurRadius = 10, ShadowDepth = 0 } : null });
-            cell.Children.Add(node);
-            cell.Children.Add(new TextBlock { Text = title, Foreground = Text, FontSize = 13, FontWeight = FontWeights.Bold });
-            cell.Children.Add(new TextBlock { Text = time, Foreground = col, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0) });
+
+            // node marker (sits on the connector line)
+            var marker = new Grid { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(22, 0, 0, 12) };
+            marker.Children.Add(new Ellipse { Width = 16, Height = 16, Stroke = col, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x05, 0x09, 0x0B)) });
+            if (state == 0) marker.Children.Add(new TextBlock { Text = "", FontFamily = Mdl2, FontSize = 9, Foreground = Green, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            else if (state == 1) marker.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Amber, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { Color = amber, BlurRadius = 10, ShadowDepth = 0 } });
+            cell.Children.Add(marker);
+
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+            titleRow.Children.Add(new TextBlock { Text = icon, FontFamily = Mdl2, FontSize = 14, Foreground = col, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            titleRow.Children.Add(new TextBlock { Text = title, Foreground = Text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            cell.Children.Add(titleRow);
+            cell.Children.Add(new TextBlock { Text = time, Foreground = col, FontSize = 11.5, Margin = new Thickness(0, 3, 0, 0) });
             cell.Children.Add(new TextBlock { Text = sub, Foreground = Dim, FontSize = 10.5, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(cell, i);
             RhythmRail.Children.Add(cell);
