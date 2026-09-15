@@ -204,6 +204,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
         tools.Register(new Aegis.Core.Backup.BackupTool());      // export/list local backups (restore is tray-only)
         // Life-assistant suite (all local): notes/decisions, contacts, habits, finances, trips, documents.
+        tools.Register(new RememberSkillTool(Memory));           // learning: record HOW it did a reusable task
+        tools.Register(new RecallSkillTool(Memory));             // learning: recall a procedure before doing it
         tools.Register(new RecordTool(Memory));                  // notes / decisions / ideas
         tools.Register(new ContactTool(Memory));                 // people & businesses
         tools.Register(new HabitTool(Memory));                   // wellness check-ins (tracker only)

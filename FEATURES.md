@@ -123,6 +123,12 @@ spine that gates every harmful or outward action.
 - **Learns as it goes** — when you mention a durable fact (a person, place, habit, preference), AEGIS quietly
   remembers it *without* being told "remember", so it gets to know you over time. It skips one-off/transient
   things and never saves secrets it wasn't given. Everything stays local.
+- **Learns *skills*, not just facts** — when AEGIS works out *how* to do a multi-step task (a real procedure
+  or solution), it records the steps as a reusable **skill**. Next time you ask for something similar, it
+  first checks whether it already learned how — and follows or adapts the proven steps instead of figuring it
+  out from scratch. Skills that keep proving useful rank higher; you can see everything it's taught itself in
+  the **Knowledge tab → "Skills I've learned"**, and "undo that" reverses a just-learned or just-changed skill.
+  All local, and distinct from routines (which run) — skills are know-how the brain recalls while reasoning.
 - **Learned startup** — notices your daily boot apps, *offers* to save a routine (never silent); the launch
   offer rides the morning greeting and listens for your spoken yes/no.
 - **Routine keeps up with you** — once a startup routine exists, AEGIS keeps watching; if you start

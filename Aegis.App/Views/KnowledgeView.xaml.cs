@@ -50,6 +50,12 @@ public partial class KnowledgeView : UserControl
             routines.Select(r => (r, StepPreview(_memory.GetRoutine(r)))).ToList(),
             "No routines saved. Say \"save a routine called …\" to teach me one.");
 
+        // Skills it's taught itself — procedures it worked out and can reuse/adapt.
+        var skills = _memory.AllSkills();
+        Section("SKILLS I'VE LEARNED", "how-to procedures I reuse",
+            skills.Take(12).Select(s => (s.Name, SkillLine(s))).ToList(),
+            "None yet — as I work out how to do reusable tasks, I'll record and reuse the steps.");
+
         // Named lists (grocery / to-do / custom) with counts.
         var lists = _memory.GetListNames();
         Section("LISTS", "your named lists",
@@ -148,6 +154,13 @@ public partial class KnowledgeView : UserControl
         if (t.Destination.Length > 0) bits.Add($"→ {t.Destination}");
         if (t.Start.Length > 0) bits.Add(DateTime.TryParse(t.Start, out var s) ? s.ToString("MMM d") : t.Start);
         return bits.Count > 0 ? string.Join(" ", bits) : "—";
+    }
+
+    private static string SkillLine(MemoryStore.Skill s)
+    {
+        var head = s.Steps.Replace('\n', ' ');
+        if (head.Length > 70) head = head[..70] + "…";
+        return s.Uses > 0 ? $"{head}  (used {s.Uses}×)" : head;
     }
 
     private static string StepPreview(IReadOnlyList<string>? steps)
