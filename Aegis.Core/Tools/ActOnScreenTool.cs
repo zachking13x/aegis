@@ -46,9 +46,13 @@ public sealed class ActOnScreenTool(IScreenActor actor, ConfirmationGate gate, D
 
     // A click whose target reads like one of these is treated as IRREVERSIBLE — it gates individually even
     // inside an approved task. The label is untrusted DATA; we use it only to decide "does this need a yes?".
+    // Covers money, deletion, sending/publishing, AND consent/auth (accepting terms, granting OAuth, signing
+    // in, installing) — the kinds of clicks that commit Zach to something and must never be auto-clicked.
     private static readonly string[] IrreversibleTargets =
         { "buy", "purchase", "pay", "order", "checkout", "place order", "delete", "remove", "uninstall",
-          "send", "submit", "confirm", "publish", "post", "transfer", "withdraw", "unsubscribe", "deactivate" };
+          "send", "submit", "confirm", "publish", "post", "transfer", "withdraw", "unsubscribe", "deactivate",
+          "allow", "accept", "agree", "grant", "authorize", "install", "sign in", "signin", "log in", "login",
+          "consent", "subscribe", "enable", "trust" };
 
     public async Task<string> ExecuteAsync(JsonElement input)
     {

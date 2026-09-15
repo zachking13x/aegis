@@ -228,7 +228,12 @@ public class ActOnScreenToolTests : IDisposable
     [InlineData("click", "Buy now", false)]
     [InlineData("click", "Delete account", false)]
     [InlineData("click", "Send", false)]
+    [InlineData("click", "Allow", false)]          // OAuth/permission grant
+    [InlineData("click", "Accept terms", false)]   // consent
+    [InlineData("click", "Sign in", false)]        // auth
+    [InlineData("click", "Install", false)]        // software install
     [InlineData("click", "Next", true)]
+    [InlineData("click", "Cancel", true)]
     [InlineData("type", "Email", true)]
     [InlineData("submit", "Submit", false)]
     [InlineData("scroll", "", true)]

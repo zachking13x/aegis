@@ -47,6 +47,9 @@ public sealed class ScreenActor : IScreenActor
                         {
                             if (added >= 40) break;
                             if (!IsOnScreen(el)) continue;
+                            // SAFETY: never expose a PASSWORD field as typeable — AEGIS must never enter
+                            // credentials, so a password box is invisible to the actor entirely.
+                            if (kind == ScreenElementKind.Field && IsPassword(el)) continue;
                             // A text area often has NO accessible name — still targetable ("the text area"),
                             // but buttons/links without a label are useless to name, so skip those.
                             var fallback = kind == ScreenElementKind.Field ? "text area" : "";
@@ -241,6 +244,11 @@ public sealed class ScreenActor : IScreenActor
     {
         try { var r = el.Current.BoundingRectangle; return !r.IsEmpty && r.Width > 0 && r.Height > 0 && !el.Current.IsOffscreen; }
         catch { return false; }
+    }
+
+    private static bool IsPassword(AutomationElement el)
+    {
+        try { return el.Current.IsPassword; } catch { return true; } // if unsure, treat as password (safer)
     }
 
     private const uint WM_CLOSE = 0x0010;
