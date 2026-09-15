@@ -277,56 +277,67 @@ public partial class CommandDeckView : UserControl
         OrbCanvas.Children.Clear();
         double w = OrbCanvas.ActualWidth, h = OrbCanvas.ActualHeight;
         if (w < 40 || h < 40) return;
-        double cx = w / 2, cy = h / 2, R = Math.Min(w, h) * 0.34;
+        double cx = w / 2, cy = h / 2;
+        // Base scale on the SHORTER dimension but keep the sphere modest so the big rings + mesh read like
+        // the concept (small bright core, mesh visible, large orbital rings around it).
+        double R = Math.Min(w, h) * 0.36;
+        double Rs = R * 0.56;                 // sphere radius (kept small on purpose)
+        double ringX = Math.Min(w * 0.42, R * 2.3); // rings reach out toward the panel edges
         Color Ac(byte a) => Color.FromArgb(a, GlowC.R, GlowC.G, GlowC.B);
 
-        // large soft glow behind the sphere
+        // ---- faint targeting reticle behind everything (crosshair + dashed ring + ticks) ----
+        void Reticle()
+        {
+            OrbCanvas.Children.Add(new Line { X1 = cx, Y1 = 0, X2 = cx, Y2 = h, Stroke = new SolidColorBrush(Ac(0x12)), StrokeThickness = 1 });
+            OrbCanvas.Children.Add(new Line { X1 = 0, Y1 = cy, X2 = w, Y2 = cy, Stroke = new SolidColorBrush(Ac(0x12)), StrokeThickness = 1 });
+            var dash = Circle(cx, cy, Rs * 1.35, Ac(0x1E), 1);
+            dash.StrokeDashArray = new DoubleCollection { 2, 5 };
+            OrbCanvas.Children.Add(dash);
+            OrbCanvas.Children.Add(Circle(cx, cy, Rs * 1.9, Ac(0x12), 1));
+        }
+        Reticle();
+
+        // soft glow (subtle — must not wash out the mesh)
         var glow = new Ellipse
         {
-            Width = R * 2.6, Height = R * 2.6,
-            Fill = new RadialGradientBrush(new GradientStopCollection
-            {
-                new(Ac(0x5A), 0), new(Ac(0x22), 0.42), new(Ac(0x00), 1),
-            }),
+            Width = Rs * 3.4, Height = Rs * 3.4,
+            Fill = new RadialGradientBrush(new GradientStopCollection { new(Ac(0x3E), 0), new(Ac(0x12), 0.45), new(Ac(0x00), 1) }),
         };
-        Canvas.SetLeft(glow, cx - R * 1.3); Canvas.SetTop(glow, cy - R * 1.3);
+        Canvas.SetLeft(glow, cx - Rs * 1.7); Canvas.SetTop(glow, cy - Rs * 1.7);
         OrbCanvas.Children.Add(glow);
 
-        double Rs = R * 0.78;
-
-        // ---- geodesic sphere: evenly-spread surface points (Fibonacci) triangulated by nearest
-        //      neighbours, depth-shaded so the front reads brighter/nearer — the "networked globe". ----
+        // ---- geodesic sphere: Fibonacci points, tilted, meshed by nearest neighbours, depth-shaded ----
         BuildGeodesicSphere(cx, cy, Rs, Ac);
 
-        // ---- bright, defined core ----
+        // ---- small, bright, defined core (lets the mesh show around it) ----
         var core = new Ellipse
         {
-            Width = Rs * 0.52, Height = Rs * 0.52,
+            Width = Rs * 0.62, Height = Rs * 0.62,
             Fill = new RadialGradientBrush(new GradientStopCollection
             {
-                new(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF), 0),
-                new(Color.FromArgb(0xFF, 0xC6, 0xFF, 0xDA), 0.28),
-                new(Color.FromArgb(0xCC, GlowC.R, GlowC.G, GlowC.B), 0.62), new(Ac(0x00), 1),
+                new(Color.FromArgb(0xFF, 0xF2, 0xFF, 0xF8), 0),
+                new(Color.FromArgb(0xE6, 0xB6, 0xFB, 0xD2), 0.35),
+                new(Color.FromArgb(0x66, GlowC.R, GlowC.G, GlowC.B), 0.75), new(Ac(0x00), 1),
             }),
-            Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 52, ShadowDepth = 0, Opacity = 1 },
+            Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.9 },
             RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _corePulse,
         };
-        Canvas.SetLeft(core, cx - Rs * 0.26); Canvas.SetTop(core, cy - Rs * 0.26);
+        Canvas.SetLeft(core, cx - Rs * 0.31); Canvas.SetTop(core, cy - Rs * 0.31);
         OrbCanvas.Children.Add(core);
 
-        // ---- tilted, crossing orbital rings (atom-like); each group spins as a whole, nodes ride along. ----
+        // ---- large tilted crossing orbital rings (atom-like); two counter-rotating groups, nodes ride ----
         var amberC = (Color)ColorConverter.ConvertFromString("#E8A54B");
-        foreach (var spin in new[] { _orbSpin, _orbSpin2, _orbSpin3 }) { spin.CenterX = cx; spin.CenterY = cy; }
+        foreach (var spin in new[] { _orbSpin, _orbSpin2 }) { spin.CenterX = cx; spin.CenterY = cy; }
 
         var g1 = new Canvas { RenderTransform = _orbSpin };
-        AddTiltedOrbit(g1, cx, cy, R * 1.62, R * 0.5, 12, 0x9A, new[] { (0.5, GlowC), (3.7, amberC) });
-        AddTiltedOrbit(g1, cx, cy, R * 1.62, R * 0.5, 72, 0x72, new[] { (1.6, GlowC) });
-        AddTiltedOrbit(g1, cx, cy, R * 1.62, R * 0.5, 132, 0x72, new[] { (2.4, GlowC) });
+        AddTiltedOrbit(g1, cx, cy, ringX, ringX * 0.34, 14, 0x9C, new[] { (0.4, GlowC), (3.7, amberC) });
+        AddTiltedOrbit(g1, cx, cy, ringX, ringX * 0.34, 76, 0x70, new[] { (1.5, GlowC) });
+        AddTiltedOrbit(g1, cx, cy, ringX, ringX * 0.34, 138, 0x64, new[] { (2.5, amberC) });
         OrbCanvas.Children.Add(g1);
 
         var g2 = new Canvas { RenderTransform = _orbSpin2 };
-        AddTiltedOrbit(g2, cx, cy, R * 1.5, R * 0.62, 40, 0x62, new[] { (5.2, amberC) });
-        AddTiltedOrbit(g2, cx, cy, R * 1.5, R * 0.62, 104, 0x52, System.Array.Empty<(double, Color)>());
+        AddTiltedOrbit(g2, cx, cy, ringX * 0.92, ringX * 0.5, 44, 0x64, new[] { (5.4, GlowC) });
+        AddTiltedOrbit(g2, cx, cy, ringX * 0.92, ringX * 0.5, 108, 0x50, System.Array.Empty<(double, Color)>());
         OrbCanvas.Children.Add(g2);
     }
 
@@ -334,7 +345,7 @@ public partial class CommandDeckView : UserControl
     // neighbours; lines + dots fade with depth so the near hemisphere is brighter than the far one.
     private void BuildGeodesicSphere(double cx, double cy, double Rs, Func<byte, Color> Ac)
     {
-        const int N = 120;
+        const int N = 150;
         var ga = Math.PI * (3 - Math.Sqrt(5)); // golden angle
         var tilt = 20 * Math.PI / 180;
         var p = new (double x, double y, double z)[N];
@@ -365,15 +376,15 @@ public partial class CommandDeckView : UserControl
                 if (!drawn.Add(key)) continue;
                 var midZ = (p[i].z + p[j].z) / 2;
                 var a = Sc(i); var b = Sc(j);
-                OrbCanvas.Children.Add(new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = new SolidColorBrush(Ac(Depth(midZ, 0x14, 0x72))), StrokeThickness = 0.8 });
+                OrbCanvas.Children.Add(new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = new SolidColorBrush(Ac(Depth(midZ, 0x0C, 0x4E))), StrokeThickness = 0.7 });
             }
         }
         // nodes on top, near hemisphere brighter/larger, drawn back-to-front
         foreach (var i in Enumerable.Range(0, N).OrderBy(i => p[i].z))
         {
             var s = Sc(i);
-            var size = 1.4 + (p[i].z + 1) / 2 * 1.8;
-            var d = new Ellipse { Width = size, Height = size, Fill = new SolidColorBrush(Ac(Depth(p[i].z, 0x2E, 0xE6))) };
+            var size = 1.2 + (p[i].z + 1) / 2 * 1.5;
+            var d = new Ellipse { Width = size, Height = size, Fill = new SolidColorBrush(Ac(Depth(p[i].z, 0x24, 0xC8))) };
             Canvas.SetLeft(d, s.X - size / 2); Canvas.SetTop(d, s.Y - size / 2);
             OrbCanvas.Children.Add(d);
         }
