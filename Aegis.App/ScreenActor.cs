@@ -16,7 +16,7 @@ public sealed class ScreenActor : IScreenActor
 {
     private readonly Dictionary<string, Entry> _cache = new();
     private sealed record Entry(AutomationElement Element, nint Hwnd, ScreenElementKind Kind);
-    private enum ScreenElementKind { Button, Link, Window, Scrollable }
+    private enum ScreenElementKind { Button, Link, Window, Scrollable, Field }
 
     public IReadOnlyList<ScreenElement> Enumerate()
     {
@@ -35,8 +35,9 @@ public sealed class ScreenActor : IScreenActor
                     // The foreground window itself is the scroll target.
                     Add(result, ref n, fgEl, fg, ScreenElementKind.Scrollable, SafeName(fgEl, "the foreground window"));
 
-                    // Buttons + links inside the foreground window (capped — big apps have hundreds).
-                    foreach (var (ctype, kind) in new[] { (ControlType.Button, ScreenElementKind.Button), (ControlType.Hyperlink, ScreenElementKind.Link) })
+                    // Buttons + links + editable fields (Edit AND Document, e.g. a Notepad/editor text area)
+                    // inside the foreground window (capped — big apps have hundreds).
+                    foreach (var (ctype, kind) in new[] { (ControlType.Button, ScreenElementKind.Button), (ControlType.Hyperlink, ScreenElementKind.Link), (ControlType.Edit, ScreenElementKind.Field), (ControlType.Document, ScreenElementKind.Field) })
                     {
                         AutomationElementCollection found;
                         try { found = fgEl.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ctype)); }
@@ -45,8 +46,12 @@ public sealed class ScreenActor : IScreenActor
                         foreach (AutomationElement el in found)
                         {
                             if (added >= 40) break;
-                            var name = SafeName(el, "");
-                            if (name.Length == 0 || !IsOnScreen(el)) continue;
+                            if (!IsOnScreen(el)) continue;
+                            // A text area often has NO accessible name — still targetable ("the text area"),
+                            // but buttons/links without a label are useless to name, so skip those.
+                            var fallback = kind == ScreenElementKind.Field ? "text area" : "";
+                            var name = SafeName(el, fallback);
+                            if (name.Length == 0) continue;
                             Add(result, ref n, el, fg, kind, name);
                             added++;
                         }
@@ -79,9 +84,11 @@ public sealed class ScreenActor : IScreenActor
         return result;
     }
 
-    public bool Perform(ScreenActionKind action, string elementId, bool scrollDown)
+    public bool Perform(ScreenActionKind action, string elementId, bool scrollDown, string? text = null)
     {
-        if (!_cache.TryGetValue(elementId, out var e) && action != ScreenActionKind.Scroll) return false;
+        // Scroll and Submit-via-Enter don't need a cached element; everything else does.
+        var needsElement = action is not (ScreenActionKind.Scroll or ScreenActionKind.Submit);
+        if (!_cache.TryGetValue(elementId, out var e) && needsElement) return false;
         try
         {
             switch (action)
@@ -96,6 +103,11 @@ public sealed class ScreenActor : IScreenActor
                     return true;
                 case ScreenActionKind.Scroll:
                     return Scroll(scrollDown);
+                case ScreenActionKind.Type:
+                    return TypeInto(e!.Element, text ?? "");
+                case ScreenActionKind.Submit:
+                    // A named submit control → invoke it; otherwise press Enter on whatever has focus.
+                    return e is not null ? Invoke(e.Element) : PressEnter();
                 default:
                     return false;
             }
@@ -146,6 +158,58 @@ public sealed class ScreenActor : IScreenActor
         return true;
     }
 
+    // Fill a field with text. ValuePattern is the clean path for standard edit controls; but rich text areas
+    // (Notepad, editors, many web inputs) don't support it, so fall back to REAL keystrokes via SendInput into
+    // the focused control — which works everywhere. Focus the element first either way.
+    private static bool TypeInto(AutomationElement el, string text)
+    {
+        var focused = false;
+        try { el.SetFocus(); focused = true; } catch { }
+        if (!focused) focused = ClickCenter(el); // clicking places the caret when SetFocus is unsupported
+
+        try
+        {
+            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out var vp))
+            {
+                var value = (ValuePattern)vp;
+                if (!value.Current.IsReadOnly) { value.SetValue(text); return true; }
+            }
+        }
+        catch { }
+
+        // Universal fallback: type the characters as real Unicode keystrokes.
+        return focused && SendUnicode(text);
+    }
+
+    private static bool SendUnicode(string text)
+    {
+        if (text.Length == 0) return true;
+        var inputs = new INPUT[text.Length * 2];
+        for (var i = 0; i < text.Length; i++)
+        {
+            inputs[i * 2] = KeyUnicode(text[i], up: false);
+            inputs[i * 2 + 1] = KeyUnicode(text[i], up: true);
+        }
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return sent > 0;
+    }
+
+    private static INPUT KeyUnicode(char c, bool up) => new()
+    {
+        type = INPUT_KEYBOARD,
+        u = new InputUnion
+        {
+            ki = new KEYBDINPUT { wVk = 0, wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0), time = 0, dwExtraInfo = 0 },
+        },
+    };
+
+    private static bool PressEnter()
+    {
+        keybd_event(VK_RETURN, 0, 0, 0);
+        keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, 0);
+        return true;
+    }
+
     // ---- helpers ----
 
     private void Add(List<ScreenElement> outList, ref int n, AutomationElement el, nint hwnd, ScreenElementKind kind, string name)
@@ -157,6 +221,7 @@ public sealed class ScreenActor : IScreenActor
             ScreenElementKind.Button => "button",
             ScreenElementKind.Link => "link",
             ScreenElementKind.Window => "window",
+            ScreenElementKind.Field => "field",
             _ => "scrollable",
         }));
     }
@@ -180,7 +245,19 @@ public sealed class ScreenActor : IScreenActor
 
     private const uint WM_CLOSE = 0x0010;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004, MOUSEEVENTF_WHEEL = 0x0800;
+    private const byte VK_RETURN = 0x0D;
+    private const uint KEYEVENTF_KEYUP = 0x0002, KEYEVENTF_UNICODE = 0x0004;
+    private const uint INPUT_KEYBOARD = 1;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT { public uint type; public InputUnion u; }
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion { [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public nint dwExtraInfo; }
+
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, nint extra);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hWnd);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint hWnd);

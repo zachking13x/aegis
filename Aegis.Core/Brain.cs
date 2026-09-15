@@ -15,11 +15,16 @@ public sealed class Brain(
     AnthropicClient client, ToolRegistry tools, SpendGuard guard,
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
-    ConversationStore? conversation = null)
+    ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null)
 {
     private const int MaxHistory = 40;   // R1: enforce in code, not hope (raised for more working memory)
     private const int SeedCount = 20;    // prior-conversation turns reloaded from disk at startup (≤ MaxHistory)
     private const int MaxToolHops = 8;   // runaway tool-loop backstop
+    // An autonomous screen task needs many more hops (each step is a look + an act). The ScreenSession's own
+    // step budget + expiry are the real limiter; this just lets the loop run long enough to finish the task.
+    private const int MaxScreenTaskHops = 50;
+
+    private int HopBudget() => screenSession?.IsActive == true ? MaxScreenTaskHops : MaxToolHops;
 
     // 26c: computed once per session so the system prompt stays byte-identical
     // across requests (prompt caching is a prefix match).
@@ -66,7 +71,7 @@ public sealed class Brain(
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
 
-        for (var hop = 0; hop < MaxToolHops; hop++)
+        for (var hop = 0; hop < HopBudget(); hop++)
         {
             var resp = await client.SendAsync(BuildRequest(stream: false), ct);
             if (await AdvanceLoopAsync(resp)) continue;
@@ -86,7 +91,7 @@ public sealed class Brain(
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
 
-        for (var hop = 0; hop < MaxToolHops; hop++)
+        for (var hop = 0; hop < HopBudget(); hop++)
         {
             // SendStreamingAsync pushes deltas into a channel; we yield from it. An
             // iterator can't yield inside the callback, hence the channel handoff.

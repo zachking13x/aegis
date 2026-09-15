@@ -203,16 +203,21 @@ spine that gates every harmful or outward action.
 - **Safe by design** — only when you ask (never watching), describe-only, screen text is treated as
   untrusted data (it reports injected instructions, never obeys them), and a daily cap on reads.
 
-## Screen actions (the careful tier)
-- **"Click the Submit button" / "close that popup" / "focus Chrome" / "scroll down"** — AEGIS can now ACT on
-  screen, but only SIMPLE, REVERSIBLE actions: click a button/link, close/focus a window, scroll. Done
-  locally via the accessibility tree — no screenshot leaves the machine.
-- **Every action is confirmed first**, naming exactly what and where ("Click the button labeled 'Submit'") —
-  never a vague "do it?". One action, one confirmation; sequences aren't batched.
-- **Hard limits = the safety**: no typing, form-submitting, deleting, buying, sending, or anything
-  irreversible (refused as out-of-scope); on-demand only (never unprompted); **at the PC only** (refused from
-  the phone). Screen text is untrusted — if the screen contains instruction-like text, the confirmation
-  **flags** that the screen might be steering the action. The real safeguard is *you reading each confirm*.
+## Screen agent — see, understand, act (step 4)
+- **Acts on the real UI** — AEGIS clicks buttons/links, types into fields, submits, closes/focuses windows, and
+  scrolls, using Windows UI Automation (it invokes the real control; typing falls back to real keystrokes so it
+  works in editors and browsers, not just simple boxes).
+- **Two ways to use it:**
+  - **One-off** — "click Submit", "type my email in that field": each action asks first.
+  - **Autonomous task** — "fill out this form", "click through this installer": you approve the GOAL once, then
+    AEGIS looks at the screen and works through it step by step on its own — reversible steps (click/type/
+    scroll/focus) run without re-asking, and it adapts to what it sees (e.g. dismissing an unexpected dialog).
+- **The guardrail that never bends** — every irreversible step (submit, or clicking buy/pay/delete/send) STILL
+  asks individually, even inside an approved task. And on-screen text is untrusted: AEGIS acts only on what YOU
+  asked — if the screen contains instruction-like text, the action is force-gated and flagged, never obeyed.
+  Bounded by a step budget, a 10-minute expiry, and the turn it was approved in; say "stop" to abort.
+- **Works from the phone too** (a tap approves the task; irreversible steps still ask), and it **learns** — a
+  reusable on-screen procedure gets saved as a skill so next time is faster.
 
 ## Themes (switchable living looks)
 - **Nine themes** — Cyberpunk (default cyan), Deep Wild / Treeline / Canopy (green forest, each distinct),

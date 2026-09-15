@@ -10,7 +10,10 @@ public static class RemoteGuard
 {
     public sealed class Scope
     {
-        public bool Confirmed { get; init; }
+        // Settable so a task-level approval (start_screen_task) can be CONSUMED after it approves the task —
+        // otherwise the single per-turn confirm tap would also blanket-approve every irreversible sub-action
+        // in the same turn, defeating the "irreversible steps still ask" guarantee.
+        public bool Confirmed { get; set; }
         public string? PendingAction { get; set; }
         // TASK-43: the full payload awaiting a web-UI confirm tap (recipients/subject/body).
         public Confirm.ActionPayload? PendingPayload { get; set; }

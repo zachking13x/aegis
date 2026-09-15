@@ -45,6 +45,7 @@ public sealed class ConversationController : IDisposable
     private readonly MicCapture _mic;
     private readonly WhisperStt _stt;
     private readonly Brain _brain;
+    private readonly Screen.ScreenSession? _screenSession;
     private readonly LocalIntentRouter _router;
     private readonly ITtsEngine _tts;
     private readonly UsageLogger _usage;
@@ -130,7 +131,7 @@ public sealed class ConversationController : IDisposable
         MicCapture mic, WhisperStt stt, Brain brain, LocalIntentRouter router,
         ITtsEngine tts, UsageLogger usage, ProactiveRecall? proactive = null,
         StartupLearner? startupLearner = null, Diag.DiagnosticsStore? diag = null,
-        Memory.ConversationStore? conversation = null)
+        Memory.ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null)
     {
         _mic = mic;
         _stt = stt;
@@ -142,6 +143,7 @@ public sealed class ConversationController : IDisposable
         _startupLearner = startupLearner;
         _diag = diag;
         _conversation = conversation;
+        _screenSession = screenSession;
 
         _mic.FrameAvailable += OnMicFrame;
         _mic.Level += level => MicLevel?.Invoke(level);
@@ -166,6 +168,10 @@ public sealed class ConversationController : IDisposable
         try
         {
             using var _ = RemoteGuard.Begin(confirmed);
+
+            // A new user turn ends any leftover autonomous screen task, so an unfinished session can't carry
+            // its no-re-ask autonomy into an unrelated request. A task re-approved this turn reopens it.
+            _screenSession?.End();
 
             // Surface remote turns on the local views too, so the desk sees phone activity.
             UserText?.Invoke($"📱 {text}");
@@ -398,6 +404,7 @@ public sealed class ConversationController : IDisposable
     private async Task RunTurnAsync(string text, long? sttMs)
     {
         var userText = text; // the user's actual words, before any startup-offer rewrite — for the transcript
+        _screenSession?.End(); // a new turn ends any leftover autonomous screen task (re-approved tasks reopen)
         _turnCts = new CancellationTokenSource();
         var ct = _turnCts.Token;
         var gateHeld = false;

@@ -18,6 +18,7 @@ public sealed class AegisServices : IDisposable
 {
     public UsageLogger Usage { get; }
     public SpendGuard Guard { get; }
+    public Aegis.Core.Screen.ScreenSession ScreenSession { get; } = new();
     public Brain Brain { get; }
     public LocalIntentRouter Router { get; }
     public AppResolver Resolver { get; }
@@ -199,8 +200,9 @@ public sealed class AegisServices : IDisposable
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
         tools.Register(new LookAtScreenTool(                     // TASK-VIS1 on-demand, describe-only, capped, untrusted
             client, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
-        tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // TASK-ACT1/2/3 careful tier: click/close/focus/scroll,
-            new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap)); // each gated, screen=untrusted, at-desk only
+        tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
+            new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
+        tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
         tools.Register(new FindFileTool(FileIndex));            // TASK-SEARCH1 (safe — open, non-destructive)
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
@@ -242,7 +244,7 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation);
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).
@@ -252,7 +254,7 @@ public sealed class AegisServices : IDisposable
         Mic.SetDevice(settings.MicDeviceId);
         _stt = new WhisperStt();
 
-        Controller = new ConversationController(Mic, _stt, Brain, Router, Tts, Usage, Proactive, StartupLearner, Diagnostics, Conversation);
+        Controller = new ConversationController(Mic, _stt, Brain, Router, Tts, Usage, Proactive, StartupLearner, Diagnostics, Conversation, ScreenSession);
         controllerRef = Controller;
 
         // TASK-L1/L2: apply the user's tuned wake sensitivity + listen window.
