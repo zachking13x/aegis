@@ -59,10 +59,45 @@ public partial class CommandDeckView : UserControl
         InitializeComponent();
         BuildNav();
         BuildGauges();
-        BuildOrb();
         BuildMicRing();
         BuildPhaseLabels();
-        Loaded += (_, _) => { StartOrb(); RefreshAll(); };
+        Loaded += (_, _) => { InitOrbAsync(); RefreshAll(); };
+        // Free the WebView2 renderer's RAM when the deck isn't on screen (Zach's PC is memory-tight);
+        // resume it when the deck comes back.
+        IsVisibleChanged += async (_, _) =>
+        {
+            if (_orbWebReady && OrbWeb.CoreWebView2 is { } core)
+                try { if (IsVisible) core.Resume(); else await core.TrySuspendAsync(); } catch { }
+        };
+    }
+
+    private bool _orbWebReady;
+
+    // The orb is a real glowing WebGL/canvas render (additive bloom — WPF can't do that). If WebView2 or its
+    // runtime isn't available, fall back to the WPF-drawn orb so the deck still works.
+    private async void InitOrbAsync()
+    {
+        try
+        {
+            OrbWeb.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
+                userDataFolder: System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "webview2"));
+            await OrbWeb.EnsureCoreWebView2Async(env);
+            var s = OrbWeb.CoreWebView2.Settings;
+            s.AreDefaultContextMenusEnabled = false; s.IsStatusBarEnabled = false;
+            s.AreDevToolsEnabled = false; s.IsZoomControlEnabled = false;
+            OrbWeb.NavigateToString(OrbHtml);
+            OrbWeb.Visibility = Visibility.Visible;
+            _orbWebReady = true;
+        }
+        catch
+        {
+            // fallback: the original WPF vector orb
+            OrbWeb.Visibility = Visibility.Collapsed;
+            OrbCanvas.Visibility = Visibility.Visible;
+            BuildOrb();
+            StartOrb();
+        }
     }
 
     public void Bind(CockpitMetrics metrics, ConversationController controller, MemoryStore memory,
@@ -748,6 +783,76 @@ public partial class CommandDeckView : UserControl
 
     private void OnCommandTextChanged(object sender, TextChangedEventArgs e) =>
         CmdPlaceholder.Visibility = string.IsNullOrEmpty(CommandInput.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+    // Self-contained (offline) glowing orb: a 3D geodesic sphere + tilted crossing orbital rings + pulsing
+    // core, drawn on an HTML canvas with ADDITIVE compositing + multi-pass blur bloom — the luminous look
+    // WPF vector shapes can't produce. Transparent background so it blends into the deck.
+    private const string OrbHtml = """
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+</style></head><body><canvas id="c"></canvas><script>
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const os=document.createElement('canvas'), oc=os.getContext('2d');
+const G=[67,224,122], A=[232,165,75];
+let W=0,H=0,DPR=Math.min(2,window.devicePixelRatio||1);
+function resize(){ W=cv.clientWidth; H=cv.clientHeight; for(const q of [cv,os]){q.width=W*DPR|0; q.height=H*DPR|0;} ctx.setTransform(DPR,0,0,DPR,0,0); oc.setTransform(DPR,0,0,DPR,0,0);}
+window.addEventListener('resize',resize);
+// ---- fibonacci sphere points + nearest-neighbour edges (built once) ----
+const N=190, GA=Math.PI*(3-Math.sqrt(5)), pts=[];
+for(let i=0;i<N;i++){const y=1-i/(N-1)*2, r=Math.sqrt(Math.max(0,1-y*y)), th=i*GA; pts.push([Math.cos(th)*r,y,Math.sin(th)*r]);}
+const edges=[]; const seen=new Set();
+for(let i=0;i<N;i++){const d=[];for(let j=0;j<N;j++){if(i==j)continue;const dx=pts[i][0]-pts[j][0],dy=pts[i][1]-pts[j][1],dz=pts[i][2]-pts[j][2];d.push([dx*dx+dy*dy+dz*dz,j]);}d.sort((a,b)=>a[0]-b[0]);for(let k=0;k<3;k++){const j=d[k][1],key=i<j?i*1000+j:j*1000+i;if(!seen.has(key)){seen.add(key);edges.push([i,j]);}}}
+// ---- rings (euler-oriented circles) ----
+const rings=[
+ {R:2.35,e:[1.2,0.2,0.0],c:G,sp:0.0055,node:G},
+ {R:2.35,e:[0.5,1.15,0.35],c:G,sp:-0.0040,node:A},
+ {R:2.10,e:[1.5,0.8,1.0],c:G,sp:0.0050,node:G},
+ {R:2.05,e:[0.3,0.6,1.45],c:A,sp:-0.0070,node:A},
+ {R:2.45,e:[1.0,1.45,0.5],c:G,sp:0.0032,node:G},
+];
+function rotXYZ(p,ax,ay,az){let[x,y,z]=p;let cy=Math.cos(ay),sy=Math.sin(ay);let x1=x*cy-z*sy,z1=x*sy+z*cy;let cx=Math.cos(ax),sx=Math.sin(ax);let y1=y*cx-z1*sx,z2=y*sx+z1*cx;let cz=Math.cos(az),sz=Math.sin(az);return[x1*cz-y1*sz,x1*sz+y1*cz,z2];}
+function col(c,a){return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')';}
+let t=0;
+function frame(){
+ t++; resizeIfNeeded();
+ const cx=W/2, cy=H/2, S=Math.min(W,H)*0.19; // sphere radius in px
+ const ay=t*0.0022, ax=0.42;
+ oc.clearRect(0,0,W,H); oc.globalCompositeOperation='lighter';
+ // rotate sphere pts
+ const P=pts.map(p=>rotXYZ(p,ax,ay,0));
+ // mesh edges (depth-shaded, additive)
+ oc.lineWidth=0.9;
+ for(const [i,j] of edges){const a=P[i],b=P[j];const mz=(a[2]+b[2])/2;const al=0.05+0.22*((mz+1)/2);oc.strokeStyle=col(G,al);oc.beginPath();oc.moveTo(cx+a[0]*S,cy+a[1]*S);oc.lineTo(cx+b[0]*S,cy+b[1]*S);oc.stroke();}
+ // sphere points
+ for(const a of P){const al=0.10+0.55*((a[2]+1)/2);const r=0.6+1.0*((a[2]+1)/2);oc.fillStyle=col(G,al);oc.beginPath();oc.arc(cx+a[0]*S,cy+a[1]*S,r,0,7);oc.fill();}
+ // core (pulsing radial)
+ const pr=S*(0.62+0.05*Math.sin(t*0.05));
+ const cg=oc.createRadialGradient(cx,cy,0,cx,cy,pr);
+ cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.55));cg.addColorStop(0.75,col(G,0.12));cg.addColorStop(1,col(G,0));
+ oc.fillStyle=cg;oc.beginPath();oc.arc(cx,cy,pr,0,7);oc.fill();
+ // rings (each a tilted circle; depth-shaded; a glowing node travels)
+ const SEG=96;
+ for(const rg of rings){const RR=S*rg.R;let prev=null;for(let k=0;k<=SEG;k++){const th=k/SEG*Math.PI*2 + t*rg.sp;const q=rotXYZ([Math.cos(th),Math.sin(th),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);const sx=cx+q[0]*RR, sy=cy+q[1]*RR;if(prev){const al=0.08+0.38*((q[2]+1)/2);oc.strokeStyle=col(rg.c,al);oc.lineWidth=1.1;oc.beginPath();oc.moveTo(prev[0],prev[1]);oc.lineTo(sx,sy);oc.stroke();}prev=[sx,sy,q[2]];}
+  // node
+  const nth=t*rg.sp*2.0;const nq=rotXYZ([Math.cos(nth),Math.sin(nth),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);const nx=cx+nq[0]*RR,ny=cy+nq[1]*RR;const na=0.5+0.5*((nq[2]+1)/2);oc.fillStyle=col(rg.node,na);oc.beginPath();oc.arc(nx,ny,3.2,0,7);oc.fill();}
+ // ---- composite with bloom (crisp + additive blurred passes) ----
+ ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height);
+ // faint reticle (crisp, low alpha)
+ ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);ctx.strokeStyle=col(G,0.06);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.stroke();ctx.setLineDash([2,6]);ctx.strokeStyle=col(G,0.10);ctx.beginPath();ctx.arc(cx,cy,S*1.4,0,7);ctx.stroke();ctx.restore();
+ ctx.globalCompositeOperation='source-over'; ctx.drawImage(os,0,0);
+ ctx.globalCompositeOperation='lighter';
+ ctx.globalAlpha=0.55; ctx.filter='blur(4px)'; ctx.drawImage(os,0,0);
+ ctx.globalAlpha=0.45; ctx.filter='blur(11px)'; ctx.drawImage(os,0,0);
+ ctx.globalAlpha=0.30; ctx.filter='blur(24px)'; ctx.drawImage(os,0,0);
+ ctx.filter='none'; ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+ requestAnimationFrame(frame);
+}
+let lastW=0,lastH=0;
+function resizeIfNeeded(){ if(cv.clientWidth!=lastW||cv.clientHeight!=lastH){lastW=cv.clientWidth;lastH=cv.clientHeight;resize();} }
+resize(); requestAnimationFrame(frame);
+</script></body></html>
+""";
 
     private void OnTopBarDrag(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) _drag?.Invoke(); }
     private void OnMin(object sender, RoutedEventArgs e) => _min?.Invoke();

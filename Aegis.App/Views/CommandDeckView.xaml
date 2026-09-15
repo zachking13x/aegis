@@ -1,6 +1,7 @@
 <UserControl x:Class="Aegis.App.Views.CommandDeckView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
              TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
              FontFamily="Segoe UI">
     <!-- Command Deck: a self-contained green "command deck" home surface. Its own palette (independent of
@@ -80,14 +81,16 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- orb area — floats on the deck background (no card), like the concept -->
+                <!-- orb area — floats on the deck background (no card), like the concept. The orb is a real
+                     glowing canvas hosted in a WebView2 (additive bloom); OrbCanvas is a WPF fallback. -->
                 <Border Grid.Row="0" Background="Transparent" BorderThickness="0" Margin="0,0,0,12">
                     <Grid>
+                        <wv2:WebView2 x:Name="OrbWeb" Visibility="Collapsed" />
+                        <Canvas x:Name="OrbCanvas" ClipToBounds="True" Visibility="Collapsed" />
                         <TextBlock Margin="22,16,0,0" VerticalAlignment="Top" HorizontalAlignment="Left">
                             <Run Text="AEGIS" Foreground="#43E07A" FontWeight="Bold" FontSize="15" />
                             <Run Text="  //  COMMAND DECK" Foreground="#5C7A66" FontSize="14" />
                         </TextBlock>
-                        <Canvas x:Name="OrbCanvas" ClipToBounds="True" />
                         <StackPanel x:Name="LeftPhases" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="22,20,0,0" />
                         <StackPanel x:Name="RightCaps" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,20,22,0" />
                     </Grid>
