@@ -104,9 +104,10 @@ public class DestructiveActionsGuardTests
         var allowed = new HashSet<(string File, string Pattern)>
         {
             ("WingetUpdates.cs", "entireProcessTree: true"),
-            // TASK-INT4: DevTool kills the dotnet/git CHILD IT SPAWNED on a build/test timeout —
-            // process cleanup of its own child, not a destructive action on Zach's apps/session.
-            ("DevTool.cs", "entireProcessTree: true"),
+            // The shared dev/coding process runner kills the dotnet/npm/cargo/… CHILD IT SPAWNED on a
+            // build/test timeout — process cleanup of its own child, not a destructive action on Zach's
+            // apps/session. DevTool and CodeTool both go through it.
+            ("ProcessRunner.cs", "entireProcessTree: true"),
         };
 
         var offenders = new List<string>();

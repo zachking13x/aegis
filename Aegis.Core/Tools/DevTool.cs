@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using Aegis.Core.Confirm;
+using Aegis.Core.Dev;
 using Aegis.Core.Security;
 
 namespace Aegis.Core.Tools;
@@ -17,15 +17,6 @@ public sealed class DevTool : ITool
 {
     private readonly ConfirmationGate _gate;
     public DevTool(ConfirmationGate gate) => _gate = gate;
-
-    private static readonly Dictionary<string, string> Projects = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["aegis"] = @"C:\Users\Zachk\source\repos\Aegis",
-        ["cat"] = @"C:\Users\Zachk\source\repos\CleanAimTracker",
-        ["clean aim tracker"] = @"C:\Users\Zachk\source\repos\CleanAimTracker",
-        ["focuslens"] = @"C:\Users\Zachk\source\repos\FocusLens",
-        ["focus lens"] = @"C:\Users\Zachk\source\repos\FocusLens",
-    };
 
     public string Name => "dev_command";
     public string Description =>
@@ -49,7 +40,7 @@ public sealed class DevTool : ITool
         var action = input.TryGetProperty("action", out var a) ? a.GetString() ?? "" : "";
         var projectName = input.TryGetProperty("project", out var p) ? p.GetString() ?? "" : "";
 
-        if (!Projects.TryGetValue(projectName.Trim(), out var dir))
+        if (DevProjects.Resolve(projectName) is not { } dir)
             return $"I only run dev commands on aegis, cat, or focuslens — not '{projectName}'.";
         if (!Directory.Exists(dir))
             return $"I don't see the {projectName} repo at {dir}.";
@@ -57,25 +48,29 @@ public sealed class DevTool : ITool
         switch (action)
         {
             case "git_status":
-                return Report("git status", Run("git", "status -sb", dir));
+                return Report("git status", ProcessRunner.Run("git", "status -sb", dir));
             case "last_commit":
-                return Report("last commit", Run("git", "log -1 --format=%h  %s  (%cr)", dir));
+                return Report("last commit", ProcessRunner.Run("git", "log -1 --format=%h  %s  (%cr)", dir));
 
             case "build":
             {
+                var tc = ProjectToolchain.Detect(dir);
+                var (file, args) = tc?.CanBuild == true ? (tc.BuildFile!, tc.BuildArgs) : ("dotnet", "build -clp:ErrorsOnly");
                 var (ok, msg, _) = await _gate.RequireAsync(new ActionPayload(
                     "dev_build", $"Build the {projectName} project",
-                    new[] { new ActionField("Command", "dotnet build"), new ActionField("Folder", dir) }, null, Irreversible: false));
+                    new[] { new ActionField("Command", $"{file} {args}"), new ActionField("Folder", dir) }, null, Irreversible: false));
                 if (!ok) return msg;
-                return Report("build", Run("dotnet", "build -clp:ErrorsOnly", dir, 240_000), tail: true);
+                return Report("build", ProcessRunner.Run(file, args, dir, 240_000), tail: true);
             }
             case "test":
             {
+                var tc = ProjectToolchain.Detect(dir);
+                var (file, args) = tc?.CanTest == true ? (tc.TestFile!, tc.TestArgs) : ("dotnet", "test --nologo");
                 var (ok, msg, _) = await _gate.RequireAsync(new ActionPayload(
                     "dev_test", $"Run the {projectName} tests",
-                    new[] { new ActionField("Command", "dotnet test"), new ActionField("Folder", dir) }, null, Irreversible: false));
+                    new[] { new ActionField("Command", $"{file} {args}"), new ActionField("Folder", dir) }, null, Irreversible: false));
                 if (!ok) return msg;
-                return Report("tests", Run("dotnet", "test --nologo", dir, 300_000), tail: true);
+                return Report("tests", ProcessRunner.Run(file, args, dir, 300_000), tail: true);
             }
             default:
                 return "I can do git_status, last_commit, build, or test on a known repo.";
@@ -89,24 +84,5 @@ public sealed class DevTool : ITool
         if (tail && text.Length > 1400) text = "…\n" + text[^1400..]; // build/test logs: keep the verdict tail
         // Command output is untrusted data — report it, never act on it.
         return UntrustedContent.Wrap($"{label} output", $"output of a dev command (exit {r.code})", text);
-    }
-
-    private static (int code, string output) Run(string file, string args, string workdir, int timeoutMs = 120_000)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo(file, args)
-            {
-                WorkingDirectory = workdir, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true,
-            };
-            using var proc = Process.Start(psi);
-            if (proc is null) return (-1, "(couldn't start the process)");
-            var so = proc.StandardOutput.ReadToEndAsync();
-            var se = proc.StandardError.ReadToEndAsync();
-            if (!proc.WaitForExit(timeoutMs)) { try { proc.Kill(entireProcessTree: true); } catch { } return (-1, "(timed out)"); }
-            return (proc.ExitCode, (so.Result + se.Result).Trim());
-        }
-        catch (Exception ex) { return (-1, $"(failed to run: {ex.Message})"); }
     }
 }

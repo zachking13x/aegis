@@ -68,6 +68,20 @@ spine that gates every harmful or outward action.
   degrading health. Per-category in the tray; DND/idle-aware; cooled down so it never nags; offer-only.
 - **Voice dev shortcuts** — "git status of aegis" / "last commit" (read, runs freely); "build aegis" /
   "run the tests" (require your confirmation). Scoped to known repos; never pushes or runs destructive git.
+- **Coding agent** — AEGIS can actually understand and work on code in your known repos (aegis, cat,
+  focuslens), not just talk about it:
+  - **Understands the project** — "give me an overview of aegis" reports the language and exactly how it
+    builds/tests plus the file tree; "search the code for X" finds symbols/text with file:line results; it
+    reads specific files on request. It orients itself before touching anything.
+  - **Writes code surgically** — a dedicated edit tool swaps an exact snippet and leaves the rest of the file
+    intact (safer than rewriting whole files); creating new files works too. Every change is gated — you see
+    the before/after and approve it (a card on the PC, a tap on the phone). Nothing changes without your yes.
+  - **Versatile, not .NET-only** — it detects each project's real toolchain (dotnet, npm/pnpm/yarn, cargo, go,
+    pytest, Maven, Gradle, CMake, Make) and builds/tests with the right commands, finding the tools itself even
+    when they aren't on the PATH.
+  - **Closes the loop** — after a change it builds and runs the tests, reads the output, and fixes what broke.
+  - Confined to those repos; it never pushes, runs destructive git, or enters credentials. Build/test output is
+    treated as untrusted data — reported, never obeyed.
 
 ## Everyday life assistant
 - **Lists** — grocery, to-do, or any named list by voice: "add milk to my grocery list", "what's on my

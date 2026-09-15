@@ -193,6 +193,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new BrowserCloseTabsTool(Browser));
         tools.Register(new QueryHistoryTool(Memory, FocusLens)); // TASK-INT1 read-only "ask about my past"
         tools.Register(new DevTool(Confirm));                   // TASK-INT4 dev shortcuts (read free, build/test gated)
+        tools.Register(new Aegis.Core.Dev.CodeTool(Confirm));   // coding agent: overview/search free, build/test gated, versatile
+        tools.Register(new EditFileTool(Confirm));              // surgical code edits → gated
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
         tools.Register(new LookAtScreenTool(                     // TASK-VIS1 on-demand, describe-only, capped, untrusted
             client, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));

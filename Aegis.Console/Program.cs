@@ -445,6 +445,7 @@ tools.Register(new InstallAppTool(new WingetUpdates(), confirmGate));
 tools.Register(new ReadFileTool());
 tools.Register(new ListDirectoryTool());
 tools.Register(new WriteFileTool(confirmGate));
+tools.Register(new EditFileTool(confirmGate));          // surgical code edits → gated
 tools.Register(new DeleteFileTool(confirmGate));
 var reminderStore = new Aegis.Core.Reminders.ReminderStore();
 tools.Register(new Aegis.Core.Reminders.SetReminderTool(reminderStore));
@@ -487,6 +488,7 @@ var router = new LocalIntentRouter(resolver, volume, media, stats, memory, windo
 var fileIndex = new FileIndex(FileIndex.DefaultRoots);
 tools.Register(new QueryHistoryTool(memory, flReader)); // TASK-INT1
 tools.Register(new DevTool(confirmGate));               // TASK-INT4
+tools.Register(new Aegis.Core.Dev.CodeTool(confirmGate)); // coding agent: overview/search/build/test, versatile
 tools.Register(new EnterGameModeTool(resolver));
 tools.Register(new FindFileTool(fileIndex));
 tools.Register(new CaptureClipboardTool(memory, () => null));
