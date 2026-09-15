@@ -211,7 +211,8 @@ public partial class CockpitWindow : Window
         if (view == View.Chat) ChatPanel.FocusInput();
 
         // The Command Deck is the always-present home backdrop; refresh it when returning home and keep its
-        // nav rail highlight in sync with whichever sub-view is up.
+        // nav rail highlight in sync with whichever sub-view is up. Hide the (airspace) orb off the home view.
+        DeckPanel.SetOrbVisible(dash);
         if (dash) DeckPanel.RefreshAll();
         DeckPanel.SetActiveNav(view switch
         {

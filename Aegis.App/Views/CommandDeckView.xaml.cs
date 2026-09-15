@@ -100,6 +100,15 @@ public partial class CommandDeckView : UserControl
         }
     }
 
+    /// <summary>Hide the orb when a sub-view is up. The WebView2 orb is an airspace (separate-HWND) surface
+    /// that renders ABOVE the WPF dimming scrim, so it must be collapsed explicitly, not just covered.
+    /// Collapsing it also suspends the renderer (via IsVisibleChanged), saving RAM while off the home view.</summary>
+    public void SetOrbVisible(bool on)
+    {
+        OrbWeb.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        OrbCanvas.Visibility = on && !_orbWebReady ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void Bind(CockpitMetrics metrics, ConversationController controller, MemoryStore memory,
         ConversationStore conversation, Settings settings, Func<string, Task> submitCommand,
         Action onHome, Action onChat, Action onCalendar, Action onFiles, Action onKnowledge, Action onSettings,

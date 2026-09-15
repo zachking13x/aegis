@@ -42,31 +42,40 @@ public partial class FilesView : UserControl
         foreach (var h in hits) Results.Children.Add(Row(h.Name, h.FullPath, h.IsDir));
     }
 
-    // Newest files across the user's common folders.
+    // Newest files, grouped by source folder into collapsible sections you click into.
     private void ShowRecent()
     {
-        SectionLabel.Text = "RECENT";
+        SectionLabel.Text = "RECENT — BY FOLDER";
         Results.Children.Clear();
-        var roots = new[]
+        (string label, string path)[] roots =
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+            ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
+            ("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
+            ("Downloads", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")),
         };
-        var files = new List<FileInfo>();
-        foreach (var r in roots.Where(Directory.Exists))
-        {
-            try { files.AddRange(new DirectoryInfo(r).EnumerateFiles("*", SearchOption.TopDirectoryOnly)); }
-            catch { /* skip unreadable roots */ }
-        }
-        var recent = files
-            .Where(f => (f.Attributes & FileAttributes.Hidden) == 0)
-            .OrderByDescending(f => f.LastWriteTimeUtc)
-            .Take(20)
-            .ToList();
 
-        if (recent.Count == 0) { Results.Children.Add(Empty("Nothing recent in Documents, Desktop, or Downloads.")); return; }
-        foreach (var f in recent) Results.Children.Add(Row(f.Name, f.FullName, isDir: false, when: f.LastWriteTime));
+        var any = false;
+        var first = true;
+        foreach (var (label, path) in roots)
+        {
+            if (!Directory.Exists(path)) continue;
+            List<FileInfo> recent;
+            try
+            {
+                recent = new DirectoryInfo(path).EnumerateFiles("*", SearchOption.TopDirectoryOnly)
+                    .Where(f => (f.Attributes & FileAttributes.Hidden) == 0)
+                    .OrderByDescending(f => f.LastWriteTimeUtc).Take(12).ToList();
+            }
+            catch { continue; }
+            if (recent.Count == 0) continue;
+            any = true;
+
+            var body = new StackPanel();
+            foreach (var f in recent) body.Children.Add(Row(f.Name, f.FullName, isDir: false, when: f.LastWriteTime));
+            Results.Children.Add(DeckUi.Expander(label, recent.Count, body, expanded: first));
+            first = false;
+        }
+        if (!any) Results.Children.Add(Empty("Nothing recent in Documents, Desktop, or Downloads."));
     }
 
     private Border Row(string name, string path, bool isDir, DateTime? when = null)

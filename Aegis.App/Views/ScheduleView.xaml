@@ -5,19 +5,37 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
-            <TextBlock Text="SCHEDULE" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
-                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
-            </TextBlock>
-            <TextBlock Text="your week ahead — just say &quot;add …&quot;, &quot;clear …&quot;, or &quot;what do I work Wednesday?&quot;"
-                       Foreground="{StaticResource TextDimBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
-        </StackPanel>
+        <!-- month header -->
+        <Grid Grid.Row="0" Margin="2,0,2,12">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="CALENDAR" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                <TextBlock x:Name="MonthLabel" Text="" Foreground="{StaticResource TextBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="PrevBtn" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" Click="OnPrev" Width="32" Height="28"
+                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
+                <Button x:Name="TodayBtn" Content="Today" Click="OnToday" Height="28" Padding="12,0" Margin="6,0"
+                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource TextBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
+                <Button x:Name="NextBtn" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets" Click="OnNext" Width="32" Height="28"
+                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
+            </StackPanel>
+        </Grid>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel x:Name="Days" Margin="2,0,0,0" />
-        </ScrollViewer>
+        <!-- weekday header -->
+        <UniformGrid Grid.Row="1" Columns="7" x:Name="WeekHeader" Margin="0,0,0,6" />
+
+        <!-- month grid -->
+        <UniformGrid Grid.Row="2" Columns="7" Rows="6" x:Name="DayGrid" />
+
+        <!-- selected-day detail -->
+        <Border Grid.Row="3" Background="{StaticResource BgSurfaceBrush}" BorderBrush="#15281C" BorderThickness="1"
+                CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
+            <StackPanel x:Name="DayDetail" />
+        </Border>
     </Grid>
 </UserControl>

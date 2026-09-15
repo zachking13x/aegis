@@ -18,8 +18,8 @@
                  (ViewHost, margin 96,60) overlay only the content area, leaving the deck's nav clickable. -->
             <views:CommandDeckView x:Name="DeckPanel" />
 
-            <!-- dim the deck content area when a center view is up (clears the deck nav + top bar) -->
-            <Rectangle x:Name="Scrim" Fill="#E605090B" Margin="96,60,0,0" Visibility="Collapsed" />
+            <!-- cover the deck content area when a center view is up (clears the deck nav + top bar) -->
+            <Rectangle x:Name="Scrim" Fill="#FF05090B" Margin="96,60,0,0" Visibility="Collapsed" />
 
             <!-- center views (Chat / Diagnostics / Voice) -->
             <Grid x:Name="ViewHost" Margin="96,60,52,52" Visibility="Collapsed">

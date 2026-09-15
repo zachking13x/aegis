@@ -174,40 +174,29 @@ public partial class KnowledgeView : UserControl
         return rows;
     }
 
-    // One titled block: a header (+ hint), then key/value rows, or a dim "nothing yet" line.
+    // One collapsible group: a clickable header (title + count + hint) that expands to show the rows, so
+    // the screen reads as tidy groups you click into — not one long flat list. Groups with content default
+    // open; empty ones stay collapsed with a "nothing yet" hint inside.
     private void Section(string title, string hint, IReadOnlyList<(string Key, string Value)> rows, string emptyHint)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
-
-        var header = new TextBlock { Margin = new Thickness(0, 0, 0, 5) };
-        header.Inlines.Add(new Run(title) { FontWeight = FontWeights.Bold, Foreground = B("AccentBrush") });
-        var count = rows.Count > 0 ? $"  ({rows.Count})" : "";
-        header.Inlines.Add(new Run(count) { Foreground = B("TextDimBrush") });
-        if (hint.Length > 0) header.Inlines.Add(new Run($"   {hint}") { Foreground = B("TextDimBrush"), FontStyle = FontStyles.Italic });
-        header.FontSize = 12.5;
-        panel.Children.Add(header);
-
+        var body = new StackPanel();
         if (rows.Count == 0)
         {
             if (emptyHint.Length > 0)
-                panel.Children.Add(new TextBlock
-                {
-                    Text = "   " + emptyHint, Foreground = B("TextDimBrush"), FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2),
-                });
+                body.Children.Add(new TextBlock { Text = emptyHint, Foreground = B("TextDimBrush"), FontSize = 12, TextWrapping = TextWrapping.Wrap });
         }
         else
         {
             foreach (var (key, value) in rows)
             {
-                var row = new TextBlock { FontSize = 13, Margin = new Thickness(0, 1, 0, 1), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
-                row.Inlines.Add(new Run($"   {key}:  ") { Foreground = B("AccentBrush") });
+                var row = new TextBlock { FontSize = 13, Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
+                row.Inlines.Add(new Run($"{key}:  ") { Foreground = B("AccentBrush") });
                 row.Inlines.Add(new Run(value));
-                panel.Children.Add(row);
+                body.Children.Add(row);
             }
         }
 
-        Sections.Children.Add(panel);
+        Sections.Children.Add(DeckUi.Expander(title, rows.Count, body, expanded: false, hint: hint.Length > 0 ? hint : null));
     }
 
     private static Brush B(string key) => (Brush)Application.Current.FindResource(key);
