@@ -145,7 +145,22 @@ public sealed class LocalIntentRouter
 
         Add(@"^(launch|open|start|run|go to)\s+(?<app>.+)$", m =>
         {
-            var app = m.Groups["app"].Value;
+            var app = m.Groups["app"].Value.Trim();
+
+            // TASK-37: a taught web alias or a bare domain opens locally, zero tokens. Check this FIRST,
+            // and normalize spoken domains — speech-to-text turns "console.anthropic.com" into
+            // "console anthropic com" (or "console dot anthropic dot com"), which otherwise falls through
+            // to app matching and dumps a "did you mean…" list. (Windows paths with '\' or a drive ':'
+            // are excluded by IsWebTarget.)
+            var aliased = memory?.ResolveAlias(app) ?? app;
+            var domain = NormalizeSpokenDomain(aliased);
+            if (openUrl is not null && IsWebTarget(domain))
+            {
+                openUrl.Open(domain);
+                memory?.LogAction("open_url", domain, true);
+                return Ack($"Opening {app}.", $"{app}, coming up.", $"Pulling up {app}.");
+            }
+
             // Multi-intent ("open X and ...") or long phrases go to the brain.
             if (app.Contains(" and ") || app.Split(' ').Length > 4) return null;
 
@@ -153,20 +168,9 @@ public sealed class LocalIntentRouter
             // app called "game mode". Hand it to the brain (game mode is an interactive procedure;
             // work/school enter via manage_modes). Plain "work mode"/"school mode" still fire as
             // routines above; this only catches the launch-verb phrasings.
-            if (app.Trim().EndsWith("mode", StringComparison.OrdinalIgnoreCase)) return null;
+            if (app.EndsWith("mode", StringComparison.OrdinalIgnoreCase)) return null;
 
-            // TASK-17: resolve a taught alias ("the tracker" -> "Clean Aim Tracker") first.
-            var target = memory?.ResolveAlias(app) ?? app;
-
-            // TASK-37: a taught web alias or a bare domain opens locally, zero tokens.
-            // (Distinguish from Windows paths, which contain '\' or a drive ':'.)
-            if (openUrl is not null && IsWebTarget(target))
-            {
-                openUrl.Open(target);
-                memory?.LogAction("open_url", target, true);
-                return Ack($"Opening {app}.", $"{app}, coming up.", $"Pulling up {app}.");
-            }
-
+            var target = aliased;
             var (launched, message, candidates) = resolver.Launch(target);
             memory?.LogAction("launch_app", target, launched);
             // Use the resolver's HONEST message — it only claims "X is up" when a window actually
@@ -352,4 +356,29 @@ public sealed class LocalIntentRouter
         s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
         || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
         || (s.Contains('.') && !s.Contains(' ') && !s.Contains('\\') && !s.Contains(':'));
+
+    // TLDs common enough that a phrase ending in one is almost certainly a spoken domain, not an app.
+    private static readonly HashSet<string> KnownTlds = new(StringComparer.OrdinalIgnoreCase)
+        { "com", "net", "org", "io", "dev", "ai", "edu", "gov", "co", "app", "me", "us", "uk", "ca", "gg", "tv" };
+
+    /// <summary>
+    /// Turn a spoken domain back into a real one. Speech-to-text drops the dots: "console.anthropic.com"
+    /// comes through as "console anthropic com" or "console dot anthropic dot com". We only collapse to a
+    /// domain when the phrase ends in a known TLD, so ordinary app names ("clean aim tracker") are left alone.
+    /// </summary>
+    internal static string NormalizeSpokenDomain(string s)
+    {
+        var t = s.Trim();
+        if (t.Length == 0 || t.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return t;
+
+        // "x dot y dot z" -> "x.y.z" (spoken "dot")
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+dot\s+", ".", RegexOptions.IgnoreCase);
+        if (!t.Contains(' ')) return t;
+
+        // Spaced words ("console anthropic com") — join with dots only if the last piece is a TLD.
+        var parts = t.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var last = parts[^1];
+        var lastTld = last.Contains('.') ? last[(last.LastIndexOf('.') + 1)..] : last;
+        return parts.Length >= 2 && KnownTlds.Contains(lastTld) ? string.Join(".", parts) : s;
+    }
 }
