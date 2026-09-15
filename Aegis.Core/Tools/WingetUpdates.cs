@@ -70,6 +70,27 @@ public sealed class WingetUpdates
         return tail.Length > 0 ? tail : "winget finished.";
     }
 
+    /// <summary>Uninstall an installed app by winget id. Requires gate approval (removing software is a
+    /// state change). Reversible in practice — it can be reinstalled — but still confirmed every time.</summary>
+    public async Task<string> UninstallAsync(Confirm.ApprovalToken approval, string id, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(approval); // removing software requires gate approval
+        var output = await RunAsync(
+            $"uninstall --id {id} --exact --accept-source-agreements",
+            TimeSpan.FromMinutes(15), ct);
+        var tail = string.Join("\n", output.Split('\n')
+            .Select(l => l.TrimEnd()).Where(l => l.Length > 0).TakeLast(4));
+        return tail.Length > 0 ? tail : "winget finished.";
+    }
+
+    /// <summary>Search INSTALLED apps (winget list) for a name → (Name, Id) rows, so an uninstall targets a
+    /// real installed package by exact id rather than a guess.</summary>
+    public async Task<IReadOnlyList<(string Name, string Id)>> ListInstalledAsync(string query, CancellationToken ct = default)
+    {
+        var output = await RunAsync($"list --query \"{query}\" --accept-source-agreements", TimeSpan.FromSeconds(60), ct);
+        return ParseSearch(output);
+    }
+
     /// <summary>Parse winget's fixed-width search table → (Name, Id) rows. Pure + testable.</summary>
     public static IReadOnlyList<(string Name, string Id)> ParseSearch(string output)
     {

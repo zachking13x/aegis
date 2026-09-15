@@ -38,7 +38,12 @@ spine that gates every harmful or outward action.
 ## Files, search & clipboard
 - **Fuzzy file/folder search** — "open my resume," "find the budget" → opens it, or asks one clean
   question if ambiguous. Opening is non-destructive.
-- **File read/write/delete** — read broadly; writes/deletes are gated, deletes go to the Recycle Bin,
+- **Open & edit a file by name — from the phone too** — "open the notes file on my computer and add a line
+  about X," "fix the typo in my cover letter." AEGIS finds the file, reads it, and makes a surgical edit; on
+  the phone you approve the change with a tap. Nothing changes without your yes.
+- **Write me a document** — "write me a paper/letter/notes on X" → AEGIS composes the whole thing and saves
+  it as a real file in your Documents, then tells you where. Content creation, no friction.
+- **File read/write/delete** — read broadly; writes/edits/deletes are gated, deletes go to the Recycle Bin,
   protected paths blocked.
 - **Clipboard capture** — "remember this" saves it; "what did I copy?" lists recent captures.
 
@@ -263,6 +268,8 @@ spine that gates every harmful or outward action.
 ## Updates
 - **Winget updates** — lists what's upgradable; installs only what you name and approve (never games).
 - **Install apps** — "install Spotify" → gated confirmation.
+- **Uninstall apps** — "remove Spotify," "delete the X app" → finds the installed package and removes it on a
+  gated confirmation (shows exactly what's removed, reinstallable later). Won't touch AEGIS or Windows itself.
 
 ## Security (structural, not bolt-on)
 - **One approval gate** — every destructive/external action shows the full payload first.

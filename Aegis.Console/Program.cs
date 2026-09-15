@@ -442,6 +442,7 @@ tools.Register(new OpenUrlTool(memory));
 tools.Register(new CheckUpdatesTool(new WingetUpdates()));
 tools.Register(new ApplyUpdateTool(new WingetUpdates(), confirmGate));
 tools.Register(new InstallAppTool(new WingetUpdates(), confirmGate));
+tools.Register(new UninstallAppTool(new WingetUpdates(), confirmGate));
 tools.Register(new ReadFileTool());
 tools.Register(new ListDirectoryTool());
 tools.Register(new WriteFileTool(confirmGate));
@@ -491,6 +492,7 @@ tools.Register(new DevTool(confirmGate));               // TASK-INT4
 tools.Register(new Aegis.Core.Dev.CodeTool(confirmGate)); // coding agent: overview/search/build/test, versatile
 tools.Register(new EnterGameModeTool(resolver));
 tools.Register(new FindFileTool(fileIndex));
+tools.Register(new LocateFileTool(fileIndex));
 tools.Register(new CaptureClipboardTool(memory, () => null));
 tools.Register(new ListCapturesTool(memory));
 tools.Register(new Aegis.Core.Backup.BackupTool());     // export/list local backups

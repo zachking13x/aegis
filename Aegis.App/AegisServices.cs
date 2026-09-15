@@ -158,6 +158,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new CheckUpdatesTool(winget));
         tools.Register(new ApplyUpdateTool(winget, Confirm)); // install → gated
         tools.Register(new InstallAppTool(winget, Confirm));  // TASK-T2 install new app → gated
+        tools.Register(new UninstallAppTool(winget, Confirm)); // remove an installed app → gated
         tools.Register(new ReadFileTool());                   // SEC4 read broadly (safe, content wrapped)
         tools.Register(new ListDirectoryTool());              // SEC4 (safe)
         tools.Register(new WriteFileTool(Confirm));            // SEC3 write → gated + deny-list
@@ -201,6 +202,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // TASK-ACT1/2/3 careful tier: click/close/focus/scroll,
             new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap)); // each gated, screen=untrusted, at-desk only
         tools.Register(new FindFileTool(FileIndex));            // TASK-SEARCH1 (safe — open, non-destructive)
+        tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
