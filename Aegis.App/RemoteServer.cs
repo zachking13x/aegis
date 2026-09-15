@@ -166,19 +166,19 @@ public sealed class RemoteServer(ConversationController controller, string token
         <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>AEGIS</title>
         <style>
-          /* TASK-THEME0: themeable variables — JS sets these from /status.theme so the phone matches the PC theme. */
+          /* Command Deck palette (green-black); JS also sets --accent/--glow from /status.theme. */
           :root { color-scheme: dark;
-                  --bg:#070B11; --surface:#0C141B; --panel:#0D1117; --text:#E6EDF3; --dim:#7C8B98;
-                  --accent:#00D4FF; --warn:#FFB020; --crit:#FF4757; --glow:#00D4FF; --line:#13202C; }
-          body { margin:0; background:var(--bg); color:#CFE0EA; transition:background .35s;
-                 font:15px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+                  --bg:#05090B; --surface:#0A100D; --panel:#0C130F; --text:#DCF1E1; --dim:#6E8B77;
+                  --accent:#43E07A; --warn:#E8A54B; --crit:#FF5A5A; --glow:#43E07A; --line:#15281C; }
+          body { margin:0; background:var(--bg); color:var(--text); transition:background .35s;
+                 font:15px -apple-system, "Segoe UI", system-ui, Roboto, sans-serif; }
           /* TASK-M1 pocket cockpit */
           #status { padding:14px 16px 6px; }
           .srow { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
           .stopbtn { display:none; margin-left:auto; background:var(--crit); color:#fff;
                      padding:9px 16px; font-size:14px; border-radius:10px; }
           .statering { width:46px; height:46px; flex:none; }
-          .rbg { fill:none; stroke:#10222E; stroke-width:3; }
+          .rbg { fill:none; stroke:#12281C; stroke-width:3; }
           .rfg { fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round;
                  transform-box:fill-box; transform-origin:center; transform:rotate(-90deg);
                  filter:drop-shadow(0 0 4px var(--glow)); transition:stroke-dashoffset .4s, stroke .3s; }
@@ -190,44 +190,57 @@ public sealed class RemoteServer(ConversationController controller, string token
           .gauge { position:relative; background:var(--surface); border:1px solid var(--line); border-radius:14px;
                    padding:10px 6px 8px; text-align:center; }
           .gauge svg { width:74px; height:74px; }
-          .gbg { fill:none; stroke:#10222E; stroke-width:5; }
+          .gbg { fill:none; stroke:#12281C; stroke-width:5; }
           .gfg { fill:none; stroke:var(--accent); stroke-width:5; stroke-linecap:round;
                  transform-box:fill-box; transform-origin:center; transform:rotate(-90deg);
                  filter:drop-shadow(0 0 4px var(--glow)); transition:stroke-dashoffset .5s, stroke .3s; }
           .gt { fill:var(--text); font-size:15px; font-weight:700; font-family:inherit; }
-          .glabel { color:#6E7A88; font-size:11px; margin-top:2px; letter-spacing:1px; }
+          .glabel { color:var(--dim); font-size:11px; margin-top:2px; letter-spacing:1px; }
           .wx { margin:14px 0 4px; font-size:17px; color:var(--text); }
           .wx .wxd { color:var(--dim); font-size:13px; }
-          .np { color:#9FB4C0; font-size:13px; margin:2px 0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+          .np { color:var(--dim); font-size:13px; margin:2px 0 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
           .feedwrap { border-top:1px solid var(--line); padding-top:8px; }
           .ftitle { color:var(--accent); font-size:10.5px; letter-spacing:1px; opacity:.85; margin-bottom:4px; }
           .frow { color:var(--accent); font-size:12px; opacity:.8; padding:1px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-          .clog { color:#6E7A88; font-size:10.5px; letter-spacing:1px; padding:6px 16px 0; border-top:1px solid var(--line); }
+          .clog { color:var(--dim); font-size:10.5px; letter-spacing:1px; padding:6px 16px 0; border-top:1px solid var(--line); }
           #log { padding:8px 16px 12px; display:flex; flex-direction:column; gap:8px; }
           .msg { padding:9px 12px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; }
-          .you { background:#10263A; align-self:flex-end; }
+          .you { background:#13351F; align-self:flex-end; }
           .ae  { background:var(--panel); align-self:flex-start; }
           .bar { position:sticky; bottom:0; background:var(--bg); padding:12px 16px;
-                 border-top:1px solid #161B22; display:flex; gap:8px; }
-          input { flex:1; background:var(--panel); border:1px solid #1F2937; border-radius:12px;
+                 border-top:1px solid var(--line); display:flex; gap:8px; }
+          input { flex:1; background:var(--panel); border:1px solid #1C3326; border-radius:12px;
                   padding:12px; color:var(--text); font-size:16px; }
           button { background:var(--accent); color:var(--bg); border:0; border-radius:12px;
                    padding:0 18px; font-weight:600; font-size:16px; }
           .iconbtn { padding:0 14px; font-size:20px; line-height:1; background:var(--panel);
-                     border:1px solid #1F2937; color:var(--text); }
+                     border:1px solid #1C3326; color:var(--text); }
           .iconbtn.on { background:var(--accent); color:var(--bg); }
           #mic.live { background:var(--crit); color:#fff; animation:pulse 1s ease-in-out infinite; }
           @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
           #confirm { display:none; background:var(--crit); color:#fff; margin:0 16px 12px;
                      width:calc(100% - 32px); padding:12px; border-radius:12px; }
-          .payload { background:var(--panel); border:1px solid #2A3441; border-radius:12px; padding:10px 12px;
+          .payload { background:var(--panel); border:1px solid #223322; border-radius:12px; padding:10px 12px;
                      margin:4px 16px 4px 12px; font-size:14px; align-self:flex-start; max-width:92%; }
-          .payload .f { color:#8B949E; } .payload .b { white-space:pre-wrap; margin-top:6px; color:var(--text); }
-          .hshint { display:none; margin:10px 16px; padding:10px 30px 10px 12px; background:#10263A;
-                    border:1px solid #1B3A52; border-radius:12px; font-size:13px; color:#C9D6E2; position:relative; }
-          .hshint .x { position:absolute; top:6px; right:10px; color:#8B949E; cursor:pointer; font-size:15px; }
-          .note { margin:6px 16px 2px; font-size:12px; color:#6E7A88; }
+          .payload .f { color:var(--dim); } .payload .b { white-space:pre-wrap; margin-top:6px; color:var(--text); }
+          .hshint { display:none; margin:10px 16px; padding:10px 30px 10px 12px; background:#13351F;
+                    border:1px solid #1F3A28; border-radius:12px; font-size:13px; color:var(--text); position:relative; }
+          .hshint .x { position:absolute; top:6px; right:10px; color:var(--dim); cursor:pointer; font-size:15px; }
+          .note { margin:6px 16px 2px; font-size:12px; color:var(--dim); }
+          .deckhead { display:flex; align-items:center; gap:8px; padding:12px 16px 2px; }
+          .deckhead b { color:var(--text); letter-spacing:1px; font-size:15px; }
+          .deckhead .sub { color:var(--dim); font-size:11px; letter-spacing:1px; }
+          .deckhead .online { margin-left:auto; color:var(--dim); font-size:11px; display:flex; align-items:center; gap:5px; }
+          .deckhead .online i { width:7px; height:7px; border-radius:50%; background:var(--accent); display:inline-block;
+                                box-shadow:0 0 6px var(--glow); }
+          #orb { width:100%; height:148px; display:block; margin-top:-6px; }
         </style></head><body>
+        <div class="deckhead">
+          <svg width="20" height="18" viewBox="0 0 24 22"><path d="M12 2 L22 20 L2 20 Z" fill="#1543E07A" stroke="var(--accent)" stroke-width="1.6"/></svg>
+          <b>AEGIS</b><span class="sub">// COMMAND DECK</span>
+          <span class="online"><i></i>online</span>
+        </div>
+        <canvas id="orb"></canvas>
         <div id="status">
           <div class="srow">
             <svg class="statering" viewBox="0 0 46 46">
@@ -420,7 +433,7 @@ public sealed class RemoteServer(ConversationController controller, string token
           }
           function txt(id, t) { document.getElementById(id).textContent = t; }
           // TASK-THEME0: live theme colours (defaults until /status delivers d.theme).
-          var TH = { accent:'#00D4FF', warn:'#FFB020', crit:'#FF4757', glow:'#00D4FF' };
+          var TH = { accent:'#43E07A', warn:'#E8A54B', crit:'#FF5A5A', glow:'#43E07A' };
           function applyTheme(t) {
             if (!t) return;
             TH.accent = t.accent; TH.warn = t.warn; TH.crit = t.crit; TH.glow = t.glow || t.accent;
@@ -473,7 +486,7 @@ public sealed class RemoteServer(ConversationController controller, string token
           function setConn(msg, color) {
             const el = document.getElementById('serr');
             if (!msg) { el.style.display = 'none'; return; }
-            el.style.display = 'block'; el.textContent = msg; el.style.color = color || '#FFB020';
+            el.style.display = 'block'; el.textContent = msg; el.style.color = color || '#E8A54B';
           }
           // A 401 right after the PC reboots is almost always TRANSIENT — the server self-heals to the
           // paired token within a few seconds. So don't cry "re-scan" immediately; retry quietly for ~45s
@@ -485,9 +498,9 @@ public sealed class RemoteServer(ConversationController controller, string token
               if (r.status === 401) {
                 if (!firstAuthFail) firstAuthFail = Date.now();
                 if ((Date.now() - firstAuthFail) < 45000)
-                  setConn('… reconnecting (AEGIS may have just restarted)', '#FFB020');
+                  setConn('… reconnecting (AEGIS may have just restarted)', '#E8A54B');
                 else
-                  setConn('⚠ Token expired — re-scan the QR code (tray → Show phone QR).', '#FF4757');
+                  setConn('⚠ Token expired — re-scan the QR code (tray → Show phone QR).', '#FF5A5A');
                 return;
               }
               firstAuthFail = 0;
@@ -503,6 +516,37 @@ public sealed class RemoteServer(ConversationController controller, string token
           function stopPolling() { if (statusTimer) { clearInterval(statusTimer); statusTimer = null; } }
           document.addEventListener('visibilitychange', () => { document.hidden ? stopPolling() : startPolling(); });
           startPolling();
+          // ---- Command Deck orb (compact, additive-bloom canvas — matches the PC deck) ----
+          (function(){
+            var cv=document.getElementById('orb'); if(!cv) return;
+            var ctx=cv.getContext('2d'), os=document.createElement('canvas'), oc=os.getContext('2d');
+            var G=[67,224,122], A=[232,165,75], W=0,H=0, DPR=Math.min(2,window.devicePixelRatio||1);
+            function rs(){ W=cv.clientWidth; H=cv.clientHeight; [cv,os].forEach(function(q){q.width=W*DPR|0;q.height=H*DPR|0;}); oc.setTransform(DPR,0,0,DPR,0,0); }
+            var Np=90, GA=Math.PI*(3-Math.sqrt(5)), P=[];
+            for(var i=0;i<Np;i++){var y=1-i/(Np-1)*2, r=Math.sqrt(Math.max(0,1-y*y)), th=i*GA; P.push([Math.cos(th)*r,y,Math.sin(th)*r]);}
+            var Ed=[], seen={};
+            for(var i2=0;i2<Np;i2++){var d=[];for(var j=0;j<Np;j++){if(i2==j)continue;var a=P[i2],b=P[j];d.push([(a[0]-b[0])*(a[0]-b[0])+(a[1]-b[1])*(a[1]-b[1])+(a[2]-b[2])*(a[2]-b[2]),j]);}d.sort(function(x,y){return x[0]-y[0];});for(var k=0;k<3;k++){var jj=d[k][1],key=i2<jj?i2*1000+jj:jj*1000+i2;if(!seen[key]){seen[key]=1;Ed.push([i2,jj]);}}}
+            var rings=[{R:2.0,e:[1.2,0.2,0],c:G,s:0.006,n:G},{R:2.0,e:[0.4,1.1,0.4],c:G,s:-0.004,n:A},{R:1.8,e:[1.4,0.8,1.0],c:A,s:0.005,n:A}];
+            function rot(p,ax,ay,az){var x=p[0],y=p[1],z=p[2];var cy=Math.cos(ay),sy=Math.sin(ay);var x1=x*cy-z*sy,z1=x*sy+z*cy;var cx=Math.cos(ax),sx=Math.sin(ax);var y1=y*cx-z1*sx,z2=y*sx+z1*cx;var cz=Math.cos(az),sz=Math.sin(az);return[x1*cz-y1*sz,x1*sz+y1*cz,z2];}
+            function col(c,al){return 'rgba('+c[0]+','+c[1]+','+c[2]+','+al+')';}
+            var t=0,lw=0,lh=0;
+            function fr(){ t++; if(cv.clientWidth!=lw||cv.clientHeight!=lh){lw=cv.clientWidth;lh=cv.clientHeight;rs();}
+              var cx=W/2, cy=H/2, S=Math.min(W,H)*0.30, ay=t*0.004;
+              oc.clearRect(0,0,W,H); oc.globalCompositeOperation='lighter';
+              var R=P.map(function(p){return rot(p,0.42,ay,0);});
+              oc.lineWidth=0.7; for(var e2=0;e2<Ed.length;e2++){var a=R[Ed[e2][0]],b=R[Ed[e2][1]];var mz=(a[2]+b[2])/2;oc.strokeStyle=col(G,0.05+0.2*((mz+1)/2));oc.beginPath();oc.moveTo(cx+a[0]*S,cy+a[1]*S);oc.lineTo(cx+b[0]*S,cy+b[1]*S);oc.stroke();}
+              for(var p2=0;p2<R.length;p2++){var a2=R[p2];oc.fillStyle=col(G,0.1+0.5*((a2[2]+1)/2));oc.beginPath();oc.arc(cx+a2[0]*S,cy+a2[1]*S,0.6+((a2[2]+1)/2),0,7);oc.fill();}
+              var pr=S*(0.6+0.05*Math.sin(t*0.05)), cg=oc.createRadialGradient(cx,cy,0,cx,cy,pr);
+              cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.5));cg.addColorStop(1,col(G,0));oc.fillStyle=cg;oc.beginPath();oc.arc(cx,cy,pr,0,7);oc.fill();
+              for(var rgi=0;rgi<rings.length;rgi++){var rg=rings[rgi],RR=S*rg.R,pv=null;for(var kk=0;kk<=72;kk++){var th2=kk/72*6.283+t*rg.s;var q=rot([Math.cos(th2),Math.sin(th2),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);var sx=cx+q[0]*RR,sy=cy+q[1]*RR;if(pv){oc.strokeStyle=col(rg.c,0.08+0.32*((q[2]+1)/2));oc.lineWidth=1;oc.beginPath();oc.moveTo(pv[0],pv[1]);oc.lineTo(sx,sy);oc.stroke();}pv=[sx,sy];}
+                var nth=t*rg.s*2,nq=rot([Math.cos(nth),Math.sin(nth),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);oc.fillStyle=col(rg.n,0.9);oc.beginPath();oc.arc(cx+nq[0]*RR,cy+nq[1]*RR,2.4,0,7);oc.fill();}
+              ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height); ctx.globalCompositeOperation='source-over'; ctx.drawImage(os,0,0);
+              ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=0.5; ctx.filter='blur(3px)'; ctx.drawImage(os,0,0); ctx.globalAlpha=0.4; ctx.filter='blur(9px)'; ctx.drawImage(os,0,0);
+              ctx.filter='none'; ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+              requestAnimationFrame(fr);
+            }
+            rs(); requestAnimationFrame(fr);
+          })();
         </script></body></html>
         """;
 }

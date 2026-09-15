@@ -132,5 +132,21 @@ public sealed class FileIndex : IDisposable
         return new FileMatch(null, scored.Take(3).Select(x => x.e).ToList());
     }
 
+    /// <summary>Top-N fuzzy matches for a browse UI (looser threshold than Match, which picks ONE winner).</summary>
+    public IReadOnlyList<Entry> Search(string query, int limit)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return Array.Empty<Entry>();
+        return _entries
+            .Select(e => (e, score: Math.Max(
+                FuzzyMatcher.Score(query, e.Name),
+                FuzzyMatcher.Score(query, Path.GetFileNameWithoutExtension(e.Name)))))
+            .Where(x => x.score >= 55)
+            .OrderByDescending(x => x.score)
+            .ThenBy(x => x.e.Name.Length)
+            .Take(limit)
+            .Select(x => x.e)
+            .ToList();
+    }
+
     public void Dispose() => _timer?.Dispose();
 }

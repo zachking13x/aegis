@@ -10,7 +10,7 @@
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
             <TextBlock Text="VOICE" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
-                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
             </TextBlock>
             <TextBlock Text="text-to-speech engine + voice" Foreground="{StaticResource TextDimBrush}"
                        FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />

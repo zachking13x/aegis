@@ -39,11 +39,18 @@ public static class Themes
             Convert.ToByte(hex.Substring(4, 2), 16));
     }
 
-    public const string DefaultId = "cyberpunk";
+    public const string DefaultId = "commanddeck";
 
     public static readonly IReadOnlyList<Theme> All = new[]
     {
-        // THEME-1 — Cyberpunk (existing look, the default/fallback — preserved exactly).
+        // THEME-0 — Command Deck (the default): the green Command Deck palette, so the cockpit sub-views
+        // (Chat/Calendar/Files/Knowledge/Settings), overlay, and chat all match the home deck.
+        new Theme("commanddeck", "Command Deck", "ONLINE.",
+            C("05090B"), C("0A100D"), C("12241A"),
+            C("43E07A"), C("7FE6A0"), C("E8A54B"), C("DCF1E1"), C("6E8B77"), C("43E07A"),
+            "Segoe UI", SceneKind.Cyberpunk),
+
+        // THEME-1 — Cyberpunk (the original look; preserved exactly).
         new Theme("cyberpunk", "Cyberpunk", "ONLINE.",
             C("07090C"), C("0D1117"), C("161B22"),
             C("00D4FF"), C("33DDFF"), C("FFB020"), C("E6EDF3"), C("8B949E"), C("00D4FF"),

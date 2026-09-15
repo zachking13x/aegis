@@ -121,6 +121,16 @@ public partial class App : Application
         catch (Exception ex) { Log("restore-apply failed: " + ex); }
 
         _settings = Settings.Load();
+
+        // One-time switch to the green Command Deck theme so the cockpit sub-views + phone match the home
+        // deck. A different theme can still be chosen afterwards in Settings (this only runs once).
+        if (!_settings.DeckThemeMigrated)
+        {
+            _settings.ThemeId = "commanddeck";
+            _settings.DeckThemeMigrated = true;
+            _settings.Save();
+        }
+
         _services = new AegisServices(apiKey, _settings);
 
         // TASK-34/36: HUD is a SEPARATE overlay surface (floats over games), not part of the

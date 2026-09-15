@@ -54,6 +54,7 @@ public sealed class Settings
     public bool BriefingCardCollapsed { get; set; }         // remembers if the cockpit summary card is collapsed
     public int ScreenReadDailyCap { get; set; } = 25;       // TASK-VIS1 cost guard: max on-demand screen-reads/day
     public string ThemeId { get; set; } = "cyberpunk";      // TASK-THEME0 active theme (persists across restart)
+    public bool DeckThemeMigrated { get; set; }             // one-time switch of the old default to the green Command Deck theme
     public string OverlayAnimation { get; set; } = "reduced"; // full | reduced | off — overlay scene cost dial
     public bool ContextAdaptationEnabled { get; set; } = true;  // TASK-INT2 tone/verbosity adapts to context
     public string PiperVoiceId { get; set; } = "en_US-amy-medium"; // TASK-VOICE-A local neural voice

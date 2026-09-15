@@ -3,13 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <!-- TASK-23: CAT token set -->
-        <Color x:Key="BgBase">#07090C</Color>
-        <Color x:Key="BgSurface">#0D1117</Color>
-        <Color x:Key="BgRaised">#161B22</Color>
-        <Color x:Key="AccentPrimary">#00D4FF</Color>
-        <Color x:Key="TextPrimary">#E6EDF3</Color>
-        <Color x:Key="TextDim">#8B949E</Color>
+        <!-- Base palette = the green Command Deck look, so cockpit sub-views match the home deck by default.
+             (The theme system can still recolor code-driven surfaces like the radial/overlay.) -->
+        <Color x:Key="BgBase">#05090B</Color>
+        <Color x:Key="BgSurface">#0A100D</Color>
+        <Color x:Key="BgRaised">#12241A</Color>
+        <Color x:Key="AccentPrimary">#43E07A</Color>
+        <Color x:Key="TextPrimary">#DCF1E1</Color>
+        <Color x:Key="TextDim">#6E8B77</Color>
 
         <SolidColorBrush x:Key="BgBaseBrush" Color="{StaticResource BgBase}" />
         <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurface}" />

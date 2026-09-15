@@ -29,6 +29,7 @@
                 <views:ThemeView x:Name="ThemePanel" Visibility="Collapsed" />
                 <views:ScheduleView x:Name="SchedulePanel" Visibility="Collapsed" />
                 <views:KnowledgeView x:Name="KnowledgePanel" Visibility="Collapsed" />
+                <views:FilesView x:Name="FilesPanel" Visibility="Collapsed" />
             </Grid>
 
             <!-- left nav rail (legacy — the Command Deck supplies its own; kept hidden but still populated) -->
@@ -42,7 +43,7 @@
                     VerticalAlignment="Top" Margin="0,20,0,0" Background="{StaticResource BgSurfaceBrush}"
                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="12"
                     Padding="18,14" MaxWidth="640">
-                <Border.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="18" Opacity="0.35" /></Border.Effect>
+                <Border.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="18" Opacity="0.35" /></Border.Effect>
                 <StackPanel>
                     <TextBlock Text="LAUNCH YOUR USUAL SETUP?" Foreground="{StaticResource AccentBrush}"
                                FontSize="12" FontWeight="Bold" />
@@ -79,7 +80,7 @@
             <Border x:Name="BriefingCard" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Margin="0,0,24,24" Width="400" Background="{StaticResource BgSurfaceBrush}"
                     BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" CornerRadius="14" Padding="18,14">
-                <Border.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="20" Opacity="0.35" /></Border.Effect>
+                <Border.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="20" Opacity="0.35" /></Border.Effect>
                 <StackPanel>
                     <Grid x:Name="BriefingHeader" Margin="0,0,0,8" Cursor="Hand" Background="Transparent"
                           MouseLeftButtonUp="OnToggleBriefing" ToolTip="Click to collapse/expand">
@@ -88,7 +89,7 @@
                                        FontSize="12.5" FontWeight="Bold" Margin="0,0,7,0" VerticalAlignment="Center" />
                             <TextBlock x:Name="BriefingTitle" Text="BRIEFING" Foreground="{StaticResource AccentBrush}"
                                        FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center">
-                                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+                                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
                             </TextBlock>
                         </StackPanel>
                         <Button Content="✕" Style="{StaticResource ChromeButton}" HorizontalAlignment="Right" Click="OnDismissBriefing"

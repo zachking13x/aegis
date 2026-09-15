@@ -1,7 +1,7 @@
 <UserControl x:Class="Aegis.App.Views.KnowledgeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             FontFamily="Consolas">
+             FontFamily="Segoe UI">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -10,7 +10,7 @@
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
             <TextBlock Text="WHAT I KNOW" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
-                <TextBlock.Effect><DropShadowEffect Color="#00D4FF" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
+                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
             </TextBlock>
             <TextBlock Text="everything I've saved about you — all local. Say &quot;forget …&quot; to remove anything."
                        Foreground="{StaticResource TextDimBrush}" FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
