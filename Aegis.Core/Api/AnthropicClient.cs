@@ -9,7 +9,9 @@ namespace Aegis.Core.Api;
 /// </summary>
 public sealed class AnthropicClient
 {
-    public const string Model = "claude-haiku-4-5";
+    // Sonnet for real reasoning/resourcefulness (Haiku was faster but far less proactive — it asked for
+    // URLs/info instead of finding things itself). The zero-token local router still handles simple commands.
+    public const string Model = "claude-sonnet-5";
 
     private static readonly Uri Endpoint = new("https://api.anthropic.com/v1/messages");
     private readonly HttpClient _http;
