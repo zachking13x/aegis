@@ -127,7 +127,7 @@ public sealed class Brain(
     /// <summary>Appends the assistant turn; returns true when the loop must continue (tools/pause).</summary>
     private async Task<bool> AdvanceLoopAsync(ApiResponse resp)
     {
-        _messages.Add(new Msg("assistant", resp.Content, false));
+        _messages.Add(new Msg("assistant", StripThinking(resp.Content), false));
 
         if (resp.StopReason == "pause_turn")
             return true; // server-side tool (web_search) paused; re-send to resume
@@ -248,6 +248,24 @@ public sealed class Brain(
             while (_messages.Count > 0 && !_messages[0].IsPlainUserText)
                 _messages.RemoveAt(0);
         }
+    }
+
+    // Never keep thinking/redacted_thinking blocks in the history we echo back. Sonnet emits them, but we
+    // don't reassemble their streamed text — an empty thinking block re-sent 400s EVERY later turn ("each
+    // thinking block must contain thinking"), which silently wedges the assistant. We don't need thinking in
+    // history, so drop it. (Belt-and-suspenders with the streaming assembler, which also drops them.)
+    internal static List<object> StripThinking(IReadOnlyList<JsonElement> content)
+    {
+        var kept = new List<object>();
+        foreach (var block in content)
+        {
+            var type = block.TryGetProperty("type", out var t) ? t.GetString() : null;
+            if (type is "thinking" or "redacted_thinking") continue;
+            kept.Add(block);
+        }
+        // An assistant turn must never be empty; if it somehow held only thinking, leave a minimal text block.
+        if (kept.Count == 0) kept.Add(JsonSerializer.SerializeToElement(new { type = "text", text = "" }));
+        return kept;
     }
 
     private static string ExtractText(ApiResponse resp)

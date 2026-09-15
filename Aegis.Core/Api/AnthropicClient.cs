@@ -125,6 +125,11 @@ public sealed class AnthropicClient
                             block.GetProperty("type").GetString()!,
                             block.GetProperty("id").GetString()!,
                             block.GetProperty("name").GetString()!),
+                        // Thinking blocks stream their text via thinking_delta (which we don't reassemble),
+                        // so a cloned block_start would be an EMPTY thinking block — and re-sending an empty
+                        // thinking block 400s every later turn ("each thinking block must contain thinking").
+                        // We don't echo thinking back, so drop it entirely (null → filtered at materialize).
+                        "thinking" or "redacted_thinking" => null,
                         // Server tool results etc. arrive complete — keep verbatim for the echo.
                         _ => block.Clone(),
                     };
