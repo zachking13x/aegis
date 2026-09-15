@@ -86,4 +86,18 @@ internal static class Monitors
         SetWindowPos(hwnd, IntPtr.Zero, b.Left, b.Top, b.Width, b.Height,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
+
+    /// <summary>Center a window on a monitor at a fraction of its width and height — a shorter, framed
+    /// placement instead of filling the whole screen. Fractions are of the monitor's physical size, so it's
+    /// DPI-independent.</summary>
+    public static void PlaceWindow(Window window, Info monitor, double widthFrac, double heightFrac)
+    {
+        var hwnd = new WindowInteropHelper(window).EnsureHandle();
+        var b = monitor.Bounds;
+        var wPx = Math.Min(b.Width, (int)(b.Width * widthFrac));
+        var hPx = Math.Min(b.Height, (int)(b.Height * heightFrac));
+        var x = b.Left + (b.Width - wPx) / 2;
+        var y = b.Top + (b.Height - hPx) / 2;
+        SetWindowPos(hwnd, IntPtr.Zero, x, y, wPx, hPx, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 }

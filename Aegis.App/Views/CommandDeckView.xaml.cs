@@ -157,28 +157,28 @@ public partial class CommandDeckView : UserControl
 
     private Border BuildGauge(int i, string label, string icon)
     {
-        const double D = 66; // ring diameter
-        var ringBg = new Ellipse { Width = D, Height = D, Stroke = new SolidColorBrush(Color.FromArgb(0x30, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 4.5 };
-        var arc = new Path { Stroke = Green, StrokeThickness = 4.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        const double D = 54; // ring diameter
+        var ringBg = new Ellipse { Width = D, Height = D, Stroke = new SolidColorBrush(Color.FromArgb(0x30, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 4 };
+        var arc = new Path { Stroke = Green, StrokeThickness = 4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         _arc[i] = arc;
-        var ringPct = new TextBlock { Text = "", Foreground = Text, FontSize = 12.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var ringPct = new TextBlock { Text = "", Foreground = Text, FontSize = 11.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _ringSmall[i] = ringPct;
         var ring = new Grid { Width = D, Height = D, VerticalAlignment = VerticalAlignment.Center };
         ring.Children.Add(ringBg); ring.Children.Add(arc); ring.Children.Add(ringPct);
 
-        var big = new TextBlock { Text = "—", Foreground = Text, FontSize = 29, FontWeight = FontWeights.Bold };
+        var big = new TextBlock { Text = "—", Foreground = Text, FontSize = 24, FontWeight = FontWeights.Bold };
         _pct[i] = big;
-        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-        mid.Children.Add(new TextBlock { Text = label, Foreground = Dim, FontSize = 11, FontWeight = FontWeights.SemiBold });
+        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontSize = 11, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        mid.Children.Add(new TextBlock { Text = label, Foreground = Dim, FontSize = 10.5, FontWeight = FontWeights.SemiBold });
         mid.Children.Add(big);
         mid.Children.Add(_sub[i]);
 
         var fill = new Polygon { Fill = new SolidColorBrush(Color.FromArgb(0x22, GlowC.R, GlowC.G, GlowC.B)) };
         _sparkFill[i] = fill;
-        var spark = new Polyline { Stroke = Green, StrokeThickness = 1.6, Opacity = 0.9, StrokeLineJoin = PenLineJoin.Round };
+        var spark = new Polyline { Stroke = Green, StrokeThickness = 1.5, Opacity = 0.9, StrokeLineJoin = PenLineJoin.Round };
         _spark[i] = spark;
-        var sparkGrid = new Grid { Width = 108, Height = 48, VerticalAlignment = VerticalAlignment.Center };
+        var sparkGrid = new Grid { Width = 90, Height = 40, VerticalAlignment = VerticalAlignment.Center };
         sparkGrid.Children.Add(fill); sparkGrid.Children.Add(spark);
 
         var row = new Grid();
@@ -190,8 +190,8 @@ public partial class CommandDeckView : UserControl
 
         return new Border
         {
-            Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(18, 15, 18, 15), Margin = new Thickness(0, 0, 0, 14), Child = row,
+            Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(15, 10, 15, 10), Margin = new Thickness(0, 0, 0, 10), Child = row,
         };
     }
 
@@ -216,7 +216,7 @@ public partial class CommandDeckView : UserControl
         // NETWORK (scale ring by relative throughput; label KB/s)
         var netFrac = Math.Min(100, s.DownKbps / 10.0);
         SetGauge(4, netFrac, $"{Rate(s.DownKbps)}", $"{Rate(s.UpKbps)} ↑ • {Rate(s.DownKbps)} ↓");
-        _pct[4].FontSize = 18; // network value is longer text
+        _pct[4].FontSize = 15; // network value is longer text
 
         Push(4, s.DownKbps);
     }
@@ -224,7 +224,7 @@ public partial class CommandDeckView : UserControl
     private void SetGauge(int i, double? loadPct, string bigText, string sub)
     {
         var frac = Math.Clamp((loadPct ?? 0) / 100.0, 0, 1);
-        _arc[i].Data = Arc(33, 33, 28, frac);
+        _arc[i].Data = Arc(27, 27, 23, frac);
         _arc[i].Stroke = frac > 0.85 ? Amber : Green;
         _ringSmall[i].Text = loadPct is { } v && i != 4 ? $"{v:0}%" : (i == 4 ? "⇅" : "");
         _pct[i].Text = bigText;
@@ -245,7 +245,7 @@ public partial class CommandDeckView : UserControl
     {
         var h = _hist[i]; var n = _histN[i];
         if (n < 2) { _spark[i].Points = new PointCollection(); if (_sparkFill[i] != null) _sparkFill[i].Points = new PointCollection(); return; }
-        double w = 108, ht = 48, peak = 1;
+        double w = 90, ht = 40, peak = 1;
         for (var k = h.Length - n; k < h.Length; k++) peak = Math.Max(peak, h[k]);
         var pts = new PointCollection();
         for (var k = 0; k < n; k++)
@@ -263,7 +263,8 @@ public partial class CommandDeckView : UserControl
     }
 
     // ================= center orb =================
-    private readonly RotateTransform _orbSpin = new(), _orbSpin2 = new();
+    private readonly RotateTransform _orbSpin = new(), _orbSpin2 = new(), _orbSpin3 = new();
+    private readonly ScaleTransform _corePulse = new(1, 1);
 
     private void BuildOrb()
     {
@@ -290,11 +291,6 @@ public partial class CommandDeckView : UserControl
         };
         Canvas.SetLeft(glow, cx - R * 1.3); Canvas.SetTop(glow, cy - R * 1.3);
         OrbCanvas.Children.Add(glow);
-
-        // three elliptical orbits (rotating), brighter
-        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.62, R * 0.72, _orbSpin, 0x88));
-        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.28, R * 1.55, _orbSpin2, 0x66));
-        OrbCanvas.Children.Add(OrbitEllipse(cx, cy, R * 1.5, R * 1.5, _orbSpin, 0x3A));
 
         double Rs = R * 0.82;
 
@@ -353,24 +349,40 @@ public partial class CommandDeckView : UserControl
                 new(Ac(0x99), 0.7), new(Ac(0x00), 1),
             }),
             Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 46, ShadowDepth = 0, Opacity = 1 },
+            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = _corePulse,
         };
         Canvas.SetLeft(core, cx - Rs * 0.31); Canvas.SetTop(core, cy - Rs * 0.31);
         OrbCanvas.Children.Add(core);
 
-        // ---- orbiting nodes (a couple amber, like the concept) ----
-        foreach (var (ang, rx, ry, col) in new[]
+        // ---- orbits: each ring + its nodes live in ONE rotating group, so the nodes RIDE the ring ----
+        var amberC = (Color)ColorConverter.ConvertFromString("#E8A54B");
+        foreach (var spin in new[] { _orbSpin, _orbSpin2, _orbSpin3 }) { spin.CenterX = cx; spin.CenterY = cy; }
+        OrbCanvas.Children.Add(OrbitGroup(cx, cy, R * 1.62, R * 0.72, _orbSpin, 0x88, new[] { (10.0, GlowC), (190.0, amberC) }));
+        OrbCanvas.Children.Add(OrbitGroup(cx, cy, R * 1.28, R * 1.55, _orbSpin2, 0x66, new[] { (70.0, GlowC), (250.0, GlowC) }));
+        OrbCanvas.Children.Add(OrbitGroup(cx, cy, R * 1.5, R * 1.5, _orbSpin3, 0x38, new[] { (300.0, amberC) }));
+    }
+
+    // A rotating group: the orbit ellipse plus glowing node(s) placed ON its outline. Rotating the whole
+    // group (around the orb centre) carries the nodes along the ring — real orbital motion.
+    private Canvas OrbitGroup(double cx, double cy, double rx, double ry, RotateTransform spin, byte alpha, (double angDeg, Color col)[] nodes)
+    {
+        var g = new Canvas { RenderTransform = spin };
+        var e = new Ellipse
         {
-            (20.0, R * 1.62, R * 0.72, GlowC), (200.0, R * 1.62, R * 0.72, GlowC),
-            (300.0, R * 1.28, R * 1.55, (Color)ColorConverter.ConvertFromString("#E8A54B")),
-            (110.0, R * 1.28, R * 1.55, GlowC), (250.0, R * 1.5, R * 1.5, (Color)ColorConverter.ConvertFromString("#E8A54B")),
-        })
+            Width = rx * 2, Height = ry * 2,
+            Stroke = new SolidColorBrush(Color.FromArgb(alpha, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 1,
+        };
+        Canvas.SetLeft(e, cx - rx); Canvas.SetTop(e, cy - ry);
+        g.Children.Add(e);
+        foreach (var (angDeg, col) in nodes)
         {
-            var a = ang * Math.PI / 180;
+            var a = angDeg * Math.PI / 180;
             var node = new Ellipse { Width = 11, Height = 11, Fill = new SolidColorBrush(col), Effect = new DropShadowEffect { Color = col, BlurRadius = 14, ShadowDepth = 0, Opacity = 1 } };
             Canvas.SetLeft(node, cx + Math.Cos(a) * rx - 5.5);
             Canvas.SetTop(node, cy + Math.Sin(a) * ry - 5.5);
-            OrbCanvas.Children.Add(node);
+            g.Children.Add(node);
         }
+        return g;
     }
 
     private static Ellipse Circle(double cx, double cy, double r, Color c, double th)
@@ -380,26 +392,24 @@ public partial class CommandDeckView : UserControl
         return e;
     }
 
-    private Ellipse OrbitEllipse(double cx, double cy, double rx, double ry, RotateTransform rot, byte alpha = 0x55)
-    {
-        var e = new Ellipse
-        {
-            Width = rx * 2, Height = ry * 2,
-            Stroke = new SolidColorBrush(Color.FromArgb(alpha, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 1,
-            RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = rot,
-        };
-        Canvas.SetLeft(e, cx - rx); Canvas.SetTop(e, cy - ry);
-        return e;
-    }
-
     private void StartOrb()
     {
         LayoutOrb();
-        var a1 = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(38)) { RepeatBehavior = RepeatBehavior.Forever };
-        var a2 = new DoubleAnimation(360, 0, TimeSpan.FromSeconds(52)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(a1, 30); Timeline.SetDesiredFrameRate(a2, 30);
-        _orbSpin.BeginAnimation(RotateTransform.AngleProperty, a1);
-        _orbSpin2.BeginAnimation(RotateTransform.AngleProperty, a2);
+        void Spin(RotateTransform t, double from, double to, double secs)
+        {
+            var a = new DoubleAnimation(from, to, TimeSpan.FromSeconds(secs)) { RepeatBehavior = RepeatBehavior.Forever };
+            Timeline.SetDesiredFrameRate(a, 30);
+            t.BeginAnimation(RotateTransform.AngleProperty, a);
+        }
+        Spin(_orbSpin, 0, 360, 30);
+        Spin(_orbSpin2, 360, 0, 44);
+        Spin(_orbSpin3, 0, 360, 66);
+
+        // gentle core "breathing"
+        var pulse = new DoubleAnimation(1.0, 1.09, TimeSpan.FromSeconds(2.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() };
+        Timeline.SetDesiredFrameRate(pulse, 30);
+        _corePulse.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+        _corePulse.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
     }
 
     private void BuildPhaseLabels()

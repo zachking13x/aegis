@@ -1152,7 +1152,7 @@ public partial class App : Application
         _settings.Save();
         // If the cockpit is up, move it to the new display immediately.
         if (_cockpitWindow is { IsVisible: true })
-            Monitors.FillWindow(_cockpitWindow, Monitors.Resolve(deviceName));
+            _cockpitWindow.PlaceFramed(Monitors.Resolve(deviceName));
     }
 
     // Called when the cockpit is dragged onto another monitor — it already re-filled itself,
@@ -1496,7 +1496,7 @@ public partial class App : Application
         _cockpitWindow.Show();
         if (_cockpitWindow.WindowState == WindowState.Minimized)
             _cockpitWindow.WindowState = WindowState.Normal;
-        Monitors.FillWindow(_cockpitWindow, Monitors.Resolve(_settings.CockpitMonitor));
+        _cockpitWindow.PlaceFramed(Monitors.Resolve(_settings.CockpitMonitor));
         // Force the home base to the foreground even if another app held focus (Windows
         // blocks a plain Activate() from stealing focus — a brief Topmost flip does it).
         _cockpitWindow.Topmost = true;

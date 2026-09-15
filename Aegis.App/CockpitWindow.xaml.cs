@@ -295,14 +295,23 @@ public partial class CockpitWindow : Window
         _app.PersistCockpitMonitor(mon.DeviceName);
     }
 
-    // Command Deck top-bar drag → move between monitors, then snap-fill + remember (same as the legacy handle).
+    // Command Deck top-bar drag → move between monitors, then re-center at the deck's framed size + remember.
     private void DragDeck()
     {
         try { DragMove(); } catch { /* not in a draggable state */ }
         var mon = Monitors.ContainingWindow(this);
-        Monitors.FillWindow(this, mon);
+        PlaceFramed(mon);
         _app.PersistCockpitMonitor(mon.DeviceName);
     }
+
+    // The Command Deck is a framed window (shorter than full screen), centered on its monitor. The ▢ button
+    // fills the screen for those who want it.
+    private const double DeckWidthFrac = 0.95;
+    private const double DeckHeightFrac = 0.74;
+
+    /// <summary>Place the cockpit as a shorter, centered framed window on the given monitor (used by the App
+    /// on show and after a monitor pick). The ▢ button still fills the screen.</summary>
+    internal void PlaceFramed(Monitors.Info mon) => Monitors.PlaceWindow(this, mon, DeckWidthFrac, DeckHeightFrac);
 
     // TASK-M2: cockpit-side overlay toggle (kept in sync with the tray item via SetOverlayChecked).
     private bool _suppressOverlayEvent;
