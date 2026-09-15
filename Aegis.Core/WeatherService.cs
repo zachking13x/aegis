@@ -13,6 +13,11 @@ public sealed class WeatherService
     public readonly record struct Weather(double TempC, string Description, string City, double? HighC = null,
         double? LowC = null, double? Humidity = null, double? WindKph = null, double? Uv = null);
 
+    /// <summary>One day of the forecast. Temps in Celsius; F is derived when presenting.</summary>
+    public readonly record struct DayForecast(DateOnly Date, double HighC, double LowC, string Description, int? PrecipChancePct);
+
+    public static double ToF(double c) => Math.Round(c * 9 / 5 + 32);
+
     private static readonly Dictionary<int, string> WmoCodes = new()
     {
         [0] = "Clear", [1] = "Mainly clear", [2] = "Partly cloudy", [3] = "Overcast",
@@ -59,6 +64,50 @@ public sealed class WeatherService
         catch
         {
             return null; // panel shows "—" rather than failing the cockpit
+        }
+    }
+
+    /// <summary>
+    /// A multi-day forecast (auto-located by IP — no permission, no key), so the brain can answer "what's the
+    /// weather this weekend?" itself instead of asking Zach where he is. Returns the city + one entry per day.
+    /// </summary>
+    public async Task<(string City, IReadOnlyList<DayForecast> Days)?> GetForecastAsync(int days = 7, CancellationToken ct = default)
+    {
+        days = Math.Clamp(days, 1, 16);
+        try
+        {
+            using var geoDoc = JsonDocument.Parse(
+                await _http.GetStringAsync("http://ip-api.com/json/?fields=lat,lon,city", ct));
+            var geo = geoDoc.RootElement;
+            var lat = geo.GetProperty("lat").GetDouble();
+            var lon = geo.GetProperty("lon").GetDouble();
+            var city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+
+            var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:0.00}&longitude={lon:0.00}" +
+                      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                      $"&timezone=auto&forecast_days={days}";
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync(url, ct));
+            var daily = doc.RootElement.GetProperty("daily");
+            var dates = daily.GetProperty("time");
+            var codes = daily.GetProperty("weather_code");
+            var highs = daily.GetProperty("temperature_2m_max");
+            var lows = daily.GetProperty("temperature_2m_min");
+            var precip = daily.TryGetProperty("precipitation_probability_max", out var p) ? p : default;
+
+            var list = new List<DayForecast>();
+            for (var i = 0; i < dates.GetArrayLength(); i++)
+            {
+                var date = DateOnly.Parse(dates[i].GetString()!);
+                int? pc = precip.ValueKind == JsonValueKind.Array && i < precip.GetArrayLength() && precip[i].ValueKind == JsonValueKind.Number
+                    ? precip[i].GetInt32() : null;
+                list.Add(new DayForecast(date, highs[i].GetDouble(), lows[i].GetDouble(),
+                    WmoCodes.GetValueOrDefault(codes[i].GetInt32(), "—"), pc));
+            }
+            return (city, list);
+        }
+        catch
+        {
+            return null;
         }
     }
 }

@@ -175,6 +175,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new SelfReportTool(Diagnostics, Memory, Usage)); // TASK-T1 "how are you running?"
         tools.Register(new Aegis.Core.Store.StoreReportTool()); // TASK-46 read-only analytics
         tools.Register(new ListsTool(Memory));                  // TASK-LIFE2 named lists (grocery/to-do/custom)
+        tools.Register(new WeatherTool(new Aegis.Core.WeatherService())); // auto-located weather + forecast (never asks location)
         tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
         tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
         tools.Register(new Aegis.Core.Household.AnnaHomeTool(Memory));   // TASK-ANNA1 manual arrival trigger

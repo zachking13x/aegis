@@ -464,6 +464,7 @@ tools.Register(new Aegis.Core.Briefing.DailyBriefingTool(
     reminderStore, memory));
 tools.Register(new Aegis.Core.Store.StoreReportTool());
 tools.Register(new ListsTool(memory));                  // TASK-LIFE2 named lists
+tools.Register(new WeatherTool(new Aegis.Core.WeatherService())); // auto-located weather + forecast
 tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover)
 tools.Register(new Aegis.Core.Schedule.ScheduleTool(memory)); // weekly schedule
 tools.Register(new Aegis.Core.Household.AnnaHomeTool(memory));   // TASK-ANNA1
