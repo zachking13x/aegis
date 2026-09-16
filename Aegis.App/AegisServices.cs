@@ -231,6 +231,7 @@ public sealed class AegisServices : IDisposable
         // Life-assistant suite (all local): notes/decisions, contacts, habits, finances, trips, documents.
         tools.Register(new RememberSkillTool(Memory));           // learning: record HOW it did a reusable task
         tools.Register(new RecallSkillTool(Memory));             // learning: recall a procedure before doing it
+        tools.Register(new RecordCorrectionTool(Memory));        // correction loop: learn from a mistake, don't repeat it
         tools.Register(new RecordTool(Memory));                  // notes / decisions / ideas
         tools.Register(new ContactTool(Memory));                 // people & businesses
         tools.Register(new HabitTool(Memory));                   // wellness check-ins (tracker only)
@@ -268,7 +269,8 @@ public sealed class AegisServices : IDisposable
         var retriever = new Aegis.Core.Api.ToolRetriever(
             new Aegis.Core.Api.OllamaEmbedder(settings.OllamaEmbedModel, settings.OllamaUrl),
             alwaysInclude: new[] { "launch_app", "open_url", "manage_list", "get_weather",
-                                   "set_reminder", "manage_schedule", "recall", "remember_preference" });
+                                   "set_reminder", "manage_schedule", "recall", "remember_preference",
+                                   "record_correction" }); // always able to capture a correction
         Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession, retriever);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing

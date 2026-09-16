@@ -45,6 +45,8 @@ public sealed partial class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS trips(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, destination TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, notes TEXT NOT NULL, ts TEXT NOT NULL);
             -- learning: procedural skills AEGIS records + reuses (how it solved/did something, adaptable)
             CREATE TABLE IF NOT EXISTS skills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, keywords TEXT NOT NULL, steps TEXT NOT NULL, tags TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_used TEXT NOT NULL);
+            -- correction loop: lessons from Zach's corrections, injected into every turn so a mistake isn't repeated
+            CREATE TABLE IF NOT EXISTS corrections(id INTEGER PRIMARY KEY AUTOINCREMENT, lesson TEXT NOT NULL, created TEXT NOT NULL);
             """);
 
         // Migration: give schedule events an optional END time (start already lives in `minutes`). The
@@ -167,7 +169,7 @@ public sealed partial class MemoryStore : IDisposable
     // Undo table/column names come only from AEGIS's own PushUndo calls, never user input — but validate
     // anyway (allowlist tables; identifier-only columns) so a corrupted journal row can't inject SQL.
     private static readonly HashSet<string> UndoTables = new(StringComparer.Ordinal)
-        { "records", "contacts", "habit_logs", "bills", "expenses", "trips", "skills" };
+        { "records", "contacts", "habit_logs", "bills", "expenses", "trips", "skills", "corrections" };
     private static string SafeTable(string t) =>
         UndoTables.Contains(t) ? t : throw new InvalidOperationException($"undo: unknown table '{t}'");
     private static string SafeCol(string c) =>
@@ -636,7 +638,7 @@ public sealed partial class MemoryStore : IDisposable
         Execute("DELETE FROM aliases; DELETE FROM preferences; DELETE FROM routines; " +
                 "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
                 "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; " +
-                "DELETE FROM schedule; DELETE FROM undo_log; DELETE FROM skills;");
+                "DELETE FROM schedule; DELETE FROM undo_log; DELETE FROM skills; DELETE FROM corrections;");
         Bump();
     }
 

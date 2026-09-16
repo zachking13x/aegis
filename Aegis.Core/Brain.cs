@@ -213,10 +213,15 @@ public sealed class Brain(
         var aliases = memory.GetAliases();
         var prefs = memory.GetPreferences();
         var routines = memory.ListRoutines();
-        if (aliases.Count == 0 && prefs.Count == 0 && routines.Count == 0)
+        var corrections = memory.GetCorrections(12); // recent lessons front-and-center every turn
+        if (aliases.Count == 0 && prefs.Count == 0 && routines.Count == 0 && corrections.Count == 0)
             return _memoryBlock = null;
 
         var sb = new System.Text.StringBuilder("WHAT YOU KNOW ABOUT ZACH (remembered explicitly):\n");
+        // Corrections FIRST — these are lessons from past mistakes; honor them so you never repeat them.
+        if (corrections.Count > 0)
+            sb.AppendLine("LESSONS from past corrections (DO NOT repeat these mistakes):\n  "
+                + string.Join("\n  ", corrections.Select(c => "• " + c.Lesson)));
         if (aliases.Count > 0)
             sb.AppendLine("Aliases — when he uses the term, he means the meaning:\n  "
                 + string.Join("\n  ", aliases.Select(a => $"\"{a.Term}\" = {a.Meaning}")));
@@ -264,6 +269,7 @@ public sealed class Brain(
         ["remember_skill"] = "Save HOW to do a multi-step procedure, to reuse next time.",
         ["recall_skill"] = "Check for a SAVED how-to procedure. ALWAYS call this FIRST for any 'how do I…' question before answering from general knowledge.",
         ["recall_conversation"] = "Search PAST CONVERSATIONS for something discussed earlier.",
+        ["record_correction"] = "When Zach corrects a mistake you made, save the LESSON so you never repeat it. Use for 'no', 'that's wrong', 'I meant…', 'not that'.",
         // long-tail (surfaced by the RAG router when relevant) — crisp one-liners so they read distinctly
         ["track_habit"] = "Log or check a HEALTH HABIT: water, meds, exercise, sleep. Use for 'I drank water', 'took my meds', 'water streak'.",
         ["track_finances"] = "Track BILLS and SPENDING. Use for 'what bills are due', 'what did I spend on X', 'log $40 groceries'.",
@@ -284,6 +290,14 @@ public sealed class Brain(
         ["undo_last"] = "Undo the last saved change.",
         ["capture_clipboard"] = "Save what's on the clipboard right now.",
         ["list_captures"] = "Show recent clipboard captures.",
+        // coding (retrieving any of these routes the turn to the local CODE model)
+        ["code"] = "Understand, search, build, or test CODE in a known repo. Use for 'build/test/look at the code'.",
+        ["dev_command"] = "Run git status / build / test on a known repo.",
+        ["edit_file"] = "Make a surgical edit to a file: replace exact text with new text.",
+        ["write_file"] = "Create or overwrite a file with new content.",
+        ["read_file"] = "Read a text or code file's contents by path.",
+        ["locate_file"] = "Find a file's absolute path by name (to then read/edit it).",
+        ["list_directory"] = "List the files and folders in a directory.",
     };
 
     // Static fallback allowlist for local, used ONLY when the RAG retriever is unavailable (embed model down).

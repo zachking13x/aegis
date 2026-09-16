@@ -32,6 +32,12 @@ public partial class KnowledgeView : UserControl
         Sections.Children.Clear();
         if (_memory is null) return;
 
+        // Lessons AEGIS learned from your corrections (injected into every turn so it won't repeat them).
+        var corrections = _memory.GetCorrections();
+        Section("LESSONS LEARNED", "from correcting me — I won't repeat these",
+            corrections.Select(c => ("•", c.Lesson)).ToList(),
+            "Nothing yet. When you correct a mistake, I save the lesson so I don't make it again.");
+
         // Facts AEGIS has remembered about you.
         var prefs = _memory.GetPreferences();
         Section("FACTS I REMEMBER", "say \"forget …\" to drop one",

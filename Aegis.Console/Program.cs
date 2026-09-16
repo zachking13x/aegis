@@ -499,6 +499,7 @@ tools.Register(new ListCapturesTool(memory));
 tools.Register(new Aegis.Core.Backup.BackupTool());     // export/list local backups
 tools.Register(new RememberSkillTool(memory));          // learning: record HOW it did a reusable task
 tools.Register(new RecallSkillTool(memory));            // learning: recall a procedure before doing it
+tools.Register(new RecordCorrectionTool(memory));       // correction loop: learn from a mistake, don't repeat it
 tools.Register(new RecordTool(memory));                 // notes / decisions / ideas
 tools.Register(new ContactTool(memory));                // people & businesses
 tools.Register(new HabitTool(memory));                  // wellness check-ins (tracker only)
