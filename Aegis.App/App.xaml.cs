@@ -1004,8 +1004,18 @@ public partial class App : Application
         var exit = new WpfMenuItem { Header = "Exit" };
         exit.Click += (_, _) => ExitApplication();
 
+        // Brain backend: Claude (cloud) or Ollama (local + free). Flip live.
+        var brain = new WpfMenuItem { Header = "Brain" };
+        var brainClaude = new WpfMenuItem { Header = "Claude (cloud)", IsCheckable = true, IsChecked = _settings.Brain != "ollama" };
+        var brainOllama = new WpfMenuItem { Header = $"Ollama — local, free ({_settings.OllamaModel})", IsCheckable = true, IsChecked = _settings.Brain == "ollama" };
+        brainClaude.Click += (_, _) => SetBrain("claude", brainClaude, brainOllama);
+        brainOllama.Click += (_, _) => SetBrain("ollama", brainOllama, brainClaude);
+        brain.Items.Add(brainClaude);
+        brain.Items.Add(brainOllama);
+
         menu.Items.Add(show);
         menu.Items.Add(new WpfSeparator());
+        menu.Items.Add(brain);
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
         menu.Items.Add(hud);
@@ -1319,6 +1329,25 @@ public partial class App : Application
         {
             Log("EXCEPTION: " + ex);
             MessageBox.Show("Setup hit an error: " + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SetBrain(string which, WpfMenuItem on, WpfMenuItem off)
+    {
+        try
+        {
+            var label = _services!.SwitchBrain(which, _settings.OllamaModel, _settings.OllamaUrl);
+            _settings.Brain = which;
+            _settings.Save();
+            on.IsChecked = true;
+            off.IsChecked = false;
+            _trayIcon?.ShowBalloonTip("AEGIS — brain", $"Now running on {label}.", BalloonIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            on.IsChecked = false;
+            off.IsChecked = true;
+            _trayIcon?.ShowBalloonTip("AEGIS — brain", $"Couldn't switch: {ex.Message}", BalloonIcon.Warning);
         }
     }
 

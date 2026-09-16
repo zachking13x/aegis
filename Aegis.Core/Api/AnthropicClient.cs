@@ -7,11 +7,13 @@ namespace Aegis.Core.Api;
 /// Raw HTTP client for POST /v1/messages (D1: no SDK wrapper).
 /// Retries 429/5xx/529 with exponential backoff; logs usage from every response.
 /// </summary>
-public sealed class AnthropicClient
+public sealed class AnthropicClient : IModelClient
 {
     // Sonnet for real reasoning/resourcefulness (Haiku was faster but far less proactive — it asked for
     // URLs/info instead of finding things itself). The zero-token local router still handles simple commands.
     public const string Model = "claude-sonnet-5";
+
+    public string Label => "Claude (" + Model + ")";
 
     private static readonly Uri Endpoint = new("https://api.anthropic.com/v1/messages");
     private readonly HttpClient _http;

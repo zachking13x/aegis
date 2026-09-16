@@ -24,6 +24,11 @@ public sealed class Settings
     public string ElevenLabsVoiceId { get; set; } = "21m00Tcm4TlvDq8ikWAM"; // Rachel (default public voice)
     public string? CockpitMonitor { get; set; }             // fullscreen-per-monitor override (Screen.DeviceName); null = primary
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"
+
+    // Brain backend: "claude" (cloud) or "ollama" (local, free). OllamaModel is the pulled model tag.
+    public string Brain { get; set; } = "claude";
+    public string OllamaModel { get; set; } = "qwen2.5:14b";
+    public string OllamaUrl { get; set; } = "http://localhost:11434";
     public string? WindowsVoiceName { get; set; }           // TASK-V1: chosen SAPI voice; null = system default
     public bool StartMinimized { get; set; }                // TASK-C2: boot straight to tray instead of the cockpit
 

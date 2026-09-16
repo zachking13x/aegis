@@ -18,6 +18,8 @@ public sealed class AegisServices : IDisposable
 {
     public UsageLogger Usage { get; }
     public SpendGuard Guard { get; }
+    private readonly AnthropicClient _anthropic;
+    public Aegis.Core.Api.SwitchableModelClient ModelClient { get; }
     public Aegis.Core.Screen.ScreenSession ScreenSession { get; } = new();
     public Brain Brain { get; }
     public LocalIntentRouter Router { get; }
@@ -83,7 +85,12 @@ public sealed class AegisServices : IDisposable
     {
         Usage = new UsageLogger(AegisPaths.DataDir);
         Guard = new SpendGuard(Usage);
-        var client = new AnthropicClient(apiKey, Usage);
+        _anthropic = new AnthropicClient(apiKey, Usage);
+        // Swappable brain: Claude (cloud) or Ollama (local, free). Starts on the saved choice; tray toggles it.
+        ModelClient = new SwitchableModelClient(_anthropic);
+        if (settings.Brain == "ollama")
+            ModelClient.Use(new OllamaClient(settings.OllamaModel, settings.OllamaUrl));
+        var client = ModelClient;
 
         Theme = new Theming.ThemeManager(settings.ThemeId); // applies the saved theme's palette before windows render
 
@@ -199,8 +206,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Dev.CodeTool(Confirm));   // coding agent: overview/search free, build/test gated, versatile
         tools.Register(new EditFileTool(Confirm));              // surgical code edits → gated
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
-        tools.Register(new LookAtScreenTool(                     // TASK-VIS1 on-demand, describe-only, capped, untrusted
-            client, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
+        tools.Register(new LookAtScreenTool(                     // vision stays on Claude even in Ollama mode
+            _anthropic, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
             new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
@@ -297,6 +304,16 @@ public sealed class AegisServices : IDisposable
             Tts.Use(new ElevenLabsTts(apiKey, voiceId));
         else
             Tts.Use(new WindowsTts());
+    }
+
+    /// <summary>Switch the brain backend live. which = "claude" | "ollama". Returns the new active label.</summary>
+    public string SwitchBrain(string which, string ollamaModel, string ollamaUrl)
+    {
+        if (which == "ollama")
+            ModelClient.Use(new Aegis.Core.Api.OllamaClient(ollamaModel, ollamaUrl));
+        else
+            ModelClient.Use(_anthropic);
+        return ModelClient.Label;
     }
 
     public void Dispose()

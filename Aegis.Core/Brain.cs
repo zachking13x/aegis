@@ -12,7 +12,7 @@ namespace Aegis.Core;
 /// until the model stops asking for tools. History is a hard sliding window (R1).
 /// </summary>
 public sealed class Brain(
-    AnthropicClient client, ToolRegistry tools, SpendGuard guard,
+    IModelClient client, ToolRegistry tools, SpendGuard guard,
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
     ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null)
