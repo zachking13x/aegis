@@ -155,8 +155,9 @@ public class ModesSearchTests : IDisposable
         using var diag = new Aegis.Core.Diag.DiagnosticsStore(diagPath);
         var captured = false;
 
+        var client = new Aegis.Core.Api.AnthropicClient("unused", new Aegis.Core.Api.UsageLogger(Path.GetTempPath()));
         var tool = new LookAtScreenTool(
-            new Aegis.Core.Api.AnthropicClient("unused", new Aegis.Core.Api.UsageLogger(Path.GetTempPath())),
+            () => client,
             diag,
             _ => { captured = true; return new byte[] { 1 }; }, // must NOT be called once capped
             () => 2);

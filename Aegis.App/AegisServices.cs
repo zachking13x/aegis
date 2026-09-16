@@ -206,8 +206,13 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Dev.CodeTool(Confirm));   // coding agent: overview/search free, build/test gated, versatile
         tools.Register(new EditFileTool(Confirm));              // surgical code edits → gated
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
-        tools.Register(new LookAtScreenTool(                     // vision stays on Claude even in Ollama mode
-            _anthropic, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
+        // Vision tracks the active brain: Claude's eyes on Claude, the local Ollama VL model on Ollama —
+        // so with Claude turned off entirely, look_at_screen still works fully on-device.
+        var ollamaVision = new Aegis.Core.Api.OllamaVisionClient(settings.OllamaVisionModel, settings.OllamaUrl);
+        Aegis.Core.Api.IVisionClient ActiveVision() =>
+            ModelClient.Active is Aegis.Core.Api.OllamaClient ? ollamaVision : _anthropic;
+        tools.Register(new LookAtScreenTool(
+            ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
             new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
