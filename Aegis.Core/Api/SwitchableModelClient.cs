@@ -10,6 +10,7 @@ public sealed class SwitchableModelClient(IModelClient initial) : IModelClient
 
     public IModelClient Active => _inner;
     public string Label => _inner.Label;
+    public bool IsLocal => _inner.IsLocal;
 
     public void Use(IModelClient client) => _inner = client;
 

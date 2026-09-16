@@ -14,6 +14,7 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
     public const string Model = "claude-sonnet-5";
 
     public string Label => "Claude (" + Model + ")";
+    public bool IsLocal => false;
 
     private static readonly Uri Endpoint = new("https://api.anthropic.com/v1/messages");
     private readonly HttpClient _http;

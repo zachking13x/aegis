@@ -25,8 +25,8 @@ public sealed class Settings
     public string? CockpitMonitor { get; set; }             // fullscreen-per-monitor override (Screen.DeviceName); null = primary
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"
 
-    // Brain backend: "claude" (cloud) or "ollama" (local, free). OllamaModel is the pulled model tag.
-    public string Brain { get; set; } = "claude";
+    // Brain backend: "ollama" (local, free — the default) or "claude" (cloud, opt-in). OllamaModel is the tag.
+    public string Brain { get; set; } = "ollama";
     public string OllamaModel { get; set; } = "qwen2.5:14b";
     public string OllamaVisionModel { get; set; } = "qwen2.5vl:7b"; // local eyes for look_at_screen in Ollama mode
     public string OllamaUrl { get; set; } = "http://localhost:11434";

@@ -228,13 +228,29 @@ public sealed class Brain(
         return _memoryBlock = block;
     }
 
+    // A local model handles a FOCUSED tool set accurately but drowns in all ~100 (proven: it misfires and
+    // hallucinates completions with the full set, but calls the right tool cleanly with a curated one). So on
+    // a local backend the Brain sends only these — the everyday, unambiguous ones. The heavy/rare tools
+    // (coding, screen-acting, installs, power, file editing, …) stay Claude-only, where reliability holds.
+    private static readonly HashSet<string> LocalTools = new(StringComparer.Ordinal)
+    {
+        "launch_app", "open_url", "close_app", "set_volume", "media_control",
+        "get_weather", "manage_schedule", "set_reminder", "list_reminders", "set_timer",
+        "manage_list", "manage_notes", "remember_preference", "recall", "find_file",
+    };
+
     private object[] BuildTools()
     {
+        var local = client.IsLocal;
         var list = new List<object>();
         foreach (var tool in tools.All)
+        {
+            if (local && !LocalTools.Contains(tool.Name)) continue; // keep a local model focused
             list.Add(new { name = tool.Name, description = tool.Description, input_schema = tool.InputSchema });
-        // Anthropic server tool — executes on their side, zero implementation here.
-        list.Add(new { type = "web_search_20250305", name = "web_search", max_uses = 3 });
+        }
+        // web_search is an Anthropic SERVER tool — a local model can't use it, so only offer it on Claude.
+        if (!local)
+            list.Add(new { type = "web_search_20250305", name = "web_search", max_uses = 3 });
         return [.. list];
     }
 

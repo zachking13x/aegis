@@ -24,6 +24,7 @@ public sealed class OllamaClient : IModelClient
     }
 
     public string Label => "Ollama (" + _model + ")";
+    public bool IsLocal => true;
 
     public async Task<ApiResponse> SendAsync(object requestBody, CancellationToken ct = default)
     {
