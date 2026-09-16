@@ -247,7 +247,7 @@ public sealed class Brain(
         ["manage_schedule"] = "Add to or read the user's calendar/schedule of dated events.",
         ["daily_briefing"] = "Give the day's briefing: weather, schedule, reminders.",
         ["set_reminder"] = "Set a time-based reminder that fires later (e.g. 'remind me at 5pm').",
-        ["list_reminders"] = "List the user's pending reminders.",
+        ["list_reminders"] = "Show the user's reminders. Use for 'what reminders do I have', 'what am I supposed to remember'.",
         ["set_timer"] = "Start a countdown timer or alarm.",
         ["manage_list"] = "Add/remove/read items on a NAMED LIST such as a grocery or to-do list. Use for 'add X to my list'.",
         ["manage_notes"] = "Save or search freeform NOTES, ideas, and decisions (not lists).",
@@ -257,7 +257,7 @@ public sealed class Brain(
         ["remember_preference"] = "Save a durable FACT or PREFERENCE about the user (e.g. 'I prefer tea').",
         ["recall"] = "Look up a saved fact, preference, alias, or routine.",
         ["remember_skill"] = "Save HOW to do a multi-step procedure, to reuse next time.",
-        ["recall_skill"] = "Look up a saved how-to procedure before doing a task.",
+        ["recall_skill"] = "Check for a SAVED how-to procedure. ALWAYS call this FIRST for any 'how do I…' question before answering from general knowledge.",
         ["recall_conversation"] = "Search PAST CONVERSATIONS for something discussed earlier.",
     };
 
