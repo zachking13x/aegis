@@ -418,7 +418,7 @@ public partial class App : Application
         // when Tailscale is up; the server ignores the machine-name fallback for binding).
         var host = TailnetHost();
         _boundTailnetIp = host;
-        _remoteServer = new RemoteServer(_services!.Controller, _remoteToken!, _settings.RemotePort, BuildStatus, host);
+        _remoteServer = new RemoteServer(_services!.Controller, _remoteToken!, _settings.RemotePort, BuildStatus, host, _settings.AllowLanAccess);
         _ = Task.Run(async () =>
         {
             try { await _remoteServer.StartAsync(); }
@@ -1005,6 +1005,11 @@ public partial class App : Application
         var exit = new WpfMenuItem { Header = "Exit" };
         exit.Click += (_, _) => ExitApplication();
 
+        // Home-network access: also serve the phone remote on the Wi-Fi (for a Fire tablet etc. that can't run
+        // Tailscale). Token still required. Off = Tailscale-only.
+        var lanAccess = new WpfMenuItem { Header = "Home network access (Wi-Fi)", IsCheckable = true, IsChecked = _settings.AllowLanAccess };
+        lanAccess.Click += (_, _) => ToggleLanAccess(lanAccess);
+
         // Brain backend: Claude (cloud) or Ollama (local + free). Flip live.
         var brain = new WpfMenuItem { Header = "Brain" };
         var brainClaude = new WpfMenuItem { Header = "Claude (cloud)", IsCheckable = true, IsChecked = _settings.Brain != "ollama" };
@@ -1032,6 +1037,7 @@ public partial class App : Application
         menu.Items.Add(briefNow);
         menu.Items.Add(showLastBrief);
         menu.Items.Add(phoneQr);
+        menu.Items.Add(lanAccess);
         menu.Items.Add(regenToken);
         menu.Items.Add(browserSetup);
         menu.Items.Add(phoneVoiceSetup);
@@ -1353,6 +1359,43 @@ public partial class App : Application
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
         }
         catch { /* best effort */ }
+    }
+
+    private async void ToggleLanAccess(WpfMenuItem item)
+    {
+        _settings.AllowLanAccess = item.IsChecked;
+        _settings.Save();
+        if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
+        StartListener(); // re-binds with the new setting
+        var lan = LocalLanIp();
+        var msg = item.IsChecked
+            ? (lan is null ? $"Home-network access ON — open http://<PC Wi-Fi IP>:{_settings.RemotePort} on a device on your Wi-Fi."
+                           : $"Home-network access ON — open http://{lan}:{_settings.RemotePort} on any device on your Wi-Fi (scan the QR to pair).")
+            : "Home-network access OFF — remote is Tailscale-only again.";
+        _trayIcon?.ShowBalloonTip("AEGIS — remote", msg, BalloonIcon.Info);
+    }
+
+    // The PC's private LAN IPv4 (192.168.x / 10.x / 172.16-31.x), for the home-access URL. Null if none found.
+    private static string? LocalLanIp()
+    {
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                if (ni.Description.Contains("Tailscale", StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var a in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (a.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
+                    var s = a.Address.ToString();
+                    if (s.StartsWith("192.168.") || s.StartsWith("10.") ||
+                        (s.StartsWith("172.") && int.TryParse(s.Split('.')[1], out var o) && o is >= 16 and <= 31))
+                        return s;
+                }
+            }
+        }
+        catch { }
+        return null;
     }
 
     private void SetBrain(string which, WpfMenuItem on, WpfMenuItem off)

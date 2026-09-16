@@ -20,7 +20,7 @@ namespace Aegis.App;
 ///     -Protocol TCP -LocalPort 5800 -RemoteAddress 100.64.0.0/10
 /// If the phone times out after everything else looks right, it's this rule.
 /// </summary>
-public sealed class RemoteServer(ConversationController controller, string token, int port, Func<object?> status, string? tailnetIp = null) : IAsyncDisposable
+public sealed class RemoteServer(ConversationController controller, string token, int port, Func<object?> status, string? tailnetIp = null, bool allowLan = false) : IAsyncDisposable
 {
     private WebApplication? _app;
 
@@ -31,10 +31,18 @@ public sealed class RemoteServer(ConversationController controller, string token
 
     public async Task StartAsync()
     {
-        // SEC5: bind to loopback + the Tailscale IP ONLY — never 0.0.0.0 (all interfaces). The phone
-        // reaches us over the tailnet; nothing on the LAN/public side can even connect.
+        // SEC5: by default bind to loopback + the Tailscale IP ONLY — never the LAN — so nothing on the local
+        // network can even connect (the phone reaches us over the encrypted tailnet). allowLan opts into ALSO
+        // serving the home network (bind all interfaces): the bearer token is still required on every call, but
+        // now a device on the same Wi-Fi (e.g. a Fire tablet that can't run Tailscale) can reach it. Opt-in.
         var loopback = $"http://127.0.0.1:{port}";
         var wantTailnet = !string.IsNullOrWhiteSpace(tailnetIp) && tailnetIp.StartsWith("100.", StringComparison.Ordinal);
+
+        if (allowLan)
+        {
+            _app = await ConfigureAndStartAsync($"http://0.0.0.0:{port}"); // all interfaces (loopback + tailnet + LAN)
+            return;
+        }
 
         try
         {
