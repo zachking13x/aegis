@@ -257,7 +257,13 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession);
+        // RAG tool-router for the local brain: retrieves the few relevant tools per turn instead of all ~100.
+        // Always-include a small memory core so continuity/recall never gets retrieved out.
+        var retriever = new Aegis.Core.Api.ToolRetriever(
+            new Aegis.Core.Api.OllamaEmbedder(settings.OllamaEmbedModel, settings.OllamaUrl),
+            alwaysInclude: new[] { "launch_app", "open_url", "manage_list", "get_weather",
+                                   "set_reminder", "manage_schedule", "recall", "remember_preference" });
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession, retriever);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).

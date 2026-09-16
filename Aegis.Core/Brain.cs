@@ -15,8 +15,11 @@ public sealed class Brain(
     IModelClient client, ToolRegistry tools, SpendGuard guard,
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
-    ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null)
+    ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null,
+    ToolRetriever? retriever = null)
 {
+    private const int LocalTopK = 8; // relevant tools retrieved per turn for a local model (+ the core set)
+    private HashSet<string>? _turnLocalTools; // this turn's dynamically-selected local tools (null → static set)
     private const int MaxHistory = 40;   // R1: enforce in code, not hope (raised for more working memory)
     private const int SeedCount = 20;    // prior-conversation turns reloaded from disk at startup (≤ MaxHistory)
     private const int MaxToolHops = 8;   // runaway tool-loop backstop
@@ -70,6 +73,7 @@ public sealed class Brain(
     {
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+        await SelectLocalToolsAsync(utterance, ct);
 
         for (var hop = 0; hop < HopBudget(); hop++)
         {
@@ -90,6 +94,7 @@ public sealed class Brain(
     {
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+        await SelectLocalToolsAsync(utterance, ct);
 
         for (var hop = 0; hop < HopBudget(); hop++)
         {
@@ -259,25 +264,78 @@ public sealed class Brain(
         ["remember_skill"] = "Save HOW to do a multi-step procedure, to reuse next time.",
         ["recall_skill"] = "Check for a SAVED how-to procedure. ALWAYS call this FIRST for any 'how do I…' question before answering from general knowledge.",
         ["recall_conversation"] = "Search PAST CONVERSATIONS for something discussed earlier.",
+        // long-tail (surfaced by the RAG router when relevant) — crisp one-liners so they read distinctly
+        ["track_habit"] = "Log or check a HEALTH HABIT: water, meds, exercise, sleep. Use for 'I drank water', 'took my meds', 'water streak'.",
+        ["track_finances"] = "Track BILLS and SPENDING. Use for 'what bills are due', 'what did I spend on X', 'log $40 groceries'.",
+        ["plan_trip"] = "Plan a TRIP and its packing list. Use for 'plan a trip to X', 'what do I need before I leave'.",
+        ["install_app"] = "Install a NEW app by name.",
+        ["uninstall_app"] = "Uninstall / remove an installed app by name.",
+        ["set_volume"] = "Set the system volume (0-100) or mute.",
+        ["get_system_stats"] = "Report CPU, memory, disk, and GPU usage.",
+        ["cancel_reminder"] = "Cancel a pending reminder.",
+        ["timer_status"] = "Check running timers and alarms.",
+        ["cancel_timer"] = "Cancel a timer or alarm.",
+        ["snap_window"] = "Snap the current window left/right or maximize.",
+        ["move_window"] = "Move a window to another monitor.",
+        ["read_document"] = "Read a LOCAL document (Word/Excel/txt/csv) and answer about its contents.",
+        ["manage_modes"] = "Enter or edit a context mode (work/school).",
+        ["remember_alias"] = "Save a shortcut phrase: 'when I say X I mean Y'.",
+        ["forget"] = "Forget a saved fact or preference.",
+        ["undo_last"] = "Undo the last saved change.",
+        ["capture_clipboard"] = "Save what's on the clipboard right now.",
+        ["list_captures"] = "Show recent clipboard captures.",
     };
 
-    private static readonly HashSet<string> LocalTools = new(LocalDescriptions.Keys, StringComparer.Ordinal);
+    // Static fallback allowlist for local, used ONLY when the RAG retriever is unavailable (embed model down).
+    // The reliable everyday core (~18) — the retriever normally supplies this turn's set from ALL tools instead.
+    private static readonly HashSet<string> LocalTools = new(StringComparer.Ordinal)
+    {
+        "launch_app", "open_url", "close_app", "media_control", "get_weather", "manage_schedule",
+        "set_reminder", "list_reminders", "set_timer", "manage_list", "manage_notes", "manage_contacts",
+        "find_file", "remember_preference", "recall", "remember_skill", "recall_skill", "recall_conversation",
+    };
 
     private object[] BuildTools()
     {
         var local = client.IsLocal;
+        // Local: the RAG-retrieved top tools for this turn if we have them, else the static curated set.
+        var allow = local ? (_turnLocalTools ?? LocalTools) : null;
         var list = new List<object>();
         foreach (var tool in tools.All)
         {
-            if (local && !LocalTools.Contains(tool.Name)) continue; // keep a local model focused
-            var description = local && LocalDescriptions.TryGetValue(tool.Name, out var shortDesc)
-                ? shortDesc : tool.Description; // crisp one-liners for a local model, full text for Claude
+            if (local && !allow!.Contains(tool.Name)) continue; // keep a local model focused
+            var description = local ? ShortDesc(tool) : tool.Description; // crisp for local, full for Claude
             list.Add(new { name = tool.Name, description, input_schema = tool.InputSchema });
         }
         // web_search is an Anthropic SERVER tool — a local model can't use it, so only offer it on Claude.
         if (!local)
             list.Add(new { type = "web_search_20250305", name = "web_search", max_uses = 3 });
         return [.. list];
+    }
+
+    // Per turn (local only): retrieve the few tools most relevant to what Zach said, so a small model sees a
+    // handful instead of 100. Null (no retriever / embed model down) → BuildTools uses the static set.
+    private async Task SelectLocalToolsAsync(string utterance, CancellationToken ct)
+    {
+        _turnLocalTools = null;
+        if (!client.IsLocal || retriever is null) return;
+        // Embed the CRISP description (not the verbose Claude text) — sharper semantic match to a short utterance.
+        var all = tools.All.Select(t => (t.Name, Text: ShortDesc(t))).ToList();
+        try { _turnLocalTools = await retriever.SelectAsync(all, utterance, LocalTopK, ct); }
+        catch { _turnLocalTools = null; }
+    }
+
+    // A crisp description for a local model: the hand-tuned one-liner if we have it, else the tool's first
+    // sentence (its long Claude-tuned text is what makes a 14B mis-pick).
+    private static string ShortDesc(ITool tool) =>
+        LocalDescriptions.TryGetValue(tool.Name, out var s) ? s : FirstSentence(tool.Description);
+
+    private static string FirstSentence(string d)
+    {
+        d = (d ?? "").Trim();
+        var end = d.IndexOf(". ", StringComparison.Ordinal);
+        var s = end > 0 ? d[..(end + 1)] : d;
+        return s.Length > 160 ? s[..160].TrimEnd() + "…" : s;
     }
 
     private void TrimHistory()

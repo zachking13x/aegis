@@ -29,6 +29,7 @@ public sealed class Settings
     public string Brain { get; set; } = "ollama";
     public string OllamaModel { get; set; } = "qwen2.5:14b";
     public string OllamaVisionModel { get; set; } = "qwen2.5vl:7b"; // local eyes for look_at_screen in Ollama mode
+    public string OllamaEmbedModel { get; set; } = "nomic-embed-text"; // RAG tool-router embeddings (local)
     public string OllamaUrl { get; set; } = "http://localhost:11434";
     public string? WindowsVoiceName { get; set; }           // TASK-V1: chosen SAPI voice; null = system default
     public bool StartMinimized { get; set; }                // TASK-C2: boot straight to tray instead of the cockpit
