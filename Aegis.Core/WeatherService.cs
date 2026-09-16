@@ -3,6 +3,16 @@ using System.Text.Json;
 namespace Aegis.Core;
 
 /// <summary>
+/// Home location pinned by the user (so weather isn't at the mercy of coarse ISP geolocation — Zach's new
+/// ISP geolocated to Louisville when he's in Winchester). When set, EVERY weather surface (cockpit vitals,
+/// the brain's get_weather, the morning briefing) uses it. Null = fall back to IP geolocation.
+/// </summary>
+public static class WeatherLocation
+{
+    public static (double Lat, double Lon, string City)? Pinned { get; set; }
+}
+
+/// <summary>
 /// TASK-41 live weather panel. Free, no API key: ip-api.com for coarse geolocation,
 /// open-meteo.com for current conditions. Caller caches/refreshes (~15 min).
 /// </summary>
@@ -18,6 +28,33 @@ public sealed class WeatherService
 
     public static double ToF(double c) => Math.Round(c * 9 / 5 + 32);
 
+    /// <summary>Resolve a place name ("Winchester, KY") to coordinates via open-meteo's free geocoder, so the
+    /// user can pin their real town instead of trusting coarse IP geolocation. Null if it can't be found.</summary>
+    public async Task<(double Lat, double Lon, string City)?> GeocodeAsync(string place, CancellationToken ct = default)
+    {
+        var name = place.Trim();
+        if (name.Length == 0) return null;
+        // Geocoder matches on the first token best; pass the city, keep any state as a hint in the name.
+        var query = Uri.EscapeDataString(name.Split(',')[0].Trim());
+        try
+        {
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync(
+                $"https://geocoding-api.open-meteo.com/v1/search?name={query}&count=5&language=en&format=json", ct));
+            if (!doc.RootElement.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
+                return null;
+            // If the user gave a state/region, prefer a match whose admin1 matches it (e.g. "KY"/"Kentucky").
+            var stateHint = name.Contains(',') ? name[(name.IndexOf(',') + 1)..].Trim() : "";
+            JsonElement pick = results[0];
+            if (stateHint.Length > 0)
+                foreach (var r in results.EnumerateArray())
+                    if (r.TryGetProperty("admin1", out var a1) && (a1.GetString() ?? "").Contains(stateHint, StringComparison.OrdinalIgnoreCase))
+                    { pick = r; break; }
+            var city = pick.TryGetProperty("name", out var nm) ? nm.GetString() ?? name : name;
+            return (pick.GetProperty("latitude").GetDouble(), pick.GetProperty("longitude").GetDouble(), city);
+        }
+        catch { return null; }
+    }
+
     private static readonly Dictionary<int, string> WmoCodes = new()
     {
         [0] = "Clear", [1] = "Mainly clear", [2] = "Partly cloudy", [3] = "Overcast",
@@ -27,17 +64,23 @@ public sealed class WeatherService
         [85] = "Snow showers", [86] = "Snow showers", [95] = "Thunderstorm", [96] = "Thunderstorm", [99] = "Thunderstorm",
     };
 
-    public async Task<Weather?> GetAsync(CancellationToken ct = default)
+    public async Task<Weather?> GetAsync((double Lat, double Lon, string City)? at = null, CancellationToken ct = default)
     {
         try
         {
-            // Coarse location from IP — no permissions, no key.
-            using var geoDoc = JsonDocument.Parse(
-                await _http.GetStringAsync("http://ip-api.com/json/?fields=lat,lon,city", ct));
-            var geo = geoDoc.RootElement;
-            var lat = geo.GetProperty("lat").GetDouble();
-            var lon = geo.GetProperty("lon").GetDouble();
-            var city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+            at ??= WeatherLocation.Pinned; // caller's override, else the pinned home location, else IP below
+            double lat, lon; string city;
+            if (at is { } pin) { lat = pin.Lat; lon = pin.Lon; city = pin.City; }   // pinned home location
+            else
+            {
+                // Coarse location from IP — no permissions, no key.
+                using var geoDoc = JsonDocument.Parse(
+                    await _http.GetStringAsync("http://ip-api.com/json/?fields=lat,lon,city", ct));
+                var geo = geoDoc.RootElement;
+                lat = geo.GetProperty("lat").GetDouble();
+                lon = geo.GetProperty("lon").GetDouble();
+                city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+            }
 
             var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:0.00}&longitude={lon:0.00}" +
                       "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m,uv_index" +
@@ -71,17 +114,24 @@ public sealed class WeatherService
     /// A multi-day forecast (auto-located by IP — no permission, no key), so the brain can answer "what's the
     /// weather this weekend?" itself instead of asking Zach where he is. Returns the city + one entry per day.
     /// </summary>
-    public async Task<(string City, IReadOnlyList<DayForecast> Days)?> GetForecastAsync(int days = 7, CancellationToken ct = default)
+    public async Task<(string City, IReadOnlyList<DayForecast> Days)?> GetForecastAsync(
+        int days = 7, (double Lat, double Lon, string City)? at = null, CancellationToken ct = default)
     {
         days = Math.Clamp(days, 1, 16);
         try
         {
-            using var geoDoc = JsonDocument.Parse(
-                await _http.GetStringAsync("http://ip-api.com/json/?fields=lat,lon,city", ct));
-            var geo = geoDoc.RootElement;
-            var lat = geo.GetProperty("lat").GetDouble();
-            var lon = geo.GetProperty("lon").GetDouble();
-            var city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+            at ??= WeatherLocation.Pinned; // caller's override, else the pinned home location, else IP below
+            double lat, lon; string city;
+            if (at is { } pin) { lat = pin.Lat; lon = pin.Lon; city = pin.City; }   // pinned home location
+            else
+            {
+                using var geoDoc = JsonDocument.Parse(
+                    await _http.GetStringAsync("http://ip-api.com/json/?fields=lat,lon,city", ct));
+                var geo = geoDoc.RootElement;
+                lat = geo.GetProperty("lat").GetDouble();
+                lon = geo.GetProperty("lon").GetDouble();
+                city = geo.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+            }
 
             var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat:0.00}&longitude={lon:0.00}" +
                       "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +

@@ -434,6 +434,9 @@ public sealed partial class MemoryStore : IDisposable
         Bump();
     }
 
+    /// <summary>Read one saved preference by key (normalized), or null. Public accessor for tools.</summary>
+    public string? GetPreferenceValue(string key) => GetPreference(Normalize(key));
+
     private string? GetPreference(string normalizedKey)
     {
         using var cmd = _db.CreateCommand();

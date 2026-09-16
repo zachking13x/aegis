@@ -1,34 +1,54 @@
 using System.Text;
 using System.Text.Json;
+using Aegis.Core.Memory;
 
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// Weather, resolved by AEGIS itself — it already knows the location (coarse IP geolocation, no permission,
-/// no key), so it NEVER asks Zach where he is. Returns current conditions plus a multi-day forecast in °F
-/// (US), so "what's it like this weekend / tomorrow / this week?" is answered from real data, not by opening
-/// a browser. The model reads the days and picks out the ones the question is about.
+/// Weather, resolved by AEGIS itself. It knows the location — a pinned home town if Zach set one, else coarse
+/// IP geolocation — so it NEVER asks where he is. If he names/corrects a place ("weather in Winchester",
+/// "I'm in Winchester not Louisville"), pass 'location' and it PINS that town for good (fixing the cockpit and
+/// briefing too). Returns current conditions + a multi-day °F forecast.
 /// </summary>
-public sealed class WeatherTool(WeatherService weather) : ITool
+public sealed class WeatherTool(WeatherService weather, MemoryStore memory) : ITool
 {
+    private const string LocationKey = "weather location";
+
+    public WeatherTool(WeatherService weather) : this(weather, null!) { } // memory optional (Console)
+
     public string Name => "get_weather";
     public string Description =>
-        "Get the weather for Zach's current location (auto-detected — NEVER ask him where he is) and a forecast. " +
-        "Returns current temp/conditions and a day-by-day forecast (date, high/low °F, conditions, chance of " +
-        "precip). Use it for 'what's the weather', 'weather this weekend', 'do I need a jacket tomorrow', etc. " +
-        "'days' is how many forecast days to include (default 7, enough for 'this weekend'/'this week').";
+        "Get the weather for Zach's location (a pinned home town if set, else auto-detected — NEVER ask where he " +
+        "is) plus a forecast, in °F. Use for 'what's the weather', 'weather this weekend', 'jacket tomorrow?'. " +
+        "'days' = forecast days (default 7). Pass 'location' ONLY when he names or corrects a place (e.g. " +
+        "'weather in Winchester', 'I live in Winchester KY not Louisville') — that pins the town for next time.";
     public object InputSchema => new
     {
         type = "object",
         properties = new
         {
             days = new { type = "integer", description = "How many forecast days to return (default 7, max 16)." },
+            location = new { type = "string", description = "A town to use AND pin as home, e.g. 'Winchester, KY'. Only when he names/corrects it." },
         },
     };
 
     public async Task<string> ExecuteAsync(JsonElement input)
     {
         var days = input.TryGetProperty("days", out var d) && d.TryGetInt32(out var n) ? n : 7;
+        var place = (input.TryGetProperty("location", out var l) ? l.GetString() : null)?.Trim() ?? "";
+
+        // A named location pins the home town (geocode → set the shared pin + persist).
+        if (place.Length > 0)
+        {
+            var geo = await weather.GeocodeAsync(place);
+            if (geo is { } g)
+            {
+                WeatherLocation.Pinned = g;
+                memory?.SetPreference(LocationKey, place);
+            }
+            else
+                return $"I couldn't find '{place}' on the map — try 'City, State' (e.g. 'Winchester, KY').";
+        }
 
         var forecast = await weather.GetForecastAsync(days);
         if (forecast is not { } f)

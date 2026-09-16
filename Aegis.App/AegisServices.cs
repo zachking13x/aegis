@@ -101,6 +101,14 @@ public sealed class AegisServices : IDisposable
         Theme = new Theming.ThemeManager(settings.ThemeId); // applies the saved theme's palette before windows render
 
         Memory = new MemoryStore();
+        // Restore the pinned weather town (if Zach set one) so ALL weather surfaces use it, not ISP geolocation.
+        var savedTown = Memory.GetPreferenceValue("weather location");
+        if (!string.IsNullOrWhiteSpace(savedTown))
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                var g = await new Aegis.Core.WeatherService().GeocodeAsync(savedTown!);
+                if (g is { } gg) Aegis.Core.WeatherLocation.Pinned = gg;
+            });
         Memory.PruneActionLog(settings.MemoryRetentionDays);          // TASK-17b auto-prune
         Memory.PruneCaptures(settings.MemoryRetentionDays);           // TASK-CLIP1 auto-prune
         Memory.LogAction("session.start", Environment.MachineName, true); // episodic fact
@@ -188,7 +196,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new SelfReportTool(Diagnostics, Memory, Usage)); // TASK-T1 "how are you running?"
         tools.Register(new Aegis.Core.Store.StoreReportTool()); // TASK-46 read-only analytics
         tools.Register(new ListsTool(Memory));                  // TASK-LIFE2 named lists (grocery/to-do/custom)
-        tools.Register(new WeatherTool(new Aegis.Core.WeatherService())); // auto-located weather + forecast (never asks location)
+        tools.Register(new WeatherTool(new Aegis.Core.WeatherService(), Memory)); // weather (pinned town or auto-located)
         tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
         tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
         tools.Register(new Aegis.Core.Household.AnnaHomeTool(Memory));   // TASK-ANNA1 manual arrival trigger
