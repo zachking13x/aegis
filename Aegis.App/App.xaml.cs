@@ -1239,11 +1239,28 @@ public partial class App : Application
     // against their own freshly-started listener (which would race the port).
     private void ShowQrWindow()
     {
-        var url = RemoteUrl;
-        // If the host isn't a Tailscale 100.x address, the tunnel isn't ready — the QR will
-        // only work on the same LAN. Say so plainly instead of letting the phone time out.
-        var tailnetReady = new Uri(url).Host.StartsWith("100.", StringComparison.Ordinal);
-        new QrWindow(url, tailnetReady).Show();
+        var links = new List<QrWindow.Link>();
+        string Url(string host) => $"http://{host}:{_settings.RemotePort}/?v={PageVersion}#{_remoteToken}";
+
+        // Home Wi-Fi (LAN) — for a device that can't run Tailscale (Fire tablet). Only when home-access is on.
+        var lan = LocalLanIp();
+        if (_settings.AllowLanAccess && lan is not null)
+            links.Add(new QrWindow.Link("📶 Home Wi-Fi (tablet, home devices)",
+                "Works only on your home Wi-Fi. Best for the Fire tablet.", Url(lan)));
+
+        // Anywhere (Tailscale) — for the phone; works home AND on cellular (device must be on Tailscale).
+        var tn = TailnetHost();
+        if (tn.StartsWith("100.", StringComparison.Ordinal))
+            links.Add(new QrWindow.Link("🌐 Anywhere (Tailscale) — phone",
+                "Works home and on cellular. The device needs Tailscale signed into the same account.", Url(tn)));
+
+        if (links.Count == 0) // neither available — fall back to whatever host we have, with the old warning
+        {
+            var url = RemoteUrl;
+            new QrWindow(url, new Uri(url).Host.StartsWith("100.", StringComparison.Ordinal)).Show();
+            return;
+        }
+        new QrWindow(links).Show();
     }
 
     private void ShowBrowserSetup()
