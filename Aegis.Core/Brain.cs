@@ -232,12 +232,36 @@ public sealed class Brain(
     // hallucinates completions with the full set, but calls the right tool cleanly with a curated one). So on
     // a local backend the Brain sends only these — the everyday, unambiguous ones. The heavy/rare tools
     // (coding, screen-acting, installs, power, file editing, …) stay Claude-only, where reliability holds.
-    private static readonly HashSet<string> LocalTools = new(StringComparer.Ordinal)
+    // On a local model, each tool gets a SHORT, distinct one-liner instead of AEGIS's long Claude-tuned
+    // description. Verbose, overlapping descriptions are what make a 14B mis-pick; crisp ones let it juggle
+    // more tools accurately. Only the local set needs these (the key is that similar tools read as DIFFERENT).
+    private static readonly Dictionary<string, string> LocalDescriptions = new(StringComparer.Ordinal)
     {
-        "launch_app", "open_url", "close_app", "set_volume", "media_control",
-        "get_weather", "manage_schedule", "set_reminder", "list_reminders", "set_timer",
-        "manage_list", "manage_notes", "remember_preference", "recall", "find_file",
+        ["launch_app"] = "Open/launch an installed app or program by name.",
+        ["open_url"] = "Open a website or URL in the browser.",
+        ["close_app"] = "Close a running app by name.",
+        ["set_volume"] = "Set the system volume level (0-100) or mute.",
+        ["media_control"] = "Play, pause, or skip media playback.",
+        ["get_system_stats"] = "Report CPU, memory, disk, and GPU usage.",
+        ["get_weather"] = "Get current weather and the forecast for the user's location. Use for ANY weather question.",
+        ["manage_schedule"] = "Add to or read the user's calendar/schedule of dated events.",
+        ["daily_briefing"] = "Give the day's briefing: weather, schedule, reminders.",
+        ["set_reminder"] = "Set a time-based reminder that fires later (e.g. 'remind me at 5pm').",
+        ["list_reminders"] = "List the user's pending reminders.",
+        ["set_timer"] = "Start a countdown timer or alarm.",
+        ["manage_list"] = "Add/remove/read items on a NAMED LIST such as a grocery or to-do list. Use for 'add X to my list'.",
+        ["manage_notes"] = "Save or search freeform NOTES, ideas, and decisions (not lists).",
+        ["manage_contacts"] = "Save or look up people and businesses (phone, email, role).",
+        ["find_file"] = "Find and open a file or folder by fuzzy name.",
+        ["notify_phone"] = "Send a push notification to the user's phone.",
+        ["remember_preference"] = "Save a durable FACT or PREFERENCE about the user (e.g. 'I prefer tea').",
+        ["recall"] = "Look up a saved fact, preference, alias, or routine.",
+        ["remember_skill"] = "Save HOW to do a multi-step procedure, to reuse next time.",
+        ["recall_skill"] = "Look up a saved how-to procedure before doing a task.",
+        ["recall_conversation"] = "Search PAST CONVERSATIONS for something discussed earlier.",
     };
+
+    private static readonly HashSet<string> LocalTools = new(LocalDescriptions.Keys, StringComparer.Ordinal);
 
     private object[] BuildTools()
     {
@@ -246,7 +270,9 @@ public sealed class Brain(
         foreach (var tool in tools.All)
         {
             if (local && !LocalTools.Contains(tool.Name)) continue; // keep a local model focused
-            list.Add(new { name = tool.Name, description = tool.Description, input_schema = tool.InputSchema });
+            var description = local && LocalDescriptions.TryGetValue(tool.Name, out var shortDesc)
+                ? shortDesc : tool.Description; // crisp one-liners for a local model, full text for Claude
+            list.Add(new { name = tool.Name, description, input_schema = tool.InputSchema });
         }
         // web_search is an Anthropic SERVER tool — a local model can't use it, so only offer it on Claude.
         if (!local)
