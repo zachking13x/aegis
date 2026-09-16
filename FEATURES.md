@@ -30,6 +30,13 @@ spine that gates every harmful or outward action.
 - **Open websites** — default browser, taught aliases ("my repo"), bare domains.
 - **Web lookup** — searches and *tells* you the answer aloud, not just opening a tab.
 - **Volume / media** — set/raise/lower/mute, play-pause/next/prev.
+- **House intercom** — "announce that dinner's ready," "tell the house we're leaving in 10" → AEGIS says it
+  **out loud on the PC speakers** so anyone in the house hears it. Works whether you're home (voice) or away
+  (trigger it from your phone) — the PC speaks either way.
+- **TV control (Roku)** — "turn on the TV," "open Netflix on the TV," "turn the TV up/down," "TV off" → AEGIS
+  controls a Roku TV over the local network (its ECP API, no key/cloud). Powering on uses **Wake-on-LAN** to
+  rouse it from sleep, then ECP. Requires the TV and PC on the **same reachable Wi-Fi** with Roku network
+  control on (Settings → System → Advanced → Control by mobile apps) and "Fast TV start" enabled for wake.
 - **Disk breakdown** — "what's eating my disk?" reports each drive's used/free **and the biggest folders**
   under your profile (Downloads, caches, `.ollama`, `source`…), not just a percentage — so you know what to
   clear. Read-only, time-bounded, and skips locked folders/junctions so it never hangs.
@@ -273,8 +280,13 @@ spine that gates every harmful or outward action.
   next-event countdown, **TASK FOCUS**, and **ENVIRONMENT** — weather with humidity/wind/UV), and a bottom
   **DAY RHYTHM** rail (morning brief → focus block → next event → evening recap). All wired to real, local
   data; the agenda is your local schedule (calendar sync is future account work).
+- **Living visuals** — the central orb (a glowing 3D geodesic sphere + orbital rings with additive bloom)
+  **reacts to AEGIS's state**: calm at rest, then brighter and faster while it's listening, thinking, or
+  speaking. The system gauges **sweep smoothly** to each new reading instead of snapping, and nav selections
+  pop — the deck feels alive without changing the layout.
 - **HUD cockpit (legacy radial)** — the original fullscreen radial dashboard is kept behind the Command Deck.
-- **Game overlay** — click-through HUD that floats over fullscreen games.
+- **Status pill** — a small always-on-top badge shows listening/thinking/speaking (and live screen-task steps).
+  *(The old floating "game overlay" orb was retired in favor of this pill.)*
 - **Status overlay** — a tiny always-on pill that shows AEGIS's state at a glance (idle / listening /
   thinking / speaking) without the full cockpit open. Floats over any screen, drag to position (remembered),
   right-click to hide, toggle from the tray. Themed, never steals focus. Independent of the game overlay.

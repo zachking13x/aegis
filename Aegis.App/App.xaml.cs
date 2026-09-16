@@ -1035,9 +1035,8 @@ public partial class App : Application
         menu.Items.Add(brain);
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
-        menu.Items.Add(hud);
+        // "Game overlay" (the HUD orb) is retired — only the status pill remains.
         menu.Items.Add(statusOverlay);
-        menu.Items.Add(overlayAnim);
         menu.Items.Add(contextAdapt);
         menu.Items.Add(dayRhythm);
         menu.Items.Add(proactiveMenu);
@@ -1680,9 +1679,8 @@ public partial class App : Application
         if (IsExiting || _cockpitWindow is null || _services is null) return;
         try
         {
-            var active = _cockpitWindow.IsVisible && _cockpitWindow.WindowState != WindowState.Minimized;
-            if (active) _hudWindow?.Hide();
-            else if (_settings.HudVisible) _hudWindow?.Show();
+            // The HUD orb overlay is retired (Zach kept the status pill, removed the orb) — never show it.
+            _hudWindow?.Hide();
         }
         catch (InvalidOperationException) { /* a window was mid-close — showing/hiding it is a safe no-op */ }
     }

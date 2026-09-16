@@ -159,7 +159,7 @@ public partial class CommandDeckView : UserControl
             var l = new TextBlock { Text = label, FontSize = 9.5, Margin = new Thickness(0, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
             var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(g); stack.Children.Add(l);
-            var cell = new Border { Background = active ? NavActiveBg : Brushes.Transparent, CornerRadius = new CornerRadius(12), Padding = new Thickness(0, 10, 0, 9), Width = 66, Child = stack };
+            var cell = new Border { Background = active ? NavActiveBg : Brushes.Transparent, CornerRadius = new CornerRadius(12), Padding = new Thickness(0, 10, 0, 9), Width = 66, Child = stack, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
             var btn = new Button { Content = cell, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Template = FlatButton(), Margin = new Thickness(0, 0, 0, 10) };
             var thisKey = key;
             btn.Click += (_, _) => { SetActiveNav(thisKey); if (_navActions.TryGetValue(thisKey, out var a)) a?.Invoke(); };
@@ -177,6 +177,13 @@ public partial class CommandDeckView : UserControl
             tb.glyph.Foreground = on ? Green : Dim;
             tb.label.Foreground = on ? Green : Dim;
             tb.cell.Background = on ? NavActiveBg : Brushes.Transparent;
+            if (on && tb.cell.RenderTransform is ScaleTransform st)
+            {
+                var pop = new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(240))
+                { EasingFunction = new BackEase { Amplitude = 0.7, EasingMode = EasingMode.EaseOut } };
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+                st.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+            }
         }
     }
 
@@ -266,15 +273,51 @@ public partial class CommandDeckView : UserControl
         Push(4, s.DownKbps);
     }
 
+    // Gauge-ring tween: the arc SWEEPS smoothly to each new reading instead of snapping, so the gauges feel
+    // alive. Eased on a 30fps timer that stops itself once every ring has settled (no idle cost).
+    private readonly double[] _arcCur = new double[5];
+    private readonly double[] _arcTarget = new double[5];
+    private readonly bool[] _arcAmber = new bool[5];
+    private DispatcherTimer? _arcTween;
+
     private void SetGauge(int i, double? loadPct, string bigText, string sub)
     {
         var frac = Math.Clamp((loadPct ?? 0) / 100.0, 0, 1);
-        _arc[i].Data = Arc(27, 27, 23, frac);
-        _arc[i].Stroke = frac > 0.85 ? Amber : Green;
+        _arcTarget[i] = frac;
+        _arcAmber[i] = frac > 0.85;
+        if (IsVisible)
+        {
+            (_arcTween ??= NewArcTween()).Start();
+        }
+        else
+        {
+            _arcCur[i] = frac; // off-screen: snap, don't animate
+            _arc[i].Data = Arc(27, 27, 23, frac);
+            _arc[i].Stroke = _arcAmber[i] ? Amber : Green;
+        }
         _ringSmall[i].Text = loadPct is { } v && i != 4 ? $"{v:0}%" : (i == 4 ? "⇅" : "");
         _pct[i].Text = bigText;
         _sub[i].Text = sub;
         if (i != 4) Push(i, loadPct ?? 0);
+    }
+
+    private DispatcherTimer NewArcTween()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        t.Tick += (_, _) =>
+        {
+            var settled = true;
+            for (var i = 0; i < 5; i++)
+            {
+                var d = _arcTarget[i] - _arcCur[i];
+                if (Math.Abs(d) < 0.004) _arcCur[i] = _arcTarget[i];
+                else { _arcCur[i] += d * 0.18; settled = false; }
+                _arc[i].Data = Arc(27, 27, 23, _arcCur[i]);
+                _arc[i].Stroke = _arcAmber[i] ? Amber : Green;
+            }
+            if (settled) ((DispatcherTimer)_arcTween!).Stop();
+        };
+        return t;
     }
 
     private void Push(int i, double v)
@@ -529,7 +572,23 @@ public partial class CommandDeckView : UserControl
             AssistantState.Speaking => "SPEAKING",
             _ => "IDLE",
         };
+        PushOrbEnergy(st);
         if (st != AssistantState.Idle) RefreshChat();
+    }
+
+    // Drive the orb's liveliness from AEGIS's state: calm at rest, energized while it listens/thinks/speaks.
+    private void PushOrbEnergy(AssistantState st)
+    {
+        if (!_orbWebReady || OrbWeb.CoreWebView2 is null) return;
+        var e = st switch
+        {
+            AssistantState.Listening => 0.55,
+            AssistantState.Transcribing or AssistantState.Thinking => 0.9,
+            AssistantState.Speaking => 0.65,
+            _ => 0.0,
+        };
+        try { _ = OrbWeb.CoreWebView2.ExecuteScriptAsync($"window.setEnergy&&window.setEnergy({e.ToString(System.Globalization.CultureInfo.InvariantCulture)})"); }
+        catch { /* orb not ready / navigating — ignore */ }
     }
     private void OnLevel(float a)
     {
@@ -823,11 +882,13 @@ const rings=[
 ];
 function rotXYZ(p,ax,ay,az){let[x,y,z]=p;let cy=Math.cos(ay),sy=Math.sin(ay);let x1=x*cy-z*sy,z1=x*sy+z*cy;let cx=Math.cos(ax),sx=Math.sin(ax);let y1=y*cx-z1*sx,z2=y*sx+z1*cx;let cz=Math.cos(az),sz=Math.sin(az);return[x1*cz-y1*sz,x1*sz+y1*cz,z2];}
 function col(c,a){return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')';}
-let t=0;
+let t=0, energy=0, eTarget=0;
+// AEGIS's state drives the orb: idle = calm, listening/thinking/speaking = faster + brighter (set from C#).
+window.setEnergy=function(v){ eTarget=Math.max(0,Math.min(1,+v||0)); };
 function frame(){
- t++; resizeIfNeeded();
+ t++; resizeIfNeeded(); energy+=(eTarget-energy)*0.05;
  const cx=W/2, cy=H/2, S=Math.min(W,H)*0.19; // sphere radius in px
- const ay=t*0.0022, ax=0.42;
+ const ay=t*0.0022*(1+energy*1.5), ax=0.42;
  oc.clearRect(0,0,W,H); oc.globalCompositeOperation='lighter';
  // rotate sphere pts
  const P=pts.map(p=>rotXYZ(p,ax,ay,0));
@@ -837,9 +898,9 @@ function frame(){
  // sphere points
  for(const a of P){const al=0.10+0.55*((a[2]+1)/2);const r=0.6+1.0*((a[2]+1)/2);oc.fillStyle=col(G,al);oc.beginPath();oc.arc(cx+a[0]*S,cy+a[1]*S,r,0,7);oc.fill();}
  // core (pulsing radial)
- const pr=S*(0.62+0.05*Math.sin(t*0.05));
+ const pr=S*(0.62+0.05*Math.sin(t*0.05)+energy*0.14);
  const cg=oc.createRadialGradient(cx,cy,0,cx,cy,pr);
- cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.55));cg.addColorStop(0.75,col(G,0.12));cg.addColorStop(1,col(G,0));
+ cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.55+energy*0.30));cg.addColorStop(0.75,col(G,0.12+energy*0.12));cg.addColorStop(1,col(G,0));
  oc.fillStyle=cg;oc.beginPath();oc.arc(cx,cy,pr,0,7);oc.fill();
  // rings (each a tilted circle; depth-shaded; a glowing node travels)
  const SEG=96;
@@ -852,9 +913,9 @@ function frame(){
  ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);ctx.strokeStyle=col(G,0.06);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.stroke();ctx.setLineDash([2,6]);ctx.strokeStyle=col(G,0.10);ctx.beginPath();ctx.arc(cx,cy,S*1.4,0,7);ctx.stroke();ctx.restore();
  ctx.globalCompositeOperation='source-over'; ctx.drawImage(os,0,0);
  ctx.globalCompositeOperation='lighter';
- ctx.globalAlpha=0.55; ctx.filter='blur(4px)'; ctx.drawImage(os,0,0);
- ctx.globalAlpha=0.45; ctx.filter='blur(11px)'; ctx.drawImage(os,0,0);
- ctx.globalAlpha=0.30; ctx.filter='blur(24px)'; ctx.drawImage(os,0,0);
+ ctx.globalAlpha=Math.min(1,0.55+energy*0.30); ctx.filter='blur(4px)'; ctx.drawImage(os,0,0);
+ ctx.globalAlpha=Math.min(1,0.45+energy*0.30); ctx.filter='blur(11px)'; ctx.drawImage(os,0,0);
+ ctx.globalAlpha=Math.min(1,0.30+energy*0.35); ctx.filter='blur(24px)'; ctx.drawImage(os,0,0);
  ctx.filter='none'; ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
  requestAnimationFrame(frame);
 }

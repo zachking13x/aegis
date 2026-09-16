@@ -129,7 +129,7 @@ public partial class CockpitWindow : Window
             maximizeToggle: () => Monitors.FillWindow(this, Monitors.ContainingWindow(this)),
             close: Hide,
             drag: DragDeck);
-        SetOverlayChecked(settings.HudVisible); // TASK-M2 initial state
+        OverlayToggle.Visibility = System.Windows.Visibility.Collapsed; // HUD orb retired — hide its toggle
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
         var c = services.Controller;

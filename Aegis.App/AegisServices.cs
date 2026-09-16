@@ -35,6 +35,7 @@ public sealed class AegisServices : IDisposable
     public StartupLearner StartupLearner { get; }
     public HardwareMonitor Hardware { get; } = new();
     public Aegis.Core.LocationService Location { get; } = new();   // cached "where is Zach" — pinned town or IP
+    public Aegis.Core.Roku.RokuService Roku { get; } = new();      // Roku TV control over the LAN (ECP)
     public CockpitMetrics Cockpit { get; }
     public ConfirmationGate Confirm { get; }
     public DiagnosticsStore Diagnostics { get; }
@@ -112,6 +113,7 @@ public sealed class AegisServices : IDisposable
                 Location.WarmUp(); // refresh the cached location once the pinned town resolves
             });
         Location.WarmUp(); // warm the location cache at startup so the model always has it (pinned or IP)
+        _ = Roku.LearnAsync(); // while the TV's reachable, remember its MAC so we can wake it from sleep later
         Memory.PruneActionLog(settings.MemoryRetentionDays);          // TASK-17b auto-prune
         Memory.PruneCaptures(settings.MemoryRetentionDays);           // TASK-CLIP1 auto-prune
         Memory.LogAction("session.start", Environment.MachineName, true); // episodic fact
@@ -203,6 +205,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new WeatherTool(new Aegis.Core.WeatherService(), Memory)); // weather (pinned town or auto-located)
         tools.Register(new LocationTool(Location));              // "where am I" — pinned town or IP, never asks
         tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
+        tools.Register(new AnnounceTool(msg => Tts!.SpeakAsync(Speak(msg), CancellationToken.None))); // say it OUT LOUD on the PC (intercom) — Tts is set by call time
+        tools.Register(new TvControlTool(Roku));                 // turn on / control the Roku TV over the LAN
         tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
         tools.Register(new Aegis.Core.Household.AnnaHomeTool(Memory));   // TASK-ANNA1 manual arrival trigger
         tools.Register(new Aegis.Core.Household.AnnaUpdateTool(Memory)); // TASK-ANNA2/3/4 messages/medicine/schedule
@@ -311,6 +315,9 @@ public sealed class AegisServices : IDisposable
         if (WhisperStt.ModelExists)
             _ = _stt.PrewarmAsync();
     }
+
+    // A one-line async stream for speaking a single message aloud (the announce/intercom tool).
+    private static async IAsyncEnumerable<string> Speak(string s) { yield return s; await Task.CompletedTask; }
 
     // Pick the engine to start on. Never throws / never blocks on a download.
     private static Aegis.Core.Voice.ITtsEngine BuildStartupTts(Settings s)
