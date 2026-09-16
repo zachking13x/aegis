@@ -20,6 +20,15 @@ public static class FileActions
         File.WriteAllText(path, content);
     }
 
+    /// <summary>Write binary content (e.g. a generated .docx/.xlsx). Same gate + PathGuard invariant as
+    /// <see cref="Write(ApprovalToken,string,string)"/>: impossible without an approval token.</summary>
+    public static void WriteBytes(ApprovalToken approval, string path, byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        Guard(path);
+        File.WriteAllBytes(path, bytes);
+    }
+
     public static void Move(ApprovalToken approval, string from, string to)
     {
         ArgumentNullException.ThrowIfNull(approval);

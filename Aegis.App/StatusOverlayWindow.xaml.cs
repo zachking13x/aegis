@@ -68,32 +68,83 @@ public partial class StatusOverlayWindow : Window
         {
             case AssistantState.Idle:
                 SetDot(_idle, glow: 0);
-                Label.Text = "Idle";
-                Pill.Opacity = 0.6;
+                SetStateLabel("Idle");
+                Pill.Opacity = _watchActive ? 1.0 : 0.6;
                 break;
             case AssistantState.Listening:
                 SetDot(_listening, glow: 0.25);
-                Label.Text = "Listening";
+                SetStateLabel("Listening");
                 Pill.Opacity = 1.0;
                 break;
             case AssistantState.Transcribing:
                 SetDot(_listening, glow: 0.2);
-                Label.Text = "Hearing…";
+                SetStateLabel("Hearing…");
                 Pill.Opacity = 1.0;
                 break;
             case AssistantState.Thinking:
                 SetDot(_thinking, glow: 0.2);
-                Label.Text = "Thinking…";
+                SetStateLabel("Thinking…");
                 Pill.Opacity = 1.0;
                 StartPulse();
                 break;
             case AssistantState.Speaking:
                 SetDot(_speaking, glow: 0.4);
-                Label.Text = "Speaking";
+                SetStateLabel("Speaking");
                 Pill.Opacity = 1.0;
                 break;
         }
     }
+
+    // ---- "watch it work": a live screen-task step feed on the always-on-top pill ----
+
+    private string _stateLabel = "AEGIS";
+    private bool _watchActive;      // a screen task is streaming steps → the pill shows them, not the state
+    private bool _autoShown;        // we un-hid the overlay to let Zach watch → re-hide it when the task ends
+    private System.Windows.Threading.DispatcherTimer? _watchClear;
+
+    // Only the state view owns the label when NOT watching; a running task's steps take precedence.
+    private void SetStateLabel(string s)
+    {
+        _stateLabel = s;
+        if (!_watchActive) Label.Text = s;
+    }
+
+    /// <summary>Show one live step of an autonomous screen task (or clear on done/stop).</summary>
+    public void ShowScreenActivity(Aegis.Core.Screen.ScreenSession.ScreenActivity a)
+    {
+        if (a.Kind is "done" or "stop") { EndScreenActivity(); return; }
+
+        if (!IsVisible) { _autoShown = true; Show(); } // let Zach watch even if the pill was hidden
+        _watchActive = true;
+        StopPulse();
+
+        var mark = a.Kind switch { "start" => "▶", "look" => "👁", "gate" => "⏸", _ => a.Ok ? "•" : "⚠" };
+        var steps = a.Kind == "act" && a.StepsRemaining > 0 ? $"  ({a.StepsRemaining} left)" : "";
+        Label.Text = $"{mark} {Shorten(a.Text)}{steps}";
+        SetDot(a.Ok ? _thinking : Color.FromRgb(0xE0, 0x6A, 0x4A), glow: 0.4);
+        Pill.Opacity = 1.0;
+
+        // If no further step arrives, the task finished without an explicit End — fade the banner out.
+        _watchClear ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        _watchClear.Stop();
+        _watchClear.Tick -= OnWatchClearTick;
+        _watchClear.Tick += OnWatchClearTick;
+        _watchClear.Start();
+    }
+
+    private void OnWatchClearTick(object? sender, EventArgs e) => EndScreenActivity();
+
+    /// <summary>Leave watch mode and return the pill to the normal state view (or hide it if we auto-showed it).</summary>
+    public void EndScreenActivity()
+    {
+        _watchClear?.Stop();
+        if (!_watchActive) return;
+        _watchActive = false;
+        if (_autoShown) { _autoShown = false; Hide(); return; }
+        OnState(_state); // restore the live state view
+    }
+
+    private static string Shorten(string s) => s.Length <= 46 ? s : s[..46] + "…";
 
     private void SetDot(Color c, double glow)
     {

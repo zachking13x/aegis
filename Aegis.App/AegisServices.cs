@@ -34,6 +34,7 @@ public sealed class AegisServices : IDisposable
     public ProactiveRecall Proactive { get; }
     public StartupLearner StartupLearner { get; }
     public HardwareMonitor Hardware { get; } = new();
+    public Aegis.Core.LocationService Location { get; } = new();   // cached "where is Zach" — pinned town or IP
     public CockpitMetrics Cockpit { get; }
     public ConfirmationGate Confirm { get; }
     public DiagnosticsStore Diagnostics { get; }
@@ -108,7 +109,9 @@ public sealed class AegisServices : IDisposable
             {
                 var g = await new Aegis.Core.WeatherService().GeocodeAsync(savedTown!);
                 if (g is { } gg) Aegis.Core.WeatherLocation.Pinned = gg;
+                Location.WarmUp(); // refresh the cached location once the pinned town resolves
             });
+        Location.WarmUp(); // warm the location cache at startup so the model always has it (pinned or IP)
         Memory.PruneActionLog(settings.MemoryRetentionDays);          // TASK-17b auto-prune
         Memory.PruneCaptures(settings.MemoryRetentionDays);           // TASK-CLIP1 auto-prune
         Memory.LogAction("session.start", Environment.MachineName, true); // episodic fact
@@ -174,6 +177,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(window);
         tools.Register(power);
         tools.Register(stats);
+        tools.Register(new DiskUsageTool());           // "what's eating my disk" → largest folders, not just % free
         tools.Register(new CloseAppTool(Confirm));     // force path → gated
         tools.Register(new RestartAppTool(Resolver));
         tools.Register(openUrl);
@@ -197,6 +201,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Store.StoreReportTool()); // TASK-46 read-only analytics
         tools.Register(new ListsTool(Memory));                  // TASK-LIFE2 named lists (grocery/to-do/custom)
         tools.Register(new WeatherTool(new Aegis.Core.WeatherService(), Memory)); // weather (pinned town or auto-located)
+        tools.Register(new LocationTool(Location));              // "where am I" — pinned town or IP, never asks
         tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
         tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
         tools.Register(new Aegis.Core.Household.AnnaHomeTool(Memory));   // TASK-ANNA1 manual arrival trigger
@@ -226,7 +231,7 @@ public sealed class AegisServices : IDisposable
         Aegis.Core.Api.IVisionClient ActiveVision() =>
             ModelClient.Active is Aegis.Core.Api.OllamaClient ? ollamaVision : _anthropic;
         tools.Register(new LookAtScreenTool(
-            ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap));
+            ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap, ScreenSession));
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
             new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
@@ -246,6 +251,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new FinanceTool(Memory));                 // bills/subscriptions/spending (no banking)
         tools.Register(new TravelTool(Memory));                  // trips + packing lists
         tools.Register(new Aegis.Core.Documents.DocumentTool()); // read local docs (txt/csv/json/docx/xlsx)
+        tools.Register(new Aegis.Core.Documents.WriteDocumentTool(Confirm)); // WRITE any doc: Word/Excel/notes/list/email draft (gated)
 
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.
@@ -261,6 +267,7 @@ public sealed class AegisServices : IDisposable
             setTheme: name => ThemeChangeRequested?.Invoke(name),
             showSchedule: () => ShowScheduleRequested?.Invoke());
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
+        liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).
         liveContext.ContextAdaptEnabled = () => settings.ContextAdaptationEnabled;
         liveContext.FocusScoreToday = () => FocusLens.Day(DateOnly.FromDateTime(DateTime.Now))?.FocusScore;
@@ -279,7 +286,10 @@ public sealed class AegisServices : IDisposable
             alwaysInclude: new[] { "launch_app", "open_url", "manage_list", "get_weather",
                                    "set_reminder", "manage_schedule", "recall", "remember_preference",
                                    "record_correction" }); // always able to capture a correction
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession, retriever);
+        // fallback: _anthropic is the last-resort rescue brain. Brain only uses it when the ACTIVE client is
+        // local and a turn genuinely failed — so on Claude it's inert, and on Ollama it's a rare safety net
+        // that also teaches the local model the working path (see Brain.TryRescueOnClaudeAsync).
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession, retriever, _anthropic);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).

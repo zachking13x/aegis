@@ -16,6 +16,9 @@ public sealed class LiveContext
 
     public Func<bool> IsDnd { get; set; } = () => false;
 
+    // Zach's current location (cached), so the model ALWAYS knows where he is and never asks. Null → omit.
+    public Func<string?> Location { get; set; } = () => null;
+
     // TASK-INT2: context-aware behavior (tone/verbosity only — no new capability). Toggleable.
     public Func<bool> ContextAdaptEnabled { get; set; } = () => true;
     public Func<int?> FocusScoreToday { get; set; } = () => null;
@@ -30,6 +33,7 @@ public sealed class LiveContext
         sb.AppendLine($"open_windows: {string.Join(" | ", GetOpenWindows())}");
         sb.AppendLine($"minutes_idle: {GetIdleMinutes()}");
         sb.AppendLine($"dnd: {(IsDnd() ? "on" : "off")}");
+        if (Location() is { Length: > 0 } loc) sb.AppendLine($"location: {loc}");
         sb.AppendLine($"last_command: {lastCommand ?? "none"}");
         if (overBudget)
             sb.AppendLine("budget: daily token budget exceeded â€” keep replies minimal and mention it once");

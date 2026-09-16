@@ -19,6 +19,22 @@ public sealed class ScreenSession
     public int StepsRemaining { get; private set; }
     public DateTime StartedUtc { get; private set; }
 
+    /// <summary>One live "watch it work" event — the current phase, a plain-language line, steps left, and
+    /// whether it went through. Raised on the calling (tool) thread; a UI subscriber marshals to its thread.</summary>
+    public sealed record ScreenActivity(string Kind, string Text, int StepsRemaining, bool Ok);
+
+    /// <summary>Fires on every screen-task step so a live surface (the status overlay) can show what AEGIS is
+    /// doing AS it does it — the point of "watch it work". Kinds: start, look, act, gate, done, stop.</summary>
+    public event Action<ScreenActivity>? Activity;
+
+    /// <summary>Emit a live activity line. Safe to call any time; the UI only shows it during a watched task.</summary>
+    public void Report(string kind, string text, bool ok = true)
+    {
+        int steps;
+        lock (_lock) steps = StepsRemaining;
+        Activity?.Invoke(new ScreenActivity(kind, text, steps, ok)); // handlers run outside the lock
+    }
+
     /// <summary>Open a session for an approved task with a hard step budget.</summary>
     public void Begin(string goal, int maxSteps)
     {
@@ -30,6 +46,7 @@ public sealed class ScreenSession
             StartedUtc = DateTime.UtcNow;
             _log.Clear();
         }
+        Report("start", $"Starting: {goal}");
     }
 
     /// <summary>Consume one step for a reversible action. Returns false (and ends the session) when the
@@ -49,7 +66,9 @@ public sealed class ScreenSession
 
     public void End()
     {
-        lock (_lock) { IsActive = false; }
+        bool wasActive;
+        lock (_lock) { wasActive = IsActive; IsActive = false; }
+        if (wasActive) Report("done", "Screen task ended.");
     }
 
     /// <summary>Whether an active session still has budget and hasn't expired (without consuming a step).</summary>

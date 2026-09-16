@@ -17,6 +17,20 @@ public sealed class AppResolver
     private readonly object _lock = new();
     private List<CatalogEntry>? _catalog;
 
+    // New Outlook's AUMID (Microsoft.OutlookForWindows). "outlook"/"email" resolve here rather than to the
+    // classic Office shortcut, which is the variant Zach actually uses and the one that reliably launches.
+    private const string NewOutlookAumid = "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows";
+    private static readonly Dictionary<string, (string Name, string Aumid)> PreferredUwp =
+        new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["outlook"] = ("Outlook", NewOutlookAumid),
+        ["new outlook"] = ("Outlook", NewOutlookAumid),
+        ["outlook new"] = ("Outlook", NewOutlookAumid),
+        ["email"] = ("Outlook", NewOutlookAumid),
+        ["my email"] = ("Outlook", NewOutlookAumid),
+        ["mail"] = ("Outlook", NewOutlookAumid),
+    };
+
     /// <summary>26c: installed app names, sorted for byte-stable prompt injection.</summary>
     public IReadOnlyList<string> AppNames =>
         Catalog().Select(e => e.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
@@ -49,6 +63,13 @@ public sealed class AppResolver
             if (browser is null) return (false, "I couldn't find your default browser to open.", []);
             return (true, confirmed ? $"Opened {browser}." : $"Started {browser} — give it a moment.", []);
         }
+
+        // 0d. Preferred target for a name that otherwise resolves to the WRONG variant. "outlook" would
+        //     hit the classic-Outlook Start-Menu shortcut (which fails to launch, and the Start-Menu scan
+        //     dedupes the real new-Outlook UWP entry out) — Zach uses NEW Outlook, so send it straight to
+        //     its AUMID via the reliable activation path. No ambiguity question, launches the one he uses.
+        if (PreferredUwp.TryGetValue(query, out var pref))
+            return ActivateUwp(pref.Name, pref.Aumid);
 
         // 1. Curated alias table — exact, fastest, never wrong.
         if (LaunchAppTool.Aliases.TryGetValue(query, out var aliased))

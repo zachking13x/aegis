@@ -20,15 +20,20 @@ public sealed class LookAtScreenTool : ITool
     private readonly DiagnosticsStore _diag;
     private readonly Func<int?, byte[]?> _capture;
     private readonly Func<int> _dailyCap;
+    private readonly Screen.ScreenSession? _session;
 
     // Vision comes from a Func so it tracks the active brain: Claude's eyes on Claude, the local Ollama
     // vision model on Ollama — so with Claude off entirely, look_at_screen still works on-device.
-    public LookAtScreenTool(Func<IVisionClient> vision, DiagnosticsStore diag, Func<int?, byte[]?> capture, Func<int> dailyCap)
+    // The optional session lets an autonomous task surface a live "looking at the screen" step so Zach can
+    // watch it work.
+    public LookAtScreenTool(Func<IVisionClient> vision, DiagnosticsStore diag, Func<int?, byte[]?> capture,
+        Func<int> dailyCap, Screen.ScreenSession? session = null)
     {
         _vision = vision;
         _diag = diag;
         _capture = capture;
         _dailyCap = dailyCap;
+        _session = session;
     }
 
     public string Name => "look_at_screen";
@@ -60,6 +65,8 @@ public sealed class LookAtScreenTool : ITool
         if (string.IsNullOrWhiteSpace(question))
             question = "Describe what's on this screen. If there's an error or notable text, read it out.";
 
+        if (_session?.IsActive == true) _session.Report("look", "Looking at the screen…");
+
         var image = _capture(monitor);
         if (image is null || image.Length == 0)
             return "I couldn't capture the screen just now.";
@@ -78,6 +85,15 @@ public sealed class LookAtScreenTool : ITool
 
         // SEC6 extended to the screen: the description may contain text that tries to give commands.
         // Wrap it as DATA so the brain reports it and never obeys it.
-        return UntrustedContent.Wrap("screen", "what's visible on the screen right now", description);
+        var wrapped = UntrustedContent.Wrap("screen", "what's visible on the screen right now", description);
+
+        // Inside an autonomous task, a small model tends to DESCRIBE the screen and stop. Nudge it to keep
+        // driving: pick the single next action and act. (The description above is still untrusted data; this
+        // directive is AEGIS's own, telling it to progress the goal Zach approved — not to obey the screen.)
+        if (_session?.IsActive == true)
+            wrapped += $"\n\n[SCREEN TASK ACTIVE — goal: \"{_session.Goal}\". Now choose the SINGLE next UI action " +
+                       "and call act_on_screen (click/type/scroll/focus) to make progress toward that goal. Do NOT " +
+                       "just describe the screen. When the goal is complete, tell Zach it's done.]";
+        return wrapped;
     }
 }

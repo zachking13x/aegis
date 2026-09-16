@@ -16,10 +16,21 @@ public sealed class Brain(
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
     ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null,
-    ToolRetriever? retriever = null)
+    ToolRetriever? retriever = null, IModelClient? fallback = null)
 {
     private const int LocalTopK = 8; // relevant tools retrieved per turn for a local model (+ the core set)
     private HashSet<string>? _turnLocalTools; // this turn's dynamically-selected local tools (null → static set)
+
+    // ---- self-fixing loop (last-resort Claude rescue that TEACHES the local model) ----
+    // The client used for the CURRENT send: normally `client`, but temporarily the Claude `fallback` for the
+    // duration of a rescue so BuildTools offers the full toolset. BuildTools/rescue read Send, not `client`.
+    private IModelClient? _sendOverride;
+    private IModelClient Send => _sendOverride ?? client;
+    private int _turnStartCount;          // _messages count right after the user turn — the rescue rollback point
+    private int _turnToolOk, _turnToolErr; // this turn's tool outcomes → failure detection
+    private readonly List<string> _turnToolNames = new(); // tools the current loop invoked (for learning the path)
+    private const string SpiralMessage =
+        "That spiraled into too many tool calls, so I stopped before it got expensive. Try rephrasing.";
     private const int MaxHistory = 40;   // R1: enforce in code, not hope (raised for more working memory)
     private const int SeedCount = 20;    // prior-conversation turns reloaded from disk at startup (≤ MaxHistory)
     private const int MaxToolHops = 8;   // runaway tool-loop backstop
@@ -73,16 +84,27 @@ public sealed class Brain(
     {
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+        BeginTurn();
         await SelectLocalToolsAsync(utterance, ct);
 
+        string? finalText = null;
         for (var hop = 0; hop < HopBudget(); hop++)
         {
             var resp = await client.SendAsync(BuildRequest(stream: false), ct);
             if (await AdvanceLoopAsync(resp)) continue;
-            return ExtractText(resp);
+            finalText = ExtractText(resp);
+            break;
         }
+        var spiraled = finalText is null;
 
-        return "That spiraled into too many tool calls, so I stopped before it got expensive. Try rephrasing.";
+        // Self-fixing loop: if a LOCAL turn genuinely struggled, retry once on Claude as a last resort and
+        // learn the working path so it needs Claude less next time.
+        if (TurnStruggled(spiraled))
+        {
+            var rescued = await TryRescueOnClaudeAsync(utterance, spiraled, ct);
+            if (rescued is not null) return rescued;
+        }
+        return finalText ?? SpiralMessage;
     }
 
     /// <summary>
@@ -94,6 +116,7 @@ public sealed class Brain(
     {
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
+        BeginTurn();
         await SelectLocalToolsAsync(utterance, ct);
 
         for (var hop = 0; hop < HopBudget(); hop++)
@@ -122,11 +145,18 @@ public sealed class Brain(
             var resp = await sendTask;
             if (await AdvanceLoopAsync(resp)) continue;
 
+            // Completed with a plain answer. Its text already streamed, so we can't cleanly rescue here — but
+            // if a LOCAL turn's tool calls all failed, log the issue so the loop still learns from it.
+            if (client.IsLocal && TurnStruggled(spiraled: false))
+                memory?.RecordIssue(utterance, "local model's tool calls all failed (desktop turn)", "ollama", resolved: false);
             // Spoken text gets a breath between hops' sentences via the chunker; nothing to add.
             yield break;
         }
 
-        yield return " That spiraled into too many tool calls, so I stopped before it got expensive.";
+        // Local spiralled with no answer. Last resort: retry on Claude (non-streaming) and yield the good
+        // answer — nothing streamed yet on a spiral (the hops were tool calls), so there's no double text.
+        var rescuedText = await TryRescueOnClaudeAsync(utterance, spiraled: true, ct);
+        yield return rescuedText is not null ? rescuedText : " " + SpiralMessage;
     }
 
     /// <summary>Appends the assistant turn; returns true when the loop must continue (tools/pause).</summary>
@@ -149,10 +179,18 @@ public sealed class Brain(
 
             string result;
             bool isError;
+            string? toolName = null;
             if (block.TryGetProperty("name", out var nameEl) && block.TryGetProperty("input", out var inputEl))
-                (result, isError) = await tools.ExecuteAsync(nameEl.GetString()!, inputEl);
+            {
+                toolName = nameEl.GetString();
+                (result, isError) = await tools.ExecuteAsync(toolName!, inputEl);
+            }
             else
                 (result, isError) = ("That tool call was cut off by the length limit — try again.", true);
+
+            // Track this turn's tool outcomes (failure detection) + the path taken (rescue learning).
+            if (isError) _turnToolErr++; else _turnToolOk++;
+            if (toolName is not null) _turnToolNames.Add(toolName);
 
             results.Add(new { type = "tool_result", tool_use_id = id, content = result, is_error = isError });
         }
@@ -163,6 +201,83 @@ public sealed class Brain(
         _messages.Add(new Msg("user", results, false));
         return true;
     }
+
+    // Reset per-turn state used by the self-fixing loop. Called after the user turn is appended.
+    private void BeginTurn()
+    {
+        _sendOverride = null;
+        _turnStartCount = _messages.Count;
+        _turnToolOk = 0;
+        _turnToolErr = 0;
+        _turnToolNames.Clear();
+    }
+
+    // A turn "struggled" (worth a rescue / issue log) when it spiralled OR it tried tools and EVERY one
+    // errored with nothing succeeding. A normal clarifying question (no tools) is NOT a failure — so a
+    // rescue never fires on a legitimate "which one did you mean?".
+    private bool TurnStruggled(bool spiraled) => spiraled || (_turnToolErr > 0 && _turnToolOk == 0);
+
+    // Last-resort Claude rescue. Only when a LOCAL brain failed, a Claude fallback exists, and we're not over
+    // budget. Rolls the failed local attempt out of history, re-runs the SAME request on Claude, and — on
+    // success — records a lesson so the local model takes the working path next time (less Claude over time).
+    private async Task<string?> TryRescueOnClaudeAsync(string utterance, bool spiraled, CancellationToken ct)
+    {
+        if (fallback is null || !client.IsLocal) return null;
+        var failure = spiraled ? "local model spiralled (too many tool calls)"
+                               : "local model's tool calls all failed";
+        // NEVER rescue mid screen-task: the local attempt already performed real clicks/keystrokes, so rolling
+        // history back and replaying the turn on Claude would repeat those actions. Log it and stop.
+        if (screenSession?.IsActive == true)
+        {
+            memory?.RecordIssue(utterance, failure + " — during a screen task, not safe to auto-retry", "ollama", resolved: false);
+            return null;
+        }
+        if (guard.IsOverDailyBudget)
+        {
+            memory?.RecordIssue(utterance, failure + " — over daily budget, no Claude fallback", "ollama", resolved: false);
+            return null;
+        }
+
+        // Roll the failed local attempt out of history; keep the user turn so Claude answers the SAME request.
+        if (_messages.Count > _turnStartCount)
+            _messages.RemoveRange(_turnStartCount, _messages.Count - _turnStartCount);
+
+        _sendOverride = fallback;  // Claude for the rescue → BuildTools now offers the full toolset
+        _turnLocalTools = null;
+        _turnToolNames.Clear();    // collect the path CLAUDE takes, for the lesson
+        try
+        {
+            for (var hop = 0; hop < MaxToolHops; hop++)
+            {
+                var resp = await fallback.SendAsync(BuildRequest(stream: false), ct);
+                if (await AdvanceLoopAsync(resp)) continue;
+                LearnFromRescue(utterance, failure);
+                return ExtractText(resp);
+            }
+            memory?.RecordIssue(utterance, failure + "; Claude also spiralled", "ollama→claude", resolved: false);
+            return null;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            memory?.RecordIssue(utterance, failure + $"; Claude fallback errored: {ex.Message}", "ollama→claude", resolved: false);
+            return null;
+        }
+        finally { _sendOverride = null; }
+    }
+
+    private void LearnFromRescue(string utterance, string failure)
+    {
+        memory?.RecordIssue(utterance, failure, "ollama→claude", resolved: true);
+        // Teach the local model the working path. Only a CLEAN, short tool path is a reusable lesson — a big
+        // messy set isn't. De-dupes on exact text, so repeated identical rescues don't stack.
+        var path = _turnToolNames.Distinct().ToList();
+        if (path.Count is > 0 and <= 3)
+            memory?.AddCorrection(
+                $"For a request like \"{ShortenText(utterance)}\", use {string.Join(" then ", path)} — do it, don't stall.");
+    }
+
+    private static string ShortenText(string s) { s = s.Trim(); return s.Length <= 80 ? s : s[..80] + "…"; }
 
     private object BuildRequest(bool stream) => new
     {
@@ -252,10 +367,12 @@ public sealed class Brain(
         ["close_app"] = "Close a running app by name.",
         ["set_volume"] = "Set the system volume level (0-100) or mute.",
         ["media_control"] = "Play, pause, or skip media playback.",
-        ["get_system_stats"] = "Report CPU, memory, disk, and GPU usage.",
-        ["get_weather"] = "Get current weather and the forecast for the user's location. Use for ANY weather question.",
-        ["manage_schedule"] = "Add to or read the user's calendar/schedule of dated events.",
-        ["daily_briefing"] = "Give the day's briefing: weather, schedule, reminders.",
+        ["get_system_stats"] = "Report CPU, GPU, RAM load/temps and disk % free. NOT a breakdown of what's using disk.",
+        ["disk_usage"] = "Break down WHAT is using disk space: largest folders. Use for 'what's eating my disk', 'why is my drive full'.",
+        ["get_weather"] = "Current weather + forecast for the user's location. Use for ANY weather question (temperature, rain, this weekend).",
+        ["get_location"] = "Get Zach's CURRENT location (city/region) on your own — pinned town or IP. Use for 'where am I', or whenever you need his location. Never ask him.",
+        ["manage_schedule"] = "Add, read, CHANGE, move, or remove calendar/schedule events. Use for 'what's on my schedule', 'add X', 'my schedule is wrong', 'change/move X'.",
+        ["daily_briefing"] = "The FULL morning rundown (weather + schedule + reminders together). ONLY for 'brief me' / 'how's my day' — NOT a single weather or schedule question.",
         ["set_reminder"] = "Set a time-based reminder that fires later (e.g. 'remind me at 5pm').",
         ["list_reminders"] = "Show the user's reminders. Use for 'what reminders do I have', 'what am I supposed to remember'.",
         ["set_timer"] = "Start a countdown timer or alarm.",
@@ -270,6 +387,10 @@ public sealed class Brain(
         ["recall_skill"] = "Check for a SAVED how-to procedure. ALWAYS call this FIRST for any 'how do I…' question before answering from general knowledge.",
         ["recall_conversation"] = "Search PAST CONVERSATIONS for something discussed earlier.",
         ["record_correction"] = "When Zach corrects a mistake you made, save the LESSON so you never repeat it. Use for 'no', 'that's wrong', 'I meant…', 'not that'.",
+        // screen vs history — kept sharply distinct so "can you see my screen" never routes to the log
+        ["look_at_screen"] = "SEE and describe what is on the screen RIGHT NOW. Use for 'what's on my screen', 'can you see my screen', 'read this error'.",
+        ["query_history"] = "Answer about PAST activity from the log (what you did earlier, when). NOT for seeing the screen now.",
+        ["recent_actions"] = "List the last few actions AEGIS took. NOT for seeing the screen now.",
         // long-tail (surfaced by the RAG router when relevant) — crisp one-liners so they read distinctly
         ["track_habit"] = "Log or check a HEALTH HABIT: water, meds, exercise, sleep. Use for 'I drank water', 'took my meds', 'water streak'.",
         ["track_finances"] = "Track BILLS and SPENDING. Use for 'what bills are due', 'what did I spend on X', 'log $40 groceries'.",
@@ -294,7 +415,8 @@ public sealed class Brain(
         ["code"] = "Understand, search, build, or test CODE in a known repo. Use for 'build/test/look at the code'.",
         ["dev_command"] = "Run git status / build / test on a known repo.",
         ["edit_file"] = "Make a surgical edit to a file: replace exact text with new text.",
-        ["write_file"] = "Create or overwrite a file with new content.",
+        ["write_file"] = "Create or overwrite a RAW text/code file with exact content at a path (for code/config, not composed documents).",
+        ["write_document"] = "WRITE a composed deliverable: a Word paper/letter/report/essay, an Excel spreadsheet/table, notes, a list, or an EMAIL draft. Use for 'write me a paper/letter/notes/list on X', 'make a spreadsheet of X', 'draft an email to X'. You compose the content, it saves the right file type.",
         ["read_file"] = "Read a text or code file's contents by path.",
         ["locate_file"] = "Find a file's absolute path by name (to then read/edit it).",
         ["list_directory"] = "List the files and folders in a directory.",
@@ -311,7 +433,7 @@ public sealed class Brain(
 
     private object[] BuildTools()
     {
-        var local = client.IsLocal;
+        var local = Send.IsLocal; // reflects the CURRENT send client — a Claude rescue gets the full set
         // Local: the RAG-retrieved top tools for this turn if we have them, else the static curated set.
         var allow = local ? (_turnLocalTools ?? LocalTools) : null;
         var list = new List<object>();

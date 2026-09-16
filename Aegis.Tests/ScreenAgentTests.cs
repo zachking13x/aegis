@@ -75,7 +75,8 @@ public class ScreenAgentTests : IDisposable
         Assert.True(s.IsLive);
         Assert.Equal("fill the form", s.Goal);
         Assert.Equal(5, s.StepsRemaining);
-        Assert.Contains("Approved", reply);
+        Assert.Contains("approved", reply, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("look_at_screen", reply); // the result orders the model to CONTINUE driving the task
     }
 
     [Fact]

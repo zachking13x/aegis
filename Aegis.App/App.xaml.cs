@@ -150,6 +150,12 @@ public partial class App : Application
         _services.Theme.Changed += t => Dispatcher.Invoke(() => _statusOverlay?.ApplyTheme(t));
         if (_settings.StatusOverlayVisible) _statusOverlay.Show();
 
+        // "Watch it work": the screen agent streams each step (start/look/act/gate/done); show it live on the
+        // always-on-top pill so Zach can watch the autonomous task progress in real time (events arrive on a
+        // tool thread — marshal to the UI).
+        _services.ScreenSession.Activity += a =>
+            _statusOverlay?.Dispatcher.InvokeAsync(() => _statusOverlay!.ShowScreenActivity(a));
+
         // TASK-C1: the cockpit is the home base — radial dashboard + Chat/Diagnostics/Voice.
         _cockpitWindow = new CockpitWindow(_services, this, _settings, () => _settings.Save());
         MainWindow = _cockpitWindow;

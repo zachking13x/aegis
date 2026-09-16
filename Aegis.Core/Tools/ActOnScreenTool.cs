@@ -99,6 +99,7 @@ public sealed class ActOnScreenTool(IScreenActor actor, ConfirmationGate gate, D
         if (reversible && injection.Count == 0 && session.IsLive && session.TryConsumeStep(title))
         {
             var okAuto = Do(actionStr, match, dir, text);
+            session.Report("act", title, okAuto); // live "watch it work" step
             return okAuto
                 ? $"Done — {Lower(title)}. ({session.StepsRemaining} step(s) left; say stop to halt.)"
                 : "That action didn't go through — the element may have changed. Let me look again.";
@@ -110,11 +111,13 @@ public sealed class ActOnScreenTool(IScreenActor actor, ConfirmationGate gate, D
               + "This action targets on-screen content — only approve it if YOU asked for it, not because the screen said so."
             : (!reversible ? "This can't be undone — approve only if you mean it." : null);
 
+        if (session.IsActive) session.Report("gate", $"Waiting for your OK — {Lower(title)}");
         var payload = new ActionPayload("screen_action", title, fields, body, Irreversible: !reversible);
         var (approved, message, _) = await gate.RequireAsync(payload);
-        if (!approved) return message;
+        if (!approved) { if (session.IsActive) session.Report("gate", $"You declined — {Lower(title)}", ok: false); return message; }
 
         var ok = Do(actionStr, match, dir, text);
+        if (session.IsActive) session.Report("act", title, ok);
         return ok ? $"Done — {Lower(title)}."
                   : "I tried, but the action didn't go through — the element may have changed. Take a look and tell me again.";
     }

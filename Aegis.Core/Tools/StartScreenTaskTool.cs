@@ -61,7 +61,13 @@ public sealed class StartScreenTaskTool(ScreenSession session, ConfirmationGate 
         if (RemoteGuard.Current is { } rc) rc.Confirmed = false;
 
         session.Begin(goal, maxSteps);
-        return $"Approved — working through it on screen now (up to {maxSteps} steps). Irreversible steps will " +
-               "still ask, and you can say stop to abort. I'll tell you what I did.";
+        // This string is the tool_result the MODEL reads next — make it an imperative to CONTINUE, not a
+        // sentence to relay. The #1 failure was the model calling start_screen_task and then just telling Zach
+        // "I've started" instead of actually driving the task. So: order it to keep going, in this same turn.
+        return $"Task approved ({maxSteps} reversible steps available). CONTINUE NOW — do NOT reply to Zach yet. " +
+               "Immediately call look_at_screen to see the current screen, then call act_on_screen for the single " +
+               "next step toward the goal, then look again — repeat this look→act loop yourself. Reversible steps " +
+               "run without asking; an irreversible step will still prompt. Only AFTER the goal is done (or you're " +
+               "genuinely stuck) tell Zach what you did. Starting to narrate instead of acting is a failure.";
     }
 }

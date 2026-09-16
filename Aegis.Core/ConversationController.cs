@@ -208,6 +208,13 @@ public sealed class ConversationController : IDisposable
             _diag?.RecordTurn("remote", routed: false, null, null, null, watch.ElapsedMilliseconds, ok: false);
             return new RemoteResult(ex.Message, false, null);
         }
+        catch (Exception ex)
+        {
+            // Never leak a raw 500 to the phone — fail gracefully with the reason. (Broadened from
+            // AnthropicApiException so a local-brain/tool hiccup mid-task returns a message, not a crash page.)
+            _diag?.RecordTurn("remote", routed: false, null, null, null, watch.ElapsedMilliseconds, ok: false);
+            return new RemoteResult($"That one hit a snag: {ex.Message}", false, null);
+        }
         finally
         {
             _turnGate.Release();

@@ -4,7 +4,7 @@ A Jarvis-class desktop assistant for Windows. Voice + phone + dashboard, with a 
 spine that gates every harmful or outward action.
 
 > Keep this file current: update it whenever a feature is added, changed, or removed.
-> Last updated: 2026-09-14.
+> Last updated: 2026-09-16.
 
 ---
 
@@ -30,6 +30,9 @@ spine that gates every harmful or outward action.
 - **Open websites** — default browser, taught aliases ("my repo"), bare domains.
 - **Web lookup** — searches and *tells* you the answer aloud, not just opening a tab.
 - **Volume / media** — set/raise/lower/mute, play-pause/next/prev.
+- **Disk breakdown** — "what's eating my disk?" reports each drive's used/free **and the biggest folders**
+  under your profile (Downloads, caches, `.ollama`, `source`…), not just a percentage — so you know what to
+  clear. Read-only, time-bounded, and skips locked folders/junctions so it never hangs.
 - **Close / restart apps** — graceful with honest reporting; force-kill needs confirmation.
 - **Power** — sleep/restart/shutdown/hibernate, with optional countdown + "cancel" — all gated.
 - **Window snapping** — left/right/maximize/minimize.
@@ -41,8 +44,15 @@ spine that gates every harmful or outward action.
 - **Open & edit a file by name — from the phone too** — "open the notes file on my computer and add a line
   about X," "fix the typo in my cover letter." AEGIS finds the file, reads it, and makes a surgical edit; on
   the phone you approve the change with a tap. Nothing changes without your yes.
-- **Write me a document** — "write me a paper/letter/notes on X" → AEGIS composes the whole thing and saves
-  it as a real file in your Documents, then tells you where. Content creation, no friction.
+- **Write me any document** — "write me a paper/letter/report on X", "make me a spreadsheet of X", "write up
+  notes", "make a checklist", "draft an email to X." AEGIS composes the whole thing and saves it in your
+  Documents as the **right real file type** — a genuine Word **.docx** for papers/letters, a genuine Excel
+  **.xlsx** for spreadsheets/tables, **.md** for notes/lists, **.txt** for plain text — then tells you where.
+  Real Office files, generated fully **locally** (no cloud, no Office install needed). One-tap approve like any
+  file write.
+- **Draft an email** — "draft an email to Dana about the invoice" → AEGIS writes it, saves a draft, and opens a
+  **compose window ready to send**. It's honest that it can't *send* for you (no inbox connected) — you review
+  and hit Send.
 - **File read/write/delete** — read broadly; writes/edits/deletes are gated, deletes go to the Recycle Bin,
   protected paths blocked.
 - **Clipboard capture** — "remember this" saves it; "what did I copy?" lists recent captures.
@@ -154,6 +164,23 @@ spine that gates every harmful or outward action.
   consistently opening something new, it *offers once* to add it to the routine (never edits silently, and
   say no to mute that suggestion). Boot learning now records reliably every logon (Fast-Startup-proof).
 - **Proactive recall** — optional, fact-based suggestions (off by default).
+- **Always knows where you are** — AEGIS pulls your location on its own (your pinned home town, or coarse IP
+  location) and keeps it in view every turn, so it never asks "where are you?" — ask "where am I?" or just let
+  it use your location for whatever you need. No permission prompt, no key.
+
+## Brains — local-first, Claude as a backup that teaches
+- **Swappable brain** — runs on a **local model (Ollama, free, on-device)** by default, or **Claude** if you
+  choose (tray → Brain). The visuals, voice, memory, and all tools are identical either way.
+- **Focused tool routing (local)** — a small local model drowns in ~100 tools, so each turn a lightweight
+  retriever surfaces just the handful relevant to what you asked (plus a small always-on core), each with a
+  crisp one-line description. That's what lets the 14B pick the right tool instead of guessing.
+- **Correction lessons** — when you correct a mistake ("no, I meant…", "not that"), AEGIS saves the **lesson**
+  and shows it at the top of every future turn so it won't repeat the slip. Visible in the KNOWS tab.
+- **Self-fixing loop** — when a local turn genuinely fails (spirals, or every tool call errors), AEGIS logs it
+  and, **as a last resort, retries that one request on Claude** — then saves the working tool path as a lesson,
+  so the local model takes the right route next time and needs Claude *less* over time. It never falls back
+  mid screen-task (real clicks can't be replayed) or when you're over the daily budget. The **SELF-FIXING LOG**
+  in the KNOWS tab shows what tripped it up and whether it recovered.
 
 ## Reliability & your data
 - **What AEGIS knows about you** — a **KNOWS tab** (and tray → "What AEGIS knows…") shows, in one honest
@@ -194,7 +221,8 @@ spine that gates every harmful or outward action.
   **Word (.docx) and Excel (.xlsx)** — invoices, shipping reports, product docs, spreadsheets. Fully local,
   read-only, and document text is treated as untrusted data (a planted instruction is flagged, never obeyed).
   *(PDFs aren't parsed yet — it says so rather than guessing.)*
-- **Email is not connected** — AEGIS has no inbox access and won't pretend to; that's future account work.
+- **Email — drafts, doesn't send** — AEGIS can write an email and open a ready-to-send compose window, but it
+  has no inbox access and won't pretend to send or read mail on its own; auto-send/read is future account work.
 - Everything here lives in the local memory DB, so it's covered by the **automatic backups**, shows up in the
   **KNOWS** tab, and reversible edits go through **undo**.
 
@@ -218,6 +246,10 @@ spine that gates every harmful or outward action.
   Bounded by a step budget, a 10-minute expiry, and the turn it was approved in; say "stop" to abort.
 - **Works from the phone too** (a tap approves the task; irreversible steps still ask), and it **learns** — a
   reusable on-screen procedure gets saved as a skill so next time is faster.
+- **Watch it work** — while it runs an autonomous task, the always-on-top status pill shows each step live
+  (▶ starting · 👁 looking · • clicked/typed · ⏸ waiting for your OK), so you can watch it drive the task in
+  real time instead of wondering. The actions land on the window in front of you, so you see them happen; if the
+  pill was hidden it pops up for the task and tucks away when it's done.
 
 ## Themes (switchable living looks)
 - **Nine themes** — Cyberpunk (default cyan), Deep Wild / Treeline / Canopy (green forest, each distinct),
@@ -301,7 +333,9 @@ across the cockpit, chrome, and theme cards.
   reliability; auto Wi-Fi presence detection (router-blocked, phone-sleep false reads) and true speaker
   recognition (Anna's voice vs Zach's) are separate, bigger features that can feed the same arrival behaviors later.
 - **Audio-output device switching** — deferred.
-- **Account OAuth** — Outlook email + live Store analytics (needs a dedicated Entra tenant).
+- **Account OAuth** — *reading* an inbox and *sending* email on your behalf, plus live Store analytics (needs a
+  dedicated Entra tenant). Note: AEGIS can already **draft** an email and open a ready-to-send compose window —
+  only auto-read/auto-send is deferred.
 - **Cockpit Modes panel (visual)** — modes are voice/tool editable now; a visual panel is a later polish.
 - **Screen actions — riskier tiers (deliberately not built):** typing / form-filling / submitting,
   destructive or irreversible actions, continuous/background watching, batched sequence approval, and

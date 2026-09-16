@@ -38,6 +38,15 @@ public partial class KnowledgeView : UserControl
             corrections.Select(c => ("•", c.Lesson)).ToList(),
             "Nothing yet. When you correct a mistake, I save the lesson so I don't make it again.");
 
+        // Self-fixing log: turns AEGIS struggled on and whether it recovered (a ✓ = a last-resort Claude
+        // retry pulled it off and a lesson was saved so the local model won't need help next time).
+        var issues = _memory.GetIssues(12);
+        Section("SELF-FIXING LOG", "problems I hit — and whether I recovered",
+            issues.Select(i => (
+                (i.Resolved ? "✓ " : "• ") + (i.Request.Length > 0 ? Shorten(i.Request) : "(a turn)"),
+                i.Failure)).ToList(),
+            "Nothing logged. When a task trips me up, I record it here and try to learn the fix.");
+
         // Facts AEGIS has remembered about you.
         var prefs = _memory.GetPreferences();
         Section("FACTS I REMEMBER", "say \"forget …\" to drop one",
