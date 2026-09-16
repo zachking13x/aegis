@@ -122,6 +122,7 @@ public partial class App : Application
 
         _settings = Settings.Load();
         Aegis.Core.Audio.AudioOutput.DeviceId = _settings.OutputDeviceId; // speaker AEGIS talks through
+        if (_settings.Brain == "ollama") System.Threading.Tasks.Task.Run(EnsureOllamaRunning); // local brain needs its server
 
         // One-time switch to the green Command Deck theme so the cockpit sub-views + phone match the home
         // deck. A different theme can still be chosen afterwards in Settings (this only runs once).
@@ -1332,10 +1333,33 @@ public partial class App : Application
         }
     }
 
+    // AEGIS's local brain needs the Ollama server. If it isn't up (login item hasn't fired, or it crashed),
+    // start it ourselves so the brain never dead-ends on "Ollama not reachable".
+    private static void EnsureOllamaRunning()
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            http.GetAsync("http://localhost:11434/api/tags").GetAwaiter().GetResult();
+            return; // reachable — nothing to do
+        }
+        catch { /* not reachable — start it below */ }
+        try
+        {
+            var exe = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Programs", "Ollama", "ollama app.exe");
+            if (System.IO.File.Exists(exe))
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+        }
+        catch { /* best effort */ }
+    }
+
     private void SetBrain(string which, WpfMenuItem on, WpfMenuItem off)
     {
         try
         {
+            if (which == "ollama") System.Threading.Tasks.Task.Run(EnsureOllamaRunning);
             var label = _services!.SwitchBrain(which, _settings.OllamaModel, _settings.OllamaUrl);
             _settings.Brain = which;
             _settings.Save();

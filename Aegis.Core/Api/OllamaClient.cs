@@ -203,6 +203,16 @@ public sealed class OllamaClient : IModelClient
             }
         }
 
+        // Fallback: some local models (especially coder models) emit a tool call as TEXT content instead of a
+        // structured tool_calls entry. If there were no structured calls but the content IS a JSON {name,
+        // arguments} object, honor it so the tool still runs.
+        if (!hasTools && TryParseTextToolCall(text) is { } textCall)
+        {
+            blocks.Clear(); // the content WAS the call, not prose
+            blocks.Add(Block(new { type = "tool_use", id = "ollama_0", name = textCall.Name, input = textCall.Args }));
+            hasTools = true;
+        }
+
         // An assistant turn must carry content; if Ollama returned nothing usable, add an empty text block.
         if (blocks.Count == 0) blocks.Add(Block(new { type = "text", text = "" }));
 
@@ -220,6 +230,35 @@ public sealed class OllamaClient : IModelClient
     }
 
     private static JsonElement Block(object o) => JsonSerializer.SerializeToElement(o);
+
+    // Recognize a tool call emitted as text: a bare JSON object {"name": "...", "arguments": {...}} (or
+    // "parameters"), optionally wrapped in a ```json fence. Returns null if the text isn't exactly that.
+    internal static (string Name, JsonElement Args)? TryParseTextToolCall(string text)
+    {
+        var t = (text ?? "").Trim();
+        if (t.StartsWith("```"))
+        {
+            var nl = t.IndexOf('\n');
+            if (nl > 0) t = t[(nl + 1)..];
+            if (t.EndsWith("```")) t = t[..^3];
+            t = t.Trim();
+        }
+        if (t.Length < 2 || t[0] != '{' || t[^1] != '}') return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(t);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String) return null;
+            var name = n.GetString()!;
+            JsonElement args;
+            if (root.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object) args = a.Clone();
+            else if (root.TryGetProperty("parameters", out var p) && p.ValueKind == JsonValueKind.Object) args = p.Clone();
+            else args = JsonSerializer.Deserialize<JsonElement>("{}");
+            return (name, args);
+        }
+        catch { return null; }
+    }
 
     private static string ExtractError(string body, string model)
     {

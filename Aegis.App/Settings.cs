@@ -28,6 +28,8 @@ public sealed class Settings
     // Brain backend: "ollama" (local, free — the default) or "claude" (cloud, opt-in). OllamaModel is the tag.
     public string Brain { get; set; } = "ollama";
     public string OllamaModel { get; set; } = "qwen2.5:14b";
+    public string OllamaCoderModel { get; set; } = "qwen2.5-coder:7b"; // coder model (installed)
+    public bool UseCoderModel { get; set; } = false; // route coding turns to the coder model (off: 7B loops; general handles it)
     public string OllamaVisionModel { get; set; } = "qwen2.5vl:7b"; // local eyes for look_at_screen in Ollama mode
     public string OllamaEmbedModel { get; set; } = "nomic-embed-text"; // RAG tool-router embeddings (local)
     public string OllamaUrl { get; set; } = "http://localhost:11434";

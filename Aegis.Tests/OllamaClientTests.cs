@@ -110,4 +110,24 @@ public class OllamaClientTests
         var resp = OllamaClient.FromOllamaResponse("""{ "message": { "role":"assistant", "content":"" }, "done":true }""");
         Assert.NotEmpty(resp.Content);   // an assistant turn must carry content
     }
+
+    [Fact]
+    public void A_tool_call_emitted_as_TEXT_is_recovered_as_a_tool_use()
+    {
+        // Coder/small models sometimes print the call as content instead of using tool_calls.
+        var body = """{ "message": { "role":"assistant", "content":"{\"name\": \"code\", \"arguments\": {\"action\": \"overview\", \"project\": \"aegis\"}}" }, "done":true }""";
+        var resp = OllamaClient.FromOllamaResponse(body);
+        Assert.Equal("tool_use", resp.StopReason);
+        var tool = resp.Content.Single(b => b.GetProperty("type").GetString() == "tool_use");
+        Assert.Equal("code", tool.GetProperty("name").GetString());
+        Assert.Equal("overview", tool.GetProperty("input").GetProperty("action").GetString());
+    }
+
+    [Theory]
+    [InlineData("just a normal sentence")]
+    [InlineData("{ \"not\": \"a tool call\" }")]
+    public void Plain_text_is_not_mistaken_for_a_tool_call(string content)
+    {
+        Assert.Null(OllamaClient.TryParseTextToolCall(content));
+    }
 }

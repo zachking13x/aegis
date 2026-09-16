@@ -19,6 +19,7 @@ public sealed class AegisServices : IDisposable
     public UsageLogger Usage { get; }
     public SpendGuard Guard { get; }
     private readonly AnthropicClient _anthropic;
+    private readonly Aegis.Core.Api.OllamaRoutingClient _localBrain; // general + coder, routed by task
     public Aegis.Core.Api.SwitchableModelClient ModelClient { get; }
     public Aegis.Core.Screen.ScreenSession ScreenSession { get; } = new();
     public Brain Brain { get; }
@@ -86,10 +87,15 @@ public sealed class AegisServices : IDisposable
         Usage = new UsageLogger(AegisPaths.DataDir);
         Guard = new SpendGuard(Usage);
         _anthropic = new AnthropicClient(apiKey, Usage);
+        // Local brain = general model + coder model, routed by task (coding turns → the coder).
+        _localBrain = new Aegis.Core.Api.OllamaRoutingClient(
+            new OllamaClient(settings.OllamaModel, settings.OllamaUrl),
+            new OllamaClient(settings.OllamaCoderModel, settings.OllamaUrl),
+            routeCoding: settings.UseCoderModel);
         // Swappable brain: Claude (cloud) or Ollama (local, free). Starts on the saved choice; tray toggles it.
         ModelClient = new SwitchableModelClient(_anthropic);
         if (settings.Brain == "ollama")
-            ModelClient.Use(new OllamaClient(settings.OllamaModel, settings.OllamaUrl));
+            ModelClient.Use(_localBrain);
         var client = ModelClient;
 
         Theme = new Theming.ThemeManager(settings.ThemeId); // applies the saved theme's palette before windows render
@@ -320,10 +326,7 @@ public sealed class AegisServices : IDisposable
     /// <summary>Switch the brain backend live. which = "claude" | "ollama". Returns the new active label.</summary>
     public string SwitchBrain(string which, string ollamaModel, string ollamaUrl)
     {
-        if (which == "ollama")
-            ModelClient.Use(new Aegis.Core.Api.OllamaClient(ollamaModel, ollamaUrl));
-        else
-            ModelClient.Use(_anthropic);
+        ModelClient.Use(which == "ollama" ? _localBrain : _anthropic); // local = general+coder routed by task
         return ModelClient.Label;
     }
 
