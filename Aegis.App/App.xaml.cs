@@ -723,7 +723,12 @@ public partial class App : Application
     // /command are relative so the query doesn't affect them.
     private const string PageVersion = "7"; // + phone Stop button (barge-in)
     private string RemoteUrl =>
-        $"http://{TailnetHost()}:{_settings.RemotePort}/?v={PageVersion}#{_remoteToken}";
+        $"http://{RemoteHost()}:{_settings.RemotePort}/?v={PageVersion}#{_remoteToken}";
+
+    // With home-network access on, pair new devices over the LAN (a Fire tablet can't reach the tailnet IP);
+    // otherwise use the tailnet host. The phone that's already paired keeps its stored token either way.
+    private string RemoteHost() =>
+        _settings.AllowLanAccess && LocalLanIp() is { } lan ? lan : TailnetHost();
 
     // TASK-19R: the QR host must be reachable from the phone over the tunnel. The bare
     // Windows machine name does NOT resolve on cellular — use the Tailscale 100.x address
