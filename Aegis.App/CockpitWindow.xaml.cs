@@ -123,6 +123,7 @@ public partial class CockpitWindow : Window
             onCalendar: () => ShowView(View.Schedule),
             onFiles: () => ShowView(View.Files),
             onKnowledge: () => ShowView(View.Knowledge),
+            onVoice: () => ShowView(View.Voice),
             onSettings: () => ShowView(View.Theme),
             minimize: () => WindowState = WindowState.Minimized,
             maximizeToggle: () => Monitors.FillWindow(this, Monitors.ContainingWindow(this)),

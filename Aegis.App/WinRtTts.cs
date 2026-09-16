@@ -53,7 +53,7 @@ public sealed class WinRtTts : ITtsEngine
                 var meter = new MeteringSampleProvider(reader.ToSampleProvider(), samplesPerNotification: reader.WaveFormat.SampleRate / 10);
                 meter.StreamVolume += (_, e) => Amplitude?.Invoke(Math.Min(1f, e.MaxSampleValues.Max() * 1.4f));
 
-                using var output = new WasapiOut(AudioClientShareMode.Shared, 80);
+                using var output = Aegis.Core.Audio.AudioOutput.Create(80);
                 output.Init(meter);
                 if (!playing) { playing = true; SpeakingStarted?.Invoke(); }
                 output.Play();

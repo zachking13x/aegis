@@ -40,7 +40,7 @@ public sealed class PiperTts : ITtsEngine
         var meter = new MeteringSampleProvider(buffer.ToSampleProvider(), samplesPerNotification: _format.SampleRate / 10);
         meter.StreamVolume += (_, e) => Amplitude?.Invoke(Math.Min(1f, e.MaxSampleValues.Max() * 1.4f));
 
-        using var output = new WasapiOut(AudioClientShareMode.Shared, 80);
+        using var output = Aegis.Core.Audio.AudioOutput.Create(80);
         output.Init(meter);
         var playing = false;
 

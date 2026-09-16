@@ -7,6 +7,7 @@ namespace Aegis.App;
 public sealed class Settings
 {
     public string? MicDeviceId { get; set; }
+    public string? OutputDeviceId { get; set; } // speaker/output AEGIS talks through; null = system default
     public bool WakeWordEnabled { get; set; }
     public bool HudVisible { get; set; } = true;
     public string HudCorner { get; set; } = "BottomRight"; // TASK-34: persisted anchor

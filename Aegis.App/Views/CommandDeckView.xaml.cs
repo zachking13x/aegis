@@ -111,14 +111,15 @@ public partial class CommandDeckView : UserControl
 
     public void Bind(CockpitMetrics metrics, ConversationController controller, MemoryStore memory,
         ConversationStore conversation, Settings settings, Func<string, Task> submitCommand,
-        Action onHome, Action onChat, Action onCalendar, Action onFiles, Action onKnowledge, Action onSettings,
+        Action onHome, Action onChat, Action onCalendar, Action onFiles, Action onKnowledge, Action onVoice, Action onSettings,
         Action minimize, Action maximizeToggle, Action close, Action drag)
     {
         _metrics = metrics; _controller = controller; _memory = memory;
         _conversation = conversation; _settings = settings; _submit = submitCommand;
         _min = minimize; _max = maximizeToggle; _close = close; _drag = drag; _home = onHome;
         _navActions["home"] = onHome; _navActions["chat"] = onChat; _navActions["calendar"] = onCalendar;
-        _navActions["files"] = onFiles; _navActions["knowledge"] = onKnowledge; _navActions["settings"] = onSettings;
+        _navActions["files"] = onFiles; _navActions["knowledge"] = onKnowledge;
+        _navActions["voice"] = onVoice; _navActions["settings"] = onSettings;
 
         metrics.Updated += s => Dispatcher.Invoke(() => OnUpdated(s));
         if (metrics.Last is { } last) OnUpdated(last);
@@ -149,7 +150,7 @@ public partial class CommandDeckView : UserControl
         (string key, string glyph, string label)[] items =
         {
             ("home", "", "Home"), ("chat", "", "Chat"), ("calendar", "", "Calendar"),
-            ("files", "", "Files"), ("knowledge", "", "Knowledge"), ("settings", "", "Settings"),
+            ("files", "", "Files"), ("knowledge", "", "Knowledge"), ("voice", "", "Voice"), ("settings", "", "Settings"),
         };
         foreach (var (key, glyph, label) in items)
         {

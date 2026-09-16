@@ -27,6 +27,14 @@
                            Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,16" />
                 <Border Height="1" Background="#13202C" Margin="0,0,0,16" />
 
+                <!-- Output device: which speaker/headset AEGIS talks through (persists; applies to all engines) -->
+                <TextBlock Text="SPEAKER (OUTPUT)" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
+                <ComboBox x:Name="OutBox" Width="340" HorizontalAlignment="Left"
+                          Style="{StaticResource DarkCombo}" SelectionChanged="OnOutputChanged" />
+                <TextBlock x:Name="OutHint" Text="device AEGIS speaks through"
+                           Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,16" />
+                <Border Height="1" Background="#13202C" Margin="0,0,0,16" />
+
                 <TextBlock Text="ENGINE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
                 <ComboBox x:Name="EngineBox" Width="300" HorizontalAlignment="Left"
                           Style="{StaticResource DarkCombo}" SelectionChanged="OnEngineChanged">

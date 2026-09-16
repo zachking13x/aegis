@@ -31,6 +31,7 @@ public partial class VoiceView : UserControl
         _tts = tts; _controller = controller; _mic = mic; _settings = settings; _save = save;
 
         PopulateMics();
+        PopulateOutputs();
 
         // VOICE-B: every installed Windows voice (WinRT), not just the two legacy desktop ones.
         var winVoices = Aegis.App.WinRtTts.AllVoiceNames();
@@ -84,6 +85,34 @@ public partial class VoiceView : UserControl
         _save?.Invoke();
         _mic.SetDevice(id); // restarts capture if it was running — takes effect immediately
         MicHint.Text = "switched — wake word + commands now use this mic";
+    }
+
+    // Output/speaker picker: lists every render device (+ "system default"), select saved, apply live.
+    private bool _outLoaded;
+    private void PopulateOutputs()
+    {
+        _outLoaded = false;
+        OutBox.Items.Clear();
+        OutBox.Items.Add(new ComboBoxItem { Content = "System default", Tag = null });
+        ComboBoxItem? toSelect = null;
+        foreach (var (id, name) in Aegis.Core.Audio.AudioOutput.ListDevices())
+        {
+            var item = new ComboBoxItem { Content = name, Tag = id };
+            OutBox.Items.Add(item);
+            if (id == _settings!.OutputDeviceId) toSelect = item;
+        }
+        OutBox.SelectedItem = toSelect ?? OutBox.Items[0];
+        _outLoaded = true;
+    }
+
+    private void OnOutputChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_outLoaded || _settings is null) return;
+        var id = (OutBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        _settings.OutputDeviceId = id;
+        Aegis.Core.Audio.AudioOutput.DeviceId = id; // next spoken reply uses it
+        _save?.Invoke();
+        OutHint.Text = "switched — AEGIS now speaks through this device";
     }
 
     private void UpdateListenLabels()

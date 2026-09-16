@@ -42,7 +42,7 @@ public sealed class ElevenLabsTts : ITtsEngine, IDisposable
         meter.StreamVolume += (_, e) =>
             Amplitude?.Invoke(Math.Min(1f, e.MaxSampleValues.Max() * 1.4f));
 
-        using var output = new WasapiOut(AudioClientShareMode.Shared, 60);
+        using var output = Aegis.Core.Audio.AudioOutput.Create(60);
         output.Init(meter);
         var playing = false;
 

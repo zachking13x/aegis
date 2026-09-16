@@ -92,7 +92,7 @@ public sealed class WindowsTts : ITtsEngine, IDisposable
         meter.StreamVolume += (_, e) =>
             Amplitude?.Invoke(Math.Min(1f, e.MaxSampleValues.Max() * 1.4f));
 
-        using var output = new WasapiOut(AudioClientShareMode.Shared, 60);
+        using var output = Aegis.Core.Audio.AudioOutput.Create(60);
         output.Init(meter);
 
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

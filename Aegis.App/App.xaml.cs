@@ -121,6 +121,7 @@ public partial class App : Application
         catch (Exception ex) { Log("restore-apply failed: " + ex); }
 
         _settings = Settings.Load();
+        Aegis.Core.Audio.AudioOutput.DeviceId = _settings.OutputDeviceId; // speaker AEGIS talks through
 
         // One-time switch to the green Command Deck theme so the cockpit sub-views + phone match the home
         // deck. A different theme can still be chosen afterwards in Settings (this only runs once).
