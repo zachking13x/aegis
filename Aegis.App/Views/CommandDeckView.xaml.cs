@@ -888,7 +888,9 @@ window.setEnergy=function(v){ eTarget=Math.max(0,Math.min(1,+v||0)); };
 function frame(){
  t++; resizeIfNeeded(); energy+=(eTarget-energy)*0.05;
  const cx=W/2, cy=H/2, S=Math.min(W,H)*0.19; // sphere radius in px
- const ay=t*0.0022*(1+energy*1.5), ax=0.42;
+ // Slow, calm rotation. When AEGIS is active the liveliness comes from the core PULSING (brightness/size),
+ // not a fast spin — so energy barely nudges the rotation. Keeps the look, reads like a gentle wavelength.
+ const ay=t*0.0015*(1+energy*0.15), ax=0.42;
  oc.clearRect(0,0,W,H); oc.globalCompositeOperation='lighter';
  // rotate sphere pts
  const P=pts.map(p=>rotXYZ(p,ax,ay,0));
@@ -898,7 +900,7 @@ function frame(){
  // sphere points
  for(const a of P){const al=0.10+0.55*((a[2]+1)/2);const r=0.6+1.0*((a[2]+1)/2);oc.fillStyle=col(G,al);oc.beginPath();oc.arc(cx+a[0]*S,cy+a[1]*S,r,0,7);oc.fill();}
  // core (pulsing radial)
- const pr=S*(0.62+0.05*Math.sin(t*0.05)+energy*0.14);
+ const pr=S*(0.62+(0.05+energy*0.07)*Math.sin(t*0.05)+energy*0.08); // deeper "breathing" when active
  const cg=oc.createRadialGradient(cx,cy,0,cx,cy,pr);
  cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.55+energy*0.30));cg.addColorStop(0.75,col(G,0.12+energy*0.12));cg.addColorStop(1,col(G,0));
  oc.fillStyle=cg;oc.beginPath();oc.arc(cx,cy,pr,0,7);oc.fill();

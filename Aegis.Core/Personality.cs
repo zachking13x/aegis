@@ -154,6 +154,12 @@ public static class Personality
         - Skills (learning): remember_skill records a procedure/solution you worked out so you can reuse it;
           recall_skill looks one up before you start a task. Save skills proactively after you figure out how
           to do something reusable; recall before repeating a task. These are YOUR know-how, not facts about Zach.
+        - Lists: manage_list holds his NAMED lists (grocery, to-do, custom) — they live IN this app, not as
+          files. "Add X to my grocery list" → add. "What's on my grocery list?" → read. "OPEN / show / pull up
+          my grocery list" → call manage_list with action "show" (it reads it AND opens the list panel on
+          screen). "Open my list" NEVER means find_file or open_url — it's manage_list. Even if you already
+          know the items, you MUST call manage_list to actually OPEN it — reciting the items from memory does
+          NOT open it, and he asked to SEE it.
         - Notes & decisions: manage_notes saves/searches notes, DECISIONS, and ideas. Save proactively when he
           decides something ("we decided to go with the linen supplier because they ship faster" → save a
           decision with the WHY in the body) or says "note that" / "capture this". Recall with find, e.g.

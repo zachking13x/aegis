@@ -22,9 +22,8 @@ public sealed class LookAtScreenTool : ITool
     private readonly Func<int> _dailyCap;
     private readonly Screen.ScreenSession? _session;
 
-    // Vision comes from a Func so it tracks the active brain: Claude's eyes on Claude, the local Ollama
-    // vision model on Ollama — so with Claude off entirely, look_at_screen still works on-device.
-    // The optional session lets an autonomous task surface a live "looking at the screen" step so Zach can
+    // Vision comes from a Func (a seam kept from the swappable-brain days); it now always resolves to Claude's
+    // eyes. The optional session lets an autonomous task surface a live "looking at the screen" step so Zach can
     // watch it work.
     public LookAtScreenTool(Func<IVisionClient> vision, DiagnosticsStore diag, Func<int?, byte[]?> capture,
         Func<int> dailyCap, Screen.ScreenSession? session = null)

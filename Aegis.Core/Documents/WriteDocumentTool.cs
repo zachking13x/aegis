@@ -14,7 +14,7 @@ namespace Aegis.Core.Documents;
 /// opens a ready-to-send compose window. GATED like every disk write (one-tap approve). Fully local; the only
 /// thing it can't do is actually SEND an email (no inbox connected) — it drafts + opens the compose window.
 /// </summary>
-public sealed class WriteDocumentTool(ConfirmationGate gate) : ITool
+public sealed class WriteDocumentTool(ConfirmationGate gate, Aegis.Core.Memory.MemoryStore? memory = null) : ITool
 {
     public string Name => "write_document";
 
@@ -109,6 +109,9 @@ public sealed class WriteDocumentTool(ConfirmationGate gate) : ITool
         }
         catch (Exception ex) { return $"Couldn't write it: {ex.Message}"; }
 
+        // Remember what we made so Zach can pull it up later (KNOWS tab → "Documents I made").
+        memory?.RecordDocument(path, title, isEmail ? "email" : (kind.Length > 0 ? kind : format));
+
         // Email: also open a ready-to-send compose window (never sends). Best-effort — a saved draft is the
         // guarantee; the compose window is the convenience.
         if (isEmail && to.Length > 0 && content.Length <= 1800)
@@ -121,7 +124,15 @@ public sealed class WriteDocumentTool(ConfirmationGate gate) : ITool
         if (isEmail)
             return $"Saved the email draft at {path}. It's long, so I didn't open a compose window — copy it in when you're ready. (I can't send email myself.)";
 
-        return $"Wrote it to {path}.";
+        // Open the document so Zach can SEE it right away — "make me a X" should hand him something to read,
+        // not just a path. Best-effort; the file is saved regardless of whether it opens.
+        return TryOpen(path) ? $"Wrote it to {path} and opened it." : $"Wrote it to {path}.";
+    }
+
+    private static bool TryOpen(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); return true; }
+        catch { return false; }
     }
 
     // paper/letter/etc → docx; spreadsheet/table → xlsx; notes/list → md; email/text → txt; else md.

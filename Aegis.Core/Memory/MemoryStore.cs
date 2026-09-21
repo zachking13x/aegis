@@ -49,6 +49,8 @@ public sealed partial class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS corrections(id INTEGER PRIMARY KEY AUTOINCREMENT, lesson TEXT NOT NULL, created TEXT NOT NULL);
             -- self-fixing loop: log of turns AEGIS struggled on (telemetry + raw material for lessons), NOT injected
             CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT NOT NULL, failure TEXT NOT NULL, backend TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
+            -- documents AEGIS created for Zach (write_document), so he can pull them up + reopen later
+            CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
             """);
 
         // Migration: give schedule events an optional END time (start already lives in `minutes`). The
@@ -644,7 +646,7 @@ public sealed partial class MemoryStore : IDisposable
                 "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
                 "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; " +
                 "DELETE FROM schedule; DELETE FROM undo_log; DELETE FROM skills; DELETE FROM corrections; " +
-                "DELETE FROM issues;");
+                "DELETE FROM issues; DELETE FROM documents;");
         Bump();
     }
 

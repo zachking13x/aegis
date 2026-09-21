@@ -65,7 +65,7 @@ public class SelfFixingLoopTests : IDisposable
         tools.Register(new NoopTool());
         return new Brain(local, tools, guard, appResolver: null, memory: mem,
             liveContext: null, usage: usage, conversation: null, screenSession: null,
-            retriever: null, fallback: claude);
+            fallback: claude);
     }
 
     // ---- tests ----

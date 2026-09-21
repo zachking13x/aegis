@@ -175,19 +175,12 @@ spine that gates every harmful or outward action.
   location) and keeps it in view every turn, so it never asks "where are you?" — ask "where am I?" or just let
   it use your location for whatever you need. No permission prompt, no key.
 
-## Brains — local-first, Claude as a backup that teaches
-- **Swappable brain** — runs on a **local model (Ollama, free, on-device)** by default, or **Claude** if you
-  choose (tray → Brain). The visuals, voice, memory, and all tools are identical either way.
-- **Focused tool routing (local)** — a small local model drowns in ~100 tools, so each turn a lightweight
-  retriever surfaces just the handful relevant to what you asked (plus a small always-on core), each with a
-  crisp one-line description. That's what lets the 14B pick the right tool instead of guessing.
+## Brain — Claude
+- **Runs on Claude** — the brain is Claude, and only Claude. (The optional local Ollama model was removed in
+  Sept 2026: it wasn't reliable enough for everyday tasks, so AEGIS now runs on Claude exclusively. Visuals,
+  voice, memory, and all tools are unchanged.) Claude sees the full toolset every turn.
 - **Correction lessons** — when you correct a mistake ("no, I meant…", "not that"), AEGIS saves the **lesson**
   and shows it at the top of every future turn so it won't repeat the slip. Visible in the KNOWS tab.
-- **Self-fixing loop** — when a local turn genuinely fails (spirals, or every tool call errors), AEGIS logs it
-  and, **as a last resort, retries that one request on Claude** — then saves the working tool path as a lesson,
-  so the local model takes the right route next time and needs Claude *less* over time. It never falls back
-  mid screen-task (real clicks can't be replayed) or when you're over the daily budget. The **SELF-FIXING LOG**
-  in the KNOWS tab shows what tripped it up and whether it recovered.
 
 ## Reliability & your data
 - **What AEGIS knows about you** — a **KNOWS tab** (and tray → "What AEGIS knows…") shows, in one honest

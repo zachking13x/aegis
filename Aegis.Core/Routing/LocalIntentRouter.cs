@@ -31,7 +31,7 @@ public sealed class LocalIntentRouter
         MemoryStore? memory = null, WindowTool? window = null, Action<bool>? setDnd = null,
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
-        Func<string, string?>? setTheme = null, Action? showSchedule = null)
+        Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null)
     {
         _memory = memory;
 
@@ -39,6 +39,40 @@ public sealed class LocalIntentRouter
         if (showSchedule is not null)
             Add(@"^(show|open|pull up|bring up|see|view)( me)?( my| the)? (schedule|calendar|week|agenda)$",
                 _ => { showSchedule(); return "Here's your schedule."; });
+
+        // "open / show me my grocery list" — deterministic, zero-token: read it AND pop the KNOWS tab (lists
+        // live IN the app, not as files). Handled here because the local model tends to RECITE a list it
+        // already knows from context instead of actually calling manage_list to open it.
+        if (showKnowledge is not null && memory is not null)
+        {
+            Add(@"^(show|open|pull up|bring up|see|view|check)( me)?( my| the)? (?<name>[\w '-]+?) list$", m =>
+            {
+                showKnowledge();
+                var name = m.Groups["name"].Value.Trim();
+                var items = memory.GetList(name);
+                return items.Count == 0
+                    ? $"Your {name} list is empty — opened it on screen."
+                    : $"Your {name} list: {string.Join(", ", items)}. Opened it on screen.";
+            });
+            Add(@"^(show|open|pull up|bring up|see|view)( me)?( my| the)? lists$", _ =>
+            {
+                showKnowledge();
+                var names = memory.GetListNames();
+                return names.Count == 0
+                    ? "You don't have any lists yet."
+                    : $"Your lists: {string.Join(", ", names)}. Opened them on screen.";
+            });
+            // "pull up the docs you made me" → pop the KNOWS tab (DOCUMENTS I MADE) where each is click-to-open.
+            // Only the plural / "…you made" forms, so a specific "open document <name>" still falls through to the brain.
+            Add(@"^(show|open|pull up|bring up|see|view|check)( me)?( my| the)?( recent)? (documents|docs)( (that )?(i|you)( ?'?ve)?( made| created| wrote| written))?$", _ =>
+            {
+                showKnowledge();
+                var docs = memory.RecentDocuments(10);
+                return docs.Count == 0
+                    ? "You haven't had me write any documents yet — opened the panel so you can see."
+                    : $"Documents I've made for you: {string.Join(", ", docs.Select(d => d.Title))}. Opened them on screen — click one to open the file.";
+            });
+        }
 
         // TASK-THEME0: "switch to <theme> theme" changes the look by voice (returns null → brain if it
         // isn't actually a known theme, so it doesn't swallow unrelated "theme" talk).

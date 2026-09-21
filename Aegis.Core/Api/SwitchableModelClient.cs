@@ -1,8 +1,8 @@
 namespace Aegis.Core.Api;
 
 /// <summary>
-/// Holds the ACTIVE brain backend and forwards to it, so the Brain keeps one reference while Zach flips
-/// between Claude and Ollama at runtime (tray toggle). Same idea as SwitchableTts for voice.
+/// Holds the ACTIVE brain backend and forwards to it, so the Brain keeps one reference. AEGIS now runs on
+/// Claude only, so this always holds the Anthropic client; the seam is kept so nothing hard-codes it.
 /// </summary>
 public sealed class SwitchableModelClient(IModelClient initial) : IModelClient
 {

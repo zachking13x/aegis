@@ -19,7 +19,6 @@ public sealed class AegisServices : IDisposable
     public UsageLogger Usage { get; }
     public SpendGuard Guard { get; }
     private readonly AnthropicClient _anthropic;
-    private readonly Aegis.Core.Api.OllamaRoutingClient _localBrain; // general + coder, routed by task
     public Aegis.Core.Api.SwitchableModelClient ModelClient { get; }
     public Aegis.Core.Screen.ScreenSession ScreenSession { get; } = new();
     public Brain Brain { get; }
@@ -59,6 +58,9 @@ public sealed class AegisServices : IDisposable
     /// <summary>Set by the App; "show my schedule" pops the cockpit's Schedule tab.</summary>
     public Action? ShowScheduleRequested { get; set; }
 
+    /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
+    public Action? ShowKnowledgeRequested { get; set; }
+
     // TASK-HAND1: phone hand-off. The last desk reply is queued for the phone (picked up on its next
     // /status poll, which it already does). PendingHandoff is surfaced via BuildStatus; RecordPhonePoll
     // is called each poll so the hand-off command can tell Zach whether the phone is actually connected.
@@ -89,15 +91,9 @@ public sealed class AegisServices : IDisposable
         Usage = new UsageLogger(AegisPaths.DataDir);
         Guard = new SpendGuard(Usage);
         _anthropic = new AnthropicClient(apiKey, Usage);
-        // Local brain = general model + coder model, routed by task (coding turns → the coder).
-        _localBrain = new Aegis.Core.Api.OllamaRoutingClient(
-            new OllamaClient(settings.OllamaModel, settings.OllamaUrl),
-            new OllamaClient(settings.OllamaCoderModel, settings.OllamaUrl),
-            routeCoding: settings.UseCoderModel);
-        // Swappable brain: Claude (cloud) or Ollama (local, free). Starts on the saved choice; tray toggles it.
+        // Brain = Claude, and only Claude. The local Ollama backend was removed — Claude is the sole brain
+        // AEGIS ever sees or operates from. (SwitchableModelClient is kept as the single seam the Brain holds.)
         ModelClient = new SwitchableModelClient(_anthropic);
-        if (settings.Brain == "ollama")
-            ModelClient.Use(_localBrain);
         var client = ModelClient;
 
         Theme = new Theming.ThemeManager(settings.ThemeId); // applies the saved theme's palette before windows render
@@ -201,7 +197,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Briefing.DailyBriefingTool(Briefing, Reminders, Memory)); // TASK-R3/LIFE6 on-demand briefing + day
         tools.Register(new SelfReportTool(Diagnostics, Memory, Usage)); // TASK-T1 "how are you running?"
         tools.Register(new Aegis.Core.Store.StoreReportTool()); // TASK-46 read-only analytics
-        tools.Register(new ListsTool(Memory));                  // TASK-LIFE2 named lists (grocery/to-do/custom)
+        tools.Register(new ListsTool(Memory, () => ShowKnowledgeRequested?.Invoke())); // named lists; "show" pops the KNOWS tab
         tools.Register(new WeatherTool(new Aegis.Core.WeatherService(), Memory)); // weather (pinned town or auto-located)
         tools.Register(new LocationTool(Location));              // "where am I" — pinned town or IP, never asks
         tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
@@ -229,11 +225,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Dev.CodeTool(Confirm));   // coding agent: overview/search free, build/test gated, versatile
         tools.Register(new EditFileTool(Confirm));              // surgical code edits → gated
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
-        // Vision tracks the active brain: Claude's eyes on Claude, the local Ollama VL model on Ollama —
-        // so with Claude turned off entirely, look_at_screen still works fully on-device.
-        var ollamaVision = new Aegis.Core.Api.OllamaVisionClient(settings.OllamaVisionModel, settings.OllamaUrl);
-        Aegis.Core.Api.IVisionClient ActiveVision() =>
-            ModelClient.Active is Aegis.Core.Api.OllamaClient ? ollamaVision : _anthropic;
+        // Vision is Claude's eyes — the only brain now, so look_at_screen always goes through Claude.
+        Aegis.Core.Api.IVisionClient ActiveVision() => _anthropic;
         tools.Register(new LookAtScreenTool(
             ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap, ScreenSession));
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
@@ -255,7 +248,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new FinanceTool(Memory));                 // bills/subscriptions/spending (no banking)
         tools.Register(new TravelTool(Memory));                  // trips + packing lists
         tools.Register(new Aegis.Core.Documents.DocumentTool()); // read local docs (txt/csv/json/docx/xlsx)
-        tools.Register(new Aegis.Core.Documents.WriteDocumentTool(Confirm)); // WRITE any doc: Word/Excel/notes/list/email draft (gated)
+        tools.Register(new Aegis.Core.Documents.WriteDocumentTool(Confirm, Memory)); // WRITE any doc (gated); opens it + logs it for the KNOWS tab
 
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.
@@ -269,7 +262,8 @@ public sealed class AegisServices : IDisposable
             exitMode: m => modeRef?.Exit(m) ?? "Modes aren't ready yet.",
             handoffToPhone: HandoffToPhone,
             setTheme: name => ThemeChangeRequested?.Invoke(name),
-            showSchedule: () => ShowScheduleRequested?.Invoke());
+            showSchedule: () => ShowScheduleRequested?.Invoke(),
+            showKnowledge: () => ShowKnowledgeRequested?.Invoke());
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).
@@ -283,17 +277,10 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        // RAG tool-router for the local brain: retrieves the few relevant tools per turn instead of all ~100.
-        // Always-include a small memory core so continuity/recall never gets retrieved out.
-        var retriever = new Aegis.Core.Api.ToolRetriever(
-            new Aegis.Core.Api.OllamaEmbedder(settings.OllamaEmbedModel, settings.OllamaUrl),
-            alwaysInclude: new[] { "launch_app", "open_url", "manage_list", "get_weather",
-                                   "set_reminder", "manage_schedule", "recall", "remember_preference",
-                                   "record_correction" }); // always able to capture a correction
-        // fallback: _anthropic is the last-resort rescue brain. Brain only uses it when the ACTIVE client is
-        // local and a turn genuinely failed — so on Claude it's inert, and on Ollama it's a rare safety net
-        // that also teaches the local model the working path (see Brain.TryRescueOnClaudeAsync).
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession, retriever, _anthropic);
+        // Claude gets the full toolset directly (no local RAG router needed — that was only to keep a small
+        // local model focused). The rescue-brain slot is left null: with Claude as the only brain there's
+        // nothing to rescue from.
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession);
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).
@@ -348,13 +335,6 @@ public sealed class AegisServices : IDisposable
             Tts.Use(new ElevenLabsTts(apiKey, voiceId));
         else
             Tts.Use(new WindowsTts());
-    }
-
-    /// <summary>Switch the brain backend live. which = "claude" | "ollama". Returns the new active label.</summary>
-    public string SwitchBrain(string which, string ollamaModel, string ollamaUrl)
-    {
-        ModelClient.Use(which == "ollama" ? _localBrain : _anthropic); // local = general+coder routed by task
-        return ModelClient.Label;
     }
 
     public void Dispose()

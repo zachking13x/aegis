@@ -26,14 +26,8 @@ public sealed class Settings
     public string? CockpitMonitor { get; set; }             // fullscreen-per-monitor override (Screen.DeviceName); null = primary
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"
 
-    // Brain backend: "ollama" (local, free — the default) or "claude" (cloud, opt-in). OllamaModel is the tag.
-    public string Brain { get; set; } = "ollama";
-    public string OllamaModel { get; set; } = "qwen2.5:14b";
-    public string OllamaCoderModel { get; set; } = "qwen2.5-coder:7b"; // coder model (installed)
-    public bool UseCoderModel { get; set; } = false; // route coding turns to the coder model (off: 7B loops; general handles it)
-    public string OllamaVisionModel { get; set; } = "qwen2.5vl:7b"; // local eyes for look_at_screen in Ollama mode
-    public string OllamaEmbedModel { get; set; } = "nomic-embed-text"; // RAG tool-router embeddings (local)
-    public string OllamaUrl { get; set; } = "http://localhost:11434";
+    // Brain backend is Claude only — the local Ollama backend was removed. (Legacy Ollama* settings keys, if
+    // present in an old settings.json, are simply ignored on load.)
     public string? WindowsVoiceName { get; set; }           // TASK-V1: chosen SAPI voice; null = system default
     public bool StartMinimized { get; set; }                // TASK-C2: boot straight to tray instead of the cockpit
 

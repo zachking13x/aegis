@@ -77,6 +77,9 @@ public partial class KnowledgeView : UserControl
             lists.Select(l => (l.ToUpperInvariant(), $"{_memory.GetList(l).Count} item(s)")).ToList(),
             "No lists yet — \"add milk to my grocery list\".");
 
+        // Documents AEGIS has written for you (write_document) — click a row to reopen the file.
+        DocumentsSection();
+
         // This week's schedule at a glance (details live on the SCHED tab).
         Section("SCHEDULE — NEXT 7 DAYS", "full view on the SCHED tab", ScheduleRows(),
             "Nothing scheduled. Tell me your week and it'll show here and on the SCHED tab.");
@@ -122,6 +125,52 @@ public partial class KnowledgeView : UserControl
         Section("CONVERSATION MEMORY", "searchable across restarts",
             new List<(string, string)> { ("ARCHIVED TURNS", turns == 0 ? "none yet" : $"{turns} turns of our chat") },
             "");
+    }
+
+    // Documents AEGIS wrote (write_document logs each one). Unlike the other sections these rows are
+    // clickable — the title is a hyperlink that shell-opens the file, so "pull up the doc you made me" works
+    // straight from the KNOWS tab. Opening your own document is a plain read (no gate).
+    private void DocumentsSection()
+    {
+        var docs = _memory!.RecentDocuments(20);
+        var body = new StackPanel();
+        if (docs.Count == 0)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = "Nothing yet — ask me to \"write a paper on …\", \"make a spreadsheet of …\" or \"write up notes on …\" and it'll show here to reopen.",
+                Foreground = B("TextDimBrush"), FontSize = 12, TextWrapping = TextWrapping.Wrap
+            });
+        }
+        else
+        {
+            foreach (var d in docs)
+            {
+                var row = new TextBlock { FontSize = 13, Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
+                var link = new Hyperlink(new Run(d.Title)) { Foreground = B("AccentBrush") };
+                var path = d.Path; // capture for the closure
+                link.Click += (_, _) => OpenDocument(path);
+                row.Inlines.Add(link);
+                var meta = d.Kind.Length > 0 ? $"   {d.Kind} · {d.Created.ToLocalTime():MMM d}" : $"   {d.Created.ToLocalTime():MMM d}";
+                row.Inlines.Add(new Run(meta) { Foreground = B("TextDimBrush") });
+                body.Children.Add(row);
+            }
+        }
+        Sections.Children.Add(DeckUi.Expander("DOCUMENTS I MADE", docs.Count, body, expanded: false, hint: "click one to open it"));
+    }
+
+    private static void OpenDocument(string path)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(path))
+            {
+                MessageBox.Show($"That file isn't there anymore:\n{path}", "AEGIS", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex) { MessageBox.Show($"Couldn't open it: {ex.Message}", "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private static string Shorten(string s) => s.Length <= 70 ? s : s[..70] + "…";

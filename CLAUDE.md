@@ -21,8 +21,9 @@ Zach can drive Claude Code with a **local Ollama model** (no Anthropic bill) via
 A Jarvis-class **C# / .NET 8 / WPF** desktop voice assistant for Windows. It listens (wake word "Hey Jarvis" +
 push-to-talk), thinks (a swappable LLM brain), speaks (TTS), shows a green "Command Deck" cockpit, and takes
 real actions on the PC (launch apps, control windows, files, schedule, screen vision + acting, etc.). It also
-serves a phone remote (web page) over the LAN/Tailscale. Everything is **local-first**: it runs on a local
-Ollama model by default, with Claude as an optional cloud brain.
+serves a phone remote (web page) over the LAN/Tailscale. The brain is **Claude, and only Claude** — the local
+Ollama backend was removed (it wasn't reliable enough day-to-day); the `IModelClient` seam is kept but the sole
+implementation AEGIS runs on is `AnthropicClient`.
 
 ## Solution layout (`Aegis.slnx`)
 - **Aegis.Core** — all the logic, model-agnostic: brain/conversation loop, tools, memory (SQLite), services
@@ -86,28 +87,28 @@ will hide committed writes and make it look like nothing saved).
 
 ---
 
-## The brain (swappable local / cloud)
+## The brain (Claude only)
 - `IModelClient` (`Aegis.Core/Api/IModelClient.cs`) is the LLM seam: `Label`, `IsLocal`, `SendAsync`,
-  `SendStreamingAsync`. Both `AnthropicClient` (Claude) and `OllamaClient` (local) implement it.
-- `SwitchableModelClient` holds the active one; the tray "Brain" menu + `Settings.Brain` pick it. Default is
-  **ollama** (local). Models: brain `qwen2.5:14b`, vision `qwen2.5vl:7b`, embed `nomic-embed-text`, coder
-  `qwen2.5-coder:7b` (coder routing is OFF by default — the general 14B handles coding via RAG-surfaced tools).
-- **Local tool-routing (critical):** a small model drowns in ~100 tools. So on a local brain, `Brain.cs`
-  sends only a curated set: a RAG router (`ToolRetriever` + `OllamaEmbedder`) embeds each tool's crisp
-  one-liner (`Brain.LocalDescriptions`) and retrieves the top ~8 relevant to the utterance, plus an
-  always-include core. Claude gets all tools. **When you add a tool, give it a short, distinct one-liner in
-  `Brain.LocalDescriptions` or the local model won't pick it reliably.**
+  `SendStreamingAsync`. The only implementation AEGIS runs on is `AnthropicClient` (Claude).
+- `SwitchableModelClient` holds the active client (always Claude now). The old tray "Brain" toggle, the
+  `Settings.Brain`/`Ollama*` keys, and the local-model auto-start were removed — there is nothing to switch to.
+- **The local Ollama backend was removed** (Sept 2026): the local 14B kept flubbing basic tasks day-to-day, so
+  Zach asked to run on Claude only. Deleted: `OllamaClient`, `OllamaRoutingClient`, `OllamaVisionClient`,
+  `OllamaEmbedder`, `ToolRetriever` (the RAG tool-router — only needed to keep a small model focused). Claude
+  gets **all** tools, so there's no per-turn tool curation to maintain anymore. (`Brain.LocalDescriptions` /
+  the static `LocalTools` set survive only to feed the fake-local self-fixing-loop unit tests; inert at runtime.)
 - Visuals (cockpit/HUD/pill) are pure WPF — they never use any LLM.
+- The **`ccr code`** local-coding setup above is a *developer* convenience (editing this repo on a local model)
+  and is unrelated to the AEGIS runtime brain — it was left untouched.
 
-## The self-fixing loop (a.k.a. "Claude rescue")
-In `Brain.cs`: each turn tracks tool outcomes. A turn "struggled" if it **spiralled** (hit the hop cap) OR
-**every** tool call errored with none succeeding. When a LOCAL turn struggles, `TryRescueOnClaudeAsync`
-retries that same request **once on Claude** as a last resort, rolls the failed local attempt out of history
-first, and — on success — records the working tool path as a lesson (`AddCorrection`) so the local model takes
-the right path next time (reliance drops over time). Guards: never rescues mid screen-task (real clicks can't
-replay), over budget, or when the active brain isn't local. Struggled turns are logged to the `issues` table
-(`MemoryStore.Issues.cs`, shown in the KNOWS tab). A normal clarifying question is NOT a struggle. **Keep this
-behavior** — it's the safety net that lets AEGIS run local-first without dead-ends.
+## The self-fixing loop ("Claude rescue") — now dormant
+In `Brain.cs`: each turn tracks tool outcomes and a turn "struggled" if it **spiralled** (hit the hop cap) OR
+**every** tool call errored with none succeeding. `TryRescueOnClaudeAsync` retried a struggling *local* turn
+once on Claude and recorded the working path as a lesson. With Claude as the only brain the rescue never fires
+(`client.IsLocal` is always false and no fallback client is wired), so it's **dormant, not deleted** — the code
+and its unit tests (`SelfFixingLoopTests`, driven by fake local clients) remain green, and struggled turns still
+log to the `issues` table (`MemoryStore.Issues.cs`, KNOWS tab). It reactivates automatically if a local backend
+is ever wired back in. A normal clarifying question is NOT a struggle.
 
 ---
 

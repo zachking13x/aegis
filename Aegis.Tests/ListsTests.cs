@@ -55,6 +55,24 @@ public class ListsTests : IDisposable
     }
 
     [Fact]
+    public async Task Tool_show_reads_the_list_AND_pops_it_on_screen()
+    {
+        using var m = new MemoryStore(_dbPath);
+        var opened = false;
+        var tool = new ListsTool(m, () => opened = true);
+        await tool.ExecuteAsync(Json("""{ "action":"add", "list":"grocery", "item":"milk" }"""));
+
+        var shown = await tool.ExecuteAsync(Json("""{ "action":"show", "list":"grocery" }"""));
+        Assert.Contains("milk", shown);   // it reads the list back
+        Assert.True(opened);              // AND it fired the "open on screen" hook
+
+        // read pops too (robust to the model picking either action for "open my list")
+        opened = false;
+        await tool.ExecuteAsync(Json("""{ "action":"read", "list":"grocery" }"""));
+        Assert.True(opened);
+    }
+
+    [Fact]
     public async Task Tool_remove_reports_miss()
     {
         using var m = new MemoryStore(_dbPath);

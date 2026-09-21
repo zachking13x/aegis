@@ -16,10 +16,9 @@ public sealed class Brain(
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
     ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null,
-    ToolRetriever? retriever = null, IModelClient? fallback = null)
+    IModelClient? fallback = null)
 {
-    private const int LocalTopK = 8; // relevant tools retrieved per turn for a local model (+ the core set)
-    private HashSet<string>? _turnLocalTools; // this turn's dynamically-selected local tools (null → static set)
+    private HashSet<string>? _turnLocalTools; // this turn's local tool set (null → static curated set)
 
     // ---- self-fixing loop (last-resort Claude rescue that TEACHES the local model) ----
     // The client used for the CURRENT send: normally `client`, but temporarily the Claude `fallback` for the
@@ -377,7 +376,7 @@ public sealed class Brain(
         ["set_reminder"] = "Set a time-based reminder that fires later (e.g. 'remind me at 5pm').",
         ["list_reminders"] = "Show the user's reminders. Use for 'what reminders do I have', 'what am I supposed to remember'.",
         ["set_timer"] = "Start a countdown timer or alarm.",
-        ["manage_list"] = "Add/remove/read items on a NAMED LIST such as a grocery or to-do list. Use for 'add X to my list'.",
+        ["manage_list"] = "Add/remove/read/SHOW items on a NAMED LIST (grocery, to-do, custom). Use for 'add X to my list', 'what's on my grocery list', and 'open/show/pull up my grocery list' (action 'show' — the lists live in the app, NOT files).",
         ["manage_notes"] = "Save or search freeform NOTES, ideas, and decisions (not lists).",
         ["manage_contacts"] = "Save or look up people and businesses (phone, email, role).",
         ["find_file"] = "Find and open a file or folder by fuzzy name.",
@@ -451,16 +450,12 @@ public sealed class Brain(
         return [.. list];
     }
 
-    // Per turn (local only): retrieve the few tools most relevant to what Zach said, so a small model sees a
-    // handful instead of 100. Null (no retriever / embed model down) → BuildTools uses the static set.
-    private async Task SelectLocalToolsAsync(string utterance, CancellationToken ct)
+    // The Ollama-embedding RAG router was removed with the local brain. A local client (only the fake ones in
+    // tests now) falls back to the static curated set in BuildTools; Claude (IsLocal == false) gets every tool.
+    private Task SelectLocalToolsAsync(string utterance, CancellationToken ct)
     {
         _turnLocalTools = null;
-        if (!client.IsLocal || retriever is null) return;
-        // Embed the CRISP description (not the verbose Claude text) — sharper semantic match to a short utterance.
-        var all = tools.All.Select(t => (t.Name, Text: ShortDesc(t))).ToList();
-        try { _turnLocalTools = await retriever.SelectAsync(all, utterance, LocalTopK, ct); }
-        catch { _turnLocalTools = null; }
+        return Task.CompletedTask;
     }
 
     // A crisp description for a local model: the hand-tuned one-liner if we have it, else the tool's first

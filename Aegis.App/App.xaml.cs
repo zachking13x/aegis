@@ -122,7 +122,6 @@ public partial class App : Application
 
         _settings = Settings.Load();
         Aegis.Core.Audio.AudioOutput.DeviceId = _settings.OutputDeviceId; // speaker AEGIS talks through
-        if (_settings.Brain == "ollama") System.Threading.Tasks.Task.Run(EnsureOllamaRunning); // local brain needs its server
 
         // One-time switch to the green Command Deck theme so the cockpit sub-views + phone match the home
         // deck. A different theme can still be chosen afterwards in Settings (this only runs once).
@@ -174,6 +173,12 @@ public partial class App : Application
         {
             ShowMainWindow();
             _cockpitWindow?.ShowSchedule();
+        });
+        // "open/show my grocery list" — bring the cockpit up on its KNOWS tab (where lists are shown).
+        _services.ShowKnowledgeRequested = () => Dispatcher.Invoke(() =>
+        {
+            ShowMainWindow();
+            _cockpitWindow?.ShowKnowledge();
         });
 
         _services.Cockpit.Start(); // TASK-M1: keep vitals live for the dashboard AND the phone /status
@@ -1021,18 +1026,8 @@ public partial class App : Application
         var lanAccess = new WpfMenuItem { Header = "Home network access (Wi-Fi)", IsCheckable = true, IsChecked = _settings.AllowLanAccess };
         lanAccess.Click += (_, _) => ToggleLanAccess(lanAccess);
 
-        // Brain backend: Claude (cloud) or Ollama (local + free). Flip live.
-        var brain = new WpfMenuItem { Header = "Brain" };
-        var brainClaude = new WpfMenuItem { Header = "Claude (cloud)", IsCheckable = true, IsChecked = _settings.Brain != "ollama" };
-        var brainOllama = new WpfMenuItem { Header = $"Ollama — local, free ({_settings.OllamaModel})", IsCheckable = true, IsChecked = _settings.Brain == "ollama" };
-        brainClaude.Click += (_, _) => SetBrain("claude", brainClaude, brainOllama);
-        brainOllama.Click += (_, _) => SetBrain("ollama", brainOllama, brainClaude);
-        brain.Items.Add(brainClaude);
-        brain.Items.Add(brainOllama);
-
         menu.Items.Add(show);
         menu.Items.Add(new WpfSeparator());
-        menu.Items.Add(brain);
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
         // "Game overlay" (the HUD orb) is retired — only the status pill remains.
@@ -1366,28 +1361,6 @@ public partial class App : Application
         }
     }
 
-    // AEGIS's local brain needs the Ollama server. If it isn't up (login item hasn't fired, or it crashed),
-    // start it ourselves so the brain never dead-ends on "Ollama not reachable".
-    private static void EnsureOllamaRunning()
-    {
-        try
-        {
-            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(2) };
-            http.GetAsync("http://localhost:11434/api/tags").GetAwaiter().GetResult();
-            return; // reachable — nothing to do
-        }
-        catch { /* not reachable — start it below */ }
-        try
-        {
-            var exe = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Programs", "Ollama", "ollama app.exe");
-            if (System.IO.File.Exists(exe))
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
-        }
-        catch { /* best effort */ }
-    }
-
     private async void ToggleLanAccess(WpfMenuItem item)
     {
         _settings.AllowLanAccess = item.IsChecked;
@@ -1423,26 +1396,6 @@ public partial class App : Application
         }
         catch { }
         return null;
-    }
-
-    private void SetBrain(string which, WpfMenuItem on, WpfMenuItem off)
-    {
-        try
-        {
-            if (which == "ollama") System.Threading.Tasks.Task.Run(EnsureOllamaRunning);
-            var label = _services!.SwitchBrain(which, _settings.OllamaModel, _settings.OllamaUrl);
-            _settings.Brain = which;
-            _settings.Save();
-            on.IsChecked = true;
-            off.IsChecked = false;
-            _trayIcon?.ShowBalloonTip("AEGIS — brain", $"Now running on {label}.", BalloonIcon.Info);
-        }
-        catch (Exception ex)
-        {
-            on.IsChecked = false;
-            off.IsChecked = true;
-            _trayIcon?.ShowBalloonTip("AEGIS — brain", $"Couldn't switch: {ex.Message}", BalloonIcon.Warning);
-        }
     }
 
     private void TogglePremiumVoice(WpfMenuItem item)
