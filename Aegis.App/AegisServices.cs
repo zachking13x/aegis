@@ -31,6 +31,7 @@ public sealed class AegisServices : IDisposable
     public Aegis.Core.Memory.ConversationStore Conversation { get; private set; } = null!; // persisted chat transcript
     public BrowserBridge Browser { get; }
     public ProactiveRecall Proactive { get; }
+    public Aegis.Core.Tasks.BackgroundTaskService BackgroundTasks { get; }
     public StartupLearner StartupLearner { get; }
     public HardwareMonitor Hardware { get; } = new();
     public Aegis.Core.LocationService Location { get; } = new();   // cached "where is Zach" — pinned town or IP
@@ -282,6 +283,16 @@ public sealed class AegisServices : IDisposable
         // nothing to rescue from.
         Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession);
 
+        // Background jobs ("keep working, ping me when done"). Each job runs on its OWN fresh Brain (isolated
+        // history, no persisted-conversation seeding, no screen session) so it can run concurrently with the
+        // live turn without corrupting its history. Tools + model client + memory are shared. Registered into
+        // the same ToolRegistry (Brain reads it lazily each turn, so post-construction registration is fine).
+        BackgroundTasks = new Aegis.Core.Tasks.BackgroundTaskService(Memory, (goal, ct) =>
+            new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, conversation: null, screenSession: null)
+                .ConverseAsync(goal, ct));
+        tools.Register(new Aegis.Core.Tasks.RunInBackgroundTool(BackgroundTasks));
+        tools.Register(new Aegis.Core.Tasks.CheckTasksTool(Memory));
+
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).
         Tts = new SwitchableTts(BuildStartupTts(settings));
@@ -297,6 +308,7 @@ public sealed class AegisServices : IDisposable
         Controller.WakeThreshold = (float)settings.WakeThreshold;
         Controller.SilenceTolerance = TimeSpan.FromMilliseconds(settings.ListenSilenceMs);
         Controller.MaxListen = TimeSpan.FromSeconds(settings.ListenMaxSeconds);
+        Controller.VoiceBargeIn = settings.VoiceBargeIn;
 
         Browser.Start();
         if (WhisperStt.ModelExists)
@@ -339,6 +351,7 @@ public sealed class AegisServices : IDisposable
 
     public void Dispose()
     {
+        BackgroundTasks.Dispose();
         Controller.Dispose();
         Browser.Dispose();
         FileIndex.Dispose();

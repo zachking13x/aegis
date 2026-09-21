@@ -74,6 +74,14 @@ public sealed class LocalIntentRouter
             });
         }
 
+        // Zero-token status glance for background jobs: "what are you working on / any updates". The brain has
+        // check_tasks for the fuller "what did that research find" — this is just the quick spoken status.
+        if (memory is not null)
+        {
+            Add(@"^(what are you working on|what('?s| is) running|any (updates|progress)|background (tasks?|jobs?))\??$",
+                _ => JobsSummary(memory));
+        }
+
         // TASK-THEME0: "switch to <theme> theme" changes the look by voice (returns null → brain if it
         // isn't actually a known theme, so it doesn't swallow unrelated "theme" talk).
         if (setTheme is not null)
@@ -369,6 +377,24 @@ public sealed class LocalIntentRouter
     private void Add(string pattern, Func<Match, string?> handler) =>
         _routes.Add(new Route(
             new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.Compiled), handler));
+
+    // Quick spoken status of background jobs (zero-token). Running first, then a couple of recent outcomes.
+    private static string JobsSummary(Memory.MemoryStore memory)
+    {
+        var running = memory.RunningJobs();
+        var recent = memory.RecentJobs(5).Where(j => j.Status != "running").Take(3).ToList();
+        if (running.Count == 0 && recent.Count == 0)
+            return "I'm not working on anything in the background right now.";
+        var parts = new List<string>();
+        if (running.Count > 0)
+            parts.Add($"Working on {Plural(running.Count, "job")}: {string.Join("; ", running.Select(j => Clip(j.Goal)))}.");
+        if (recent.Count > 0)
+            parts.Add($"Recently finished: {string.Join("; ", recent.Select(j => $"{Clip(j.Goal)} ({j.Status})"))}.");
+        return string.Join(" ", parts);
+    }
+
+    private static string Plural(int n, string noun) => n == 1 ? $"1 {noun}" : $"{n} {noun}s";
+    private static string Clip(string s) => s.Length <= 60 ? s : s[..60] + "…";
 
     private static string Normalize(string s)
     {

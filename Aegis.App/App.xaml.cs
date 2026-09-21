@@ -229,6 +229,17 @@ public partial class App : Application
             (title, msg) => { _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info); PushToPhone(msg, title); });
         _proactiveWatcher.Start();
 
+        // Background jobs: when one finishes, ping Zach — tray card + phone push, and speak it if he's free.
+        _services.BackgroundTasks.Completed += job => Dispatcher.Invoke(() =>
+        {
+            var title = job.Status == "done" ? "AEGIS — task done" : $"AEGIS — task {job.Status}";
+            var msg = job.Result.Length > 0 ? $"{job.Goal} — {job.Result}" : job.Goal;
+            _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info);
+            PushToPhone(msg, title);
+            if (job.Status == "done" && FreeToSpeak())
+                _ = _services!.Tts.SpeakAsync(OneLine($"Finished: {job.Goal}. {job.Result}"), System.Threading.CancellationToken.None);
+        });
+
         // Proactive daily rhythm: morning brief + event heads-ups + evening recap, pushed to the phone
         // (and spoken/ballooned at the desk). Reaches out on its own; PC must be on to send.
         _dayRhythm = new DayRhythm(_settings, _services.Memory, _services.Reminders,
@@ -833,6 +844,20 @@ public partial class App : Application
         };
         wake.Click += (_, _) => ToggleWakeWord(wake);
 
+        // Talk over AEGIS to interrupt it (no wake word) — needs the mic live, i.e. wake word on.
+        var bargeIn = new WpfMenuItem
+        {
+            Header = "Talk over me to interrupt",
+            IsCheckable = true,
+            IsChecked = _settings.VoiceBargeIn,
+        };
+        bargeIn.Click += (_, _) =>
+        {
+            _settings.VoiceBargeIn = bargeIn.IsChecked;
+            _settings.Save();
+            if (_services is not null) _services.Controller.VoiceBargeIn = bargeIn.IsChecked;
+        };
+
         // TASK-M2: overlay on/off (shows over games when the cockpit is out of the way).
         var hud = new WpfMenuItem { Header = "Game overlay", IsCheckable = true, IsChecked = _settings.HudVisible };
         hud.Click += (_, _) => SetOverlayEnabled(hud.IsChecked);
@@ -879,6 +904,7 @@ public partial class App : Application
         proactiveMenu.Items.Add(Flag("App open too long", () => _settings.FlagLongProcess, v => _settings.FlagLongProcess = v));
         proactiveMenu.Items.Add(Flag("Late night", () => _settings.FlagLateNight, v => _settings.FlagLateNight = v));
         proactiveMenu.Items.Add(Flag("Health degrading", () => _settings.FlagHealth, v => _settings.FlagHealth = v));
+        proactiveMenu.Items.Add(Flag("Usual-time app suggestions", () => _settings.FlagAppRoutine, v => _settings.FlagAppRoutine = v));
 
         var mic = new WpfMenuItem { Header = "Microphone" };
         mic.SubmenuOpened += (_, _) => PopulateMicMenu(mic);
@@ -1030,6 +1056,7 @@ public partial class App : Application
         menu.Items.Add(new WpfSeparator());
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
+        menu.Items.Add(bargeIn);
         // "Game overlay" (the HUD orb) is retired — only the status pill remains.
         menu.Items.Add(statusOverlay);
         menu.Items.Add(contextAdapt);

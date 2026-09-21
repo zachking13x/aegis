@@ -51,6 +51,8 @@ public sealed partial class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT NOT NULL, failure TEXT NOT NULL, backend TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
             -- documents AEGIS created for Zach (write_document), so he can pull them up + reopen later
             CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
+            -- background jobs AEGIS is working on ("keep working, ping me when done") — goal, status, result
+            CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, goal TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, finished TEXT);
             """);
 
         // Migration: give schedule events an optional END time (start already lives in `minutes`). The
@@ -515,6 +517,17 @@ public sealed partial class MemoryStore : IDisposable
         return results;
     }
 
+    /// <summary>Every app-launch event (app + when) over the window, for time-of-day pattern mining. Facts,
+    /// not inference — timestamps are UTC (as stored); the caller converts to local for hour-of-day buckets.</summary>
+    public IReadOnlyList<(string App, DateTime WhenUtc)> LaunchHistory(int days)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-days).ToString("o");
+        return Query(
+            "SELECT input, ts FROM action_log WHERE tool = 'launch_app' AND ok = 1 AND ts >= $1 ORDER BY ts DESC",
+            r => (r.GetString(0), DateTime.Parse(r.GetString(1), null, System.Globalization.DateTimeStyles.RoundtripKind)),
+            cutoff);
+    }
+
     /// <summary>TASK-17b proactive input: launch frequency over the window — facts, not inference.</summary>
     public IReadOnlyList<(string App, int Count)> LaunchCounts(int days)
     {
@@ -646,7 +659,7 @@ public sealed partial class MemoryStore : IDisposable
                 "DELETE FROM action_log; DELETE FROM boot_clusters; DELETE FROM learned_decisions; " +
                 "DELETE FROM captures; DELETE FROM lists; DELETE FROM anna; DELETE FROM anna_messages; " +
                 "DELETE FROM schedule; DELETE FROM undo_log; DELETE FROM skills; DELETE FROM corrections; " +
-                "DELETE FROM issues; DELETE FROM documents;");
+                "DELETE FROM issues; DELETE FROM documents; DELETE FROM jobs;");
         Bump();
     }
 

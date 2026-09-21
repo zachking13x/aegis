@@ -127,6 +127,17 @@ public sealed class ConversationController : IDisposable
     private bool _captureFromWake;                    // last capture came from the wake word?
     private bool _healthFlagged;                      // proactive health surfaced this session?
 
+    // True voice barge-in (Wave A #1): while AEGIS is speaking, sustained user speech that's louder than
+    // AEGIS's own playback cuts the reply off and captures the new command — no wake word, no key. Needs the
+    // mic live during Speaking, which is the "always-listening" (wake-word on) mode. On a headset it's clean;
+    // on open speakers it's best-effort until AEC lands. Toggle from settings.
+    public bool VoiceBargeIn { get; set; } = true;
+    private readonly BargeInDetector _bargeIn = new();
+    private volatile float _lastTtsAmplitude;         // AEGIS's current TTS output level, to reject self-echo
+    private long _speakingSince;                      // when the current reply started speaking (onset grace)
+    private bool _turnActive;                         // a normal RunTurnAsync reply is in flight (barge-able)
+    private bool _bargeInPending;                     // the user barged in; capture their command once Idle
+
     public ConversationController(
         MicCapture mic, WhisperStt stt, Brain brain, LocalIntentRouter router,
         ITtsEngine tts, UsageLogger usage, ProactiveRecall? proactive = null,
@@ -147,7 +158,7 @@ public sealed class ConversationController : IDisposable
 
         _mic.FrameAvailable += OnMicFrame;
         _mic.Level += level => MicLevel?.Invoke(level);
-        _tts.Amplitude += amplitude => TtsAmplitude?.Invoke(amplitude);
+        _tts.Amplitude += amplitude => { _lastTtsAmplitude = amplitude; TtsAmplitude?.Invoke(amplitude); };
     }
 
     // ---------- typed path (window input box) ----------
@@ -311,6 +322,21 @@ public sealed class ConversationController : IDisposable
     {
         _wakeWord?.ProcessSamples(frame);
 
+        // True voice barge-in: while AEGIS is delivering a reply, watch for the user talking over it. Runs only
+        // during a normal reply (not the startup offer) and only when the mic is live during Speaking (wake-word
+        // mode). The detector rejects AEGIS's own leaked voice via the live TTS amplitude; on a real barge-in we
+        // cancel the reply and let the turn's finally start capturing the user's command (race-free).
+        if (State == AssistantState.Speaking && VoiceBargeIn && _turnActive && !_bargeInPending)
+        {
+            double sum = 0;
+            foreach (var s in frame) sum += s * s;
+            var rms = (float)Math.Sqrt(sum / frame.Length);
+            var dt = TimeSpan.FromSeconds(frame.Length / (double)Resampler.WhisperRate);
+            if (_bargeIn.Feed(rms, _lastTtsAmplitude, Stopwatch.GetElapsedTime(_speakingSince), dt))
+                TriggerVoiceBargeIn();
+            return; // during Speaking the endpointer/Listening logic below doesn't apply
+        }
+
         List<float>? finished = null;
         var followUpGaveUp = false;
         lock (_stateLock)
@@ -418,6 +444,8 @@ public sealed class ConversationController : IDisposable
         var turnWatch = Stopwatch.StartNew();
         long firstAudioMs = -1;
         _pendingFollowUp = false;
+        _bargeInPending = false;
+        _turnActive = true; // this reply can be interrupted by voice barge-in
         var reply = new System.Text.StringBuilder();
         void OnSpeakingStarted()
         {
@@ -558,10 +586,49 @@ public sealed class ConversationController : IDisposable
         }
         finally
         {
+            _turnActive = false;
             if (gateHeld) _turnGate.Release();
             SetState(AssistantState.Idle);
-            MaybeBeginFollowUp(); // only acts when AEGIS asked a question (and we're now Idle)
+            if (_bargeInPending)
+            {
+                _bargeInPending = false;
+                BeginBargeCapture(); // the user cut in — capture what they're saying now
+            }
+            else
+            {
+                MaybeBeginFollowUp(); // only acts when AEGIS asked a question (and we're now Idle)
+            }
         }
+    }
+
+    // The user talked over AEGIS. Cut the reply (cancelling the turn token stops the TTS + the brain stream)
+    // and flag that we should capture what they're saying. We deliberately DON'T start the capture here — we
+    // let the cancelled turn unwind and start it from its finally, so the turn's own SetState(Idle) can't
+    // stomp the fresh Listening state (the same reason follow-up capture waits for Idle).
+    private void TriggerVoiceBargeIn()
+    {
+        _bargeInPending = true;
+        _pendingFollowUp = false;
+        StatusLine?.Invoke("go ahead —");
+        _turnCts?.Cancel();
+    }
+
+    // After a barge-in, start listening for the command the user is now speaking — endpointer-terminated,
+    // exactly like a wake-word capture. Runs from the cancelled turn's finally, on Idle.
+    private void BeginBargeCapture()
+    {
+        lock (_stateLock)
+        {
+            if (State != AssistantState.Idle) return;
+            _recording = [];
+            _captureStartTimestamp = Stopwatch.GetTimestamp();
+            _lastLoudTimestamp = _captureStartTimestamp;
+            _endpointerActive = true;
+            _hasSpoken = false;
+            _captureFromWake = false;
+            SetState(AssistantState.Listening);
+        }
+        if (!_mic.IsRunning) _mic.Start();
     }
 
     /// <summary>TASK-32 kill switch: stops TTS, cancels the in-flight API call, back to Idle.</summary>
@@ -569,6 +636,7 @@ public sealed class ConversationController : IDisposable
     {
         _turnCts?.Cancel();
         _pendingFollowUp = false;
+        _bargeInPending = false; // an explicit kill/PTT overrides a just-detected barge-in
         lock (_stateLock)
         {
             _recording = null;
@@ -646,6 +714,17 @@ public sealed class ConversationController : IDisposable
     private void SetState(AssistantState state)
     {
         if (State == state) return;
+        // Voice barge-in bookkeeping: re-arm the detector when a reply starts speaking; drop the echo signal
+        // when it stops so a stale amplitude can't skew the next detection.
+        if (state == AssistantState.Speaking)
+        {
+            _speakingSince = Stopwatch.GetTimestamp();
+            _bargeIn.Reset();
+        }
+        else if (State == AssistantState.Speaking)
+        {
+            _lastTtsAmplitude = 0f;
+        }
         State = state;
         StateChanged?.Invoke(state);
     }

@@ -181,6 +181,22 @@ spine that gates every harmful or outward action.
   voice, memory, and all tools are unchanged.) Claude sees the full toolset every turn.
 - **Correction lessons** — when you correct a mistake ("no, I meant…", "not that"), AEGIS saves the **lesson**
   and shows it at the top of every future turn so it won't repeat the slip. Visible in the KNOWS tab.
+- **Talk over it to interrupt (voice barge-in)** — while AEGIS is speaking, just **start talking** and it
+  stops and listens — no wake word, no key. It tells your voice apart from its own by requiring you to be
+  louder than its playback and to speak for a moment, so its own voice can't cut itself off. (Needs the mic
+  live during replies, i.e. the "Hey Jarvis" always-listening mode; rock-solid on a headset, best-effort on
+  open speakers until echo-cancellation lands. Toggle: tray → "Talk over me to interrupt.") Saying the wake
+  word or pressing push-to-talk mid-reply also still interrupts.
+- **Background jobs ("keep working, ping me")** — hand AEGIS a slow task ("research X and tell me when you're
+  done", "draft Y in the background") and it works on it **off to the side** while you keep talking, then
+  pings you when it's ready (spoken if you're free, plus a phone push and a tray card). Each job runs on its
+  own isolated brain so it can't tangle with your live conversation; ask **"what are you working on"** any time
+  for status, and the results are readable later in the KNOWS tab → **WORKING ON**. (Unattended work can't get
+  a confirmation tap, so it's for research/drafting/monitoring — not send/delete/buy.)
+- **Anticipation from your own habits** — AEGIS can learn, from its **own** launch history, which app you
+  usually open around a given time of day and offer it ("you usually open X around now — want it?"). Fully
+  opt-in and offer-only (tray → Proactive alerts → "Usual-time app suggestions", off by default); it needs a
+  real habit (several distinct days at that hour) before it says anything, and never acts on its own.
 
 ## Reliability & your data
 - **What AEGIS knows about you** — a **KNOWS tab** (and tray → "What AEGIS knows…") shows, in one honest

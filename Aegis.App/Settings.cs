@@ -46,6 +46,7 @@ public sealed class Settings
     public string MorningSalutation { get; set; } = "sir";   // customizable ("Good morning, <salutation>")
     public DateTime LastMorningSequence { get; set; } = DateTime.MinValue; // once-per-day guard
     public double WakeThreshold { get; set; } = 0.4;        // TASK-L1: wake-word sensitivity (lower = more sensitive)
+    public bool VoiceBargeIn { get; set; } = true;          // talk over a reply (no wake word) to cut it off + be heard; needs the mic live (wake-word/always-listening mode)
     public int ListenSilenceMs { get; set; } = 1300;        // TASK-L2: silence before a turn ends (don't cut off pauses)
     public double ListenMaxSeconds { get; set; } = 12;      // TASK-L2: max length of one spoken command
 
@@ -75,6 +76,7 @@ public sealed class Settings
     public int LongProcessHours { get; set; } = 10;
     public bool FlagLateNight { get; set; }
     public bool FlagHealth { get; set; }
+    public bool FlagAppRoutine { get; set; }                 // "you usually open X around now — want it?" (anticipation from your own launch history)
     public int ProactiveCooldownHours { get; set; } = 6;
 
     private static string FilePath => Path.Combine(AegisPaths.DataDir, "settings.json");

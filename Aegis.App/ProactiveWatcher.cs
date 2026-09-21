@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Threading;
+using Aegis.Core.Proactive;
 using Aegis.Core.Tools;
 using Hardcodet.Wpf.TaskbarNotification;
 
@@ -22,6 +23,7 @@ public sealed class ProactiveWatcher : IDisposable
     private readonly Action<string, string> _card; // (title, message) → tray card
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMinutes(5) };
     private readonly Dictionary<string, DateTime> _lastFired = new();
+    private readonly TimePatternAnticipator _anticipator = new();
     private readonly string _aegisRepo = @"C:\Users\Zachk\source\repos\Aegis";
 
     public ProactiveWatcher(Settings settings, AegisServices services,
@@ -58,6 +60,23 @@ public sealed class ProactiveWatcher : IDisposable
 
         if (_settings.FlagStaleRepo && StaleRepoDays() is { } d && d >= _settings.StaleRepoDays)
             Fire("staterepo", "Stale repo", $"No commits to the AEGIS repo in {d} days.");
+
+        // Anticipation from AEGIS's own launch history: the app Zach usually opens around this time of day.
+        if (_settings.FlagAppRoutine && UsualAppNow() is { } app)
+            Fire("appnow:" + app, "Usual time", $"You usually open {app} around now — want me to?");
+    }
+
+    // The app Zach habitually launches around this hour (from action_log), not already opened today — or null.
+    private string? UsualAppNow()
+    {
+        var history = _services.Memory.LaunchHistory(21)  // ~3 weeks of habit
+            .Select(l => new TimePatternAnticipator.Launch(l.App, l.WhenUtc.ToLocalTime()))
+            .ToList();
+        if (history.Count == 0) return null;
+        var today = DateTime.Now.Date;
+        var alreadyToday = history.Where(l => l.WhenLocal.Date == today)
+            .Select(l => l.App).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return _anticipator.Predict(history, DateTime.Now, alreadyToday);
     }
 
     private void Fire(string key, string title, string message)

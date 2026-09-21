@@ -80,6 +80,14 @@ public partial class KnowledgeView : UserControl
         // Documents AEGIS has written for you (write_document) — click a row to reopen the file.
         DocumentsSection();
 
+        // Background jobs AEGIS is working on / recently finished ("keep working, ping me when done").
+        var jobs = _memory.RecentJobs(12);
+        Section("WORKING ON", "background jobs — running & recently finished",
+            jobs.Select(j => (
+                (j.Status == "running" ? "⏳ " : j.Status == "done" ? "✓ " : "• ") + j.Goal,
+                j.Status == "running" ? "working…" : (j.Result.Length > 0 ? Shorten(j.Result) : j.Status))).ToList(),
+            "Nothing running. Say \"research X and let me know when you're done\" and I'll work in the background.");
+
         // This week's schedule at a glance (details live on the SCHED tab).
         Section("SCHEDULE — NEXT 7 DAYS", "full view on the SCHED tab", ScheduleRows(),
             "Nothing scheduled. Tell me your week and it'll show here and on the SCHED tab.");
