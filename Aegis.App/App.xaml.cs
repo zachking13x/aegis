@@ -1695,31 +1695,21 @@ public partial class App : Application
     private async Task RunMorningSequenceAsync()
     {
         var c = _services!.Controller;
+        // Zach's morning brief: good morning + current temp + today's high + any expected weather events +
+        // today's calendar EXCEPT work. Then go quiet — no "open your usual apps?" offer, no listening for a
+        // reply (he'll ask if he needs something).
         var greeting = MorningGreeting();
         var weather = await MorningWeatherLineAsync();
         var schedule = MorningScheduleLine();
-        var notes = MorningNotesLine();
-        var body = string.Join(" ", new[] { greeting, weather, schedule, notes }.Where(s => s.Length > 0));
+        var body = string.Join(" ", new[] { greeting, weather, schedule }.Where(s => s.Length > 0));
+        if (body.Length == 0) return;
 
-        var steps = _services.Memory.GetRoutine("startup");
-        var hasRoutine = steps is { Count: > 0 };
+        // A reviewable card (in case the audio was missed), then speak it once and go quiet.
+        _trayIcon?.ShowBalloonTip("AEGIS — good morning", body, BalloonIcon.Info);
 
-        // Cockpit card ALWAYS (so it's reviewable if the audio was missed). With a routine it's the
-        // launch card (click-Yes runs it); without one, a tray balloon stands in (nothing to launch).
-        if (hasRoutine)
-            _cockpitWindow!.ShowStartupPrompt(body, "startup", () => _ = c.SubmitTextAsync("startup"));
-        else
-            _trayIcon?.ShowBalloonTip("AEGIS — good morning", body, BalloonIcon.Info);
-
-        // Speak it — unless the morning voice is switched off or DND is on (then the card/balloon stands in).
         var canSpeak = _settings.MorningSequenceSpoken && c.SpeakEnabled && !c.IsDnd
                        && c.State == Aegis.Core.AssistantState.Idle;
-        if (!canSpeak) return;
-
-        if (hasRoutine)
-            // One warm spoken moment ending in the question; the F4 follow-up + answer-interception handle yes/no.
-            await c.OfferStartupAsync($"{body} Want me to open your usual startup apps?");
-        else if (body.Length > 0)
+        if (canSpeak)
             await _services.Tts.SpeakAsync(OneLine(body), System.Threading.CancellationToken.None);
     }
 
@@ -1735,24 +1725,39 @@ public partial class App : Application
     {
         try
         {
-            var w = await new Aegis.Core.WeatherService().GetAsync();
-            if (w is { } x)
+            var svc = new Aegis.Core.WeatherService();
+            if (await svc.GetAsync() is not { } x) return "";
+            int F(double celsius) => (int)Math.Round(celsius * 9 / 5 + 32);
+            var high = x.HighC is { } hc ? $", with a high of {F(hc)}" : "";
+            var line = $"It's currently {F(x.TempC)} and {x.Description.ToLowerInvariant()}{high} today.";
+
+            // Any expected weather EVENTS today (rain, snow, storms) from the daily forecast.
+            try
             {
-                var f = (int)Math.Round(x.TempC * 9 / 5 + 32);
-                var city = string.IsNullOrWhiteSpace(x.City) ? "" : $" in {x.City}";
-                var high = x.HighC is { } hc ? $", with a high of {(int)Math.Round(hc * 9 / 5 + 32)}" : "";
-                return $"It's currently {f} and {x.Description.ToLowerInvariant()}{city}{high} today.";
+                if (await svc.GetForecastAsync(1) is { } fc && fc.Days.Count > 0)
+                {
+                    var d = fc.Days[0];
+                    var pop = d.PrecipChancePct;
+                    var wet = System.Text.RegularExpressions.Regex.IsMatch(
+                        d.Description, "rain|snow|drizzle|thunder|storm|sleet|shower", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (wet)
+                        line += $" Expect {d.Description.ToLowerInvariant()}{(pop is int pw && pw > 0 ? $" — {pw}% chance" : "")}.";
+                    else if (pop is int pp && pp >= 40)
+                        line += $" {pp}% chance of precipitation.";
+                }
             }
+            catch { /* forecast is best-effort — the base line still stands */ }
+            return line;
         }
         catch { /* weather is best-effort — skip the line if it fails */ }
         return "";
     }
 
-    // TASK-SCHED: today's schedule, read in the morning brief with times.
+    // Today's calendar for the morning brief — EXCLUDING work shifts (Zach doesn't want work read back).
     private string MorningScheduleLine() =>
         Aegis.Core.Schedule.ScheduleHelper.DayLine(
             _services!.Memory, DateTime.Today.ToString("yyyy-MM-dd"),
-            "On your schedule today:", sayEmpty: false);
+            "On your calendar today:", sayEmpty: false, excludeWork: true);
 
     // Yesterday's captured notes + any reminders due today/overdue — the "here's what was on your plate."
     private string MorningNotesLine()

@@ -32,6 +32,7 @@ public sealed class AegisServices : IDisposable
     public BrowserBridge Browser { get; }
     public ProactiveRecall Proactive { get; }
     public Aegis.Core.Tasks.BackgroundTaskService BackgroundTasks { get; }
+    public Aegis.Core.Tools.BedtimeSleep BedtimeSleep { get; }
     public StartupLearner StartupLearner { get; }
     public HardwareMonitor Hardware { get; } = new();
     public Aegis.Core.LocationService Location { get; } = new();   // cached "where is Zach" — pinned town or IP
@@ -251,6 +252,21 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Documents.DocumentTool()); // read local docs (txt/csv/json/docx/xlsx)
         tools.Register(new Aegis.Core.Documents.WriteDocumentTool(Confirm, Memory)); // WRITE any doc (gated); opens it + logs it for the KNOWS tab
 
+        // Bedtime auto-sleep ("I'm going to bed" → TV on → PC sleeps on a voice-cancellable countdown). The
+        // actual sleep is done HERE in the trusted host (App), not in Core — a raw suspend call, invoked only
+        // when the countdown elapses with no "cancel". Reversible + scoped to the bedtime flow.
+        BedtimeSleep = new Aegis.Core.Tools.BedtimeSleep(() =>
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                    "rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0") { UseShellExecute = false, CreateNoWindow = true });
+            }
+            catch { /* best-effort */ }
+            return System.Threading.Tasks.Task.CompletedTask;
+        });
+        tools.Register(new Aegis.Core.Tools.GoodnightTool(BedtimeSleep));
+
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.
         ConversationController? controllerRef = null;
@@ -265,7 +281,8 @@ public sealed class AegisServices : IDisposable
             setTheme: name => ThemeChangeRequested?.Invoke(name),
             showSchedule: () => ShowScheduleRequested?.Invoke(),
             showKnowledge: () => ShowKnowledgeRequested?.Invoke(),
-            reminders: Reminders);
+            reminders: Reminders,
+            bedtime: BedtimeSleep);
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

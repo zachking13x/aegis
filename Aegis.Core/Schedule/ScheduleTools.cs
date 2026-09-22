@@ -62,11 +62,13 @@ public static class ScheduleHelper
 
     /// <summary>A friendly spoken line for one day's schedule (used by the tool + the morning brief). Empty
     /// string when nothing's scheduled and <paramref name="sayEmpty"/> is false.</summary>
-    public static string DayLine(MemoryStore memory, string date, string leadIn, bool sayEmpty)
+    public static string DayLine(MemoryStore memory, string date, string leadIn, bool sayEmpty, bool excludeWork = false)
     {
-        var events = memory.GetSchedule(date);
-        if (events.Count == 0) return sayEmpty ? $"{leadIn} nothing scheduled." : "";
-        return $"{leadIn} {string.Join(", ", events.Select(Item))}.";
+        IEnumerable<(string Time, string Description)> events = memory.GetSchedule(date);
+        if (excludeWork) events = events.Where(e => !LooksLikeWork(e.Description)); // morning brief skips work shifts
+        var list = events.ToList();
+        if (list.Count == 0) return sayEmpty ? $"{leadIn} nothing scheduled." : "";
+        return $"{leadIn} {string.Join(", ", list.Select(Item))}.";
     }
 
     // ---- deterministic answers (shared by the local router's zero-token reads AND the tool) ----

@@ -32,9 +32,17 @@ public sealed class LocalIntentRouter
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
-        Aegis.Core.Reminders.ReminderStore? reminders = null)
+        Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null)
     {
         _memory = memory;
+
+        // Voice-cancel the bedtime auto-sleep countdown. Only fires WHILE a sleep is pending — otherwise it
+        // returns null so "cancel"/"stop" fall through to their normal meaning.
+        if (bedtime is not null)
+        {
+            Add(@"^(cancel|stop|nvm|never ?mind|stay awake|stay up|don'?t (go to )?sleep|cancel (the )?sleep|abort|i'?m up|hold on|changed my mind)$",
+                _ => bedtime.Cancel() ? "Okay — staying up; cancelled the sleep." : null);
+        }
 
         // Scheduling a phone push RELIABLY (zero-token): "push/notify my phone [that says X] at/in <time>".
         // The model kept flubbing this — claiming it scheduled a push that never persisted — so we handle it

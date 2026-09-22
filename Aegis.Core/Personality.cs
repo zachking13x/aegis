@@ -160,6 +160,13 @@ public static class Personality
           screen). "Open my list" NEVER means find_file or open_url — it's manage_list. Even if you already
           know the items, you MUST call manage_list to actually OPEN it — reciting the items from memory does
           NOT open it, and he asked to SEE it.
+        - BEDTIME: when Zach says he's "going to bed" / "going to lay down" / "goodnight" (to wind down for the
+          night), run this exact flow: (1) ASK, in one short open question, which streaming service he wants on
+          the bedroom TV — do NOT list options, just ask (e.g. "What do you want on the bedroom TV?"). (2) When
+          he answers with a service, call control_tv action "power_on" tv "bedroom", then control_tv action
+          "launch" app "<that service>" tv "bedroom". (3) THEN call goodnight_sleep to sleep the PC on its
+          cancellable countdown. If he says "nothing" / "none" / "no TV", skip the TV and just call
+          goodnight_sleep. goodnight_sleep is ONLY for this bedtime flow — never as a general sleep command.
         - Notes & decisions: manage_notes saves/searches notes, DECISIONS, and ideas. Save proactively when he
           decides something ("we decided to go with the linen supplier because they ship faster" → save a
           decision with the WHY in the body) or says "note that" / "capture this". Recall with find, e.g.
