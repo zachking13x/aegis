@@ -16,10 +16,11 @@ public sealed class SetReminderTool(ReminderStore store) : ITool
         "Set a reminder AEGIS will announce later. Provide 'text' (what to remind about) and 'when' " +
         "as a natural phrase: 'in 20 minutes', 'in 2 hours', 'in 3 days', 'at 3pm', 'at 15:30', " +
         "'tomorrow at 9am'. It persists across restarts and fires when due. Use this whenever Zach asks " +
-        "to be reminded — never just promise it. HONEST LIMIT: it surfaces the reminder (spoken/cockpit) only " +
-        "when the PC is on and reachable — it canNOT push a phone notification while the PC is asleep/off, so " +
-        "don't let Zach rely on it for a critical bill like a phone alarm would. Say so if he asks whether " +
-        "it'll reach his phone.";
+        "to be reminded — never just promise it. When it fires it surfaces on the cockpit, speaks (if free), " +
+        "AND pushes a notification to his phone — so a reminder DOES reach the phone. HONEST LIMIT: all of that " +
+        "only happens while the PC is on and online; it canNOT wake a sleeping/off PC, so don't let Zach rely " +
+        "on it for a critical alarm the way a phone's own alarm would. (For a pure 'push my phone at <time>' " +
+        "with no spoken reminder, notify_phone with a 'when' also works.)";
     public object InputSchema => new
     {
         type = "object",

@@ -31,9 +31,27 @@ public sealed class LocalIntentRouter
         MemoryStore? memory = null, WindowTool? window = null, Action<bool>? setDnd = null,
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
-        Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null)
+        Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
+        Aegis.Core.Reminders.ReminderStore? reminders = null)
     {
         _memory = memory;
+
+        // Scheduling a phone push RELIABLY (zero-token): "push/notify my phone [that says X] at/in <time>".
+        // The model kept flubbing this — claiming it scheduled a push that never persisted — so we handle it
+        // deterministically. Additive/reversible (a cancellable reminder that pushes when due), so it honors
+        // the router's non-destructive invariant. Falls through to the brain when it isn't clearly this.
+        if (reminders is not null)
+        {
+            Add(@"^(?=.*\bphone\b)(?=.*\b(in \d|at \d|tomorrow|tonight)\b).*$", m =>
+            {
+                if (!Aegis.Core.Notify.PhonePushSchedule.TryParse(m.Value, DateTime.Now, out var msg, out var dueLocal))
+                    return null; // not a phone-push schedule — let the brain handle it
+                if (!Aegis.Core.Notify.PhonePush.Configured)
+                    return "Phone notifications aren't set up yet — open the tray menu → \"Phone notifications\" and add your Pushover keys first.";
+                reminders.Add(msg, dueLocal.ToUniversalTime());
+                return $"Scheduled — I'll push \"{msg}\" to your phone {Aegis.Core.Reminders.SetReminderTool.FormatWhen(dueLocal)} (as long as the PC's on and online).";
+            });
+        }
 
         // "show me my schedule" — deterministic, zero-token: pop the cockpit's Schedule tab.
         if (showSchedule is not null)

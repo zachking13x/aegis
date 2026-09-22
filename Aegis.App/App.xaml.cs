@@ -147,7 +147,18 @@ public partial class App : Application
             () => SetStatusOverlayEnabled(false));
         _statusOverlay.ApplyTheme(_services.Theme.Active);
         _services.Theme.Changed += t => Dispatcher.Invoke(() => _statusOverlay?.ApplyTheme(t));
-        if (_settings.StatusOverlayVisible) _statusOverlay.Show();
+        if (_settings.StatusOverlayVisible)
+        {
+            _statusOverlay.Show();
+            // Safety net: a rare startup hiccup can leave the pill constructed-but-hidden (observed once, at
+            // rect 0,0 / not visible). Re-assert it once the UI settles so it never silently vanishes — Show()
+            // is idempotent, and this also re-runs RestorePosition to place it back on-screen.
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                try { if (_settings.StatusOverlayVisible && _statusOverlay is { IsVisible: false }) _statusOverlay.Show(); }
+                catch { /* best-effort */ }
+            }));
+        }
 
         // "Watch it work": the screen agent streams each step (start/look/act/gate/done); show it live on the
         // always-on-top pill so Zach can watch the autonomous task progress in real time (events arrive on a
@@ -731,9 +742,12 @@ public partial class App : Application
         catch { /* scheduler is best-effort; the Run key still covers login */ }
     }
 
-    // Self-heal the autostart entry: re-point it at THIS exe with the correct minimized flag,
-    // so a rebuild to a new output path (or a changed StartMinimized) never leaves a stale or
-    // wrong-mode Run key (the "it launched the OLD AEGIS / stayed hidden" bug).
+    // Self-heal the autostart entry every startup: re-point it at THIS exe with the correct minimized flag, so a
+    // rebuild to a new output path (or a changed StartMinimized) never leaves a stale/wrong-mode launcher (the
+    // "it launched the OLD AEGIS / stayed hidden" bug). SetEnabled writes BOTH the Startup-folder shortcut and
+    // the HKCU Run key — two independent non-admin logon mechanisms, so a login where one doesn't fire (a
+    // Startup item disabled in Task Manager, a folder-item hiccup) is covered by the other. The single-instance
+    // mutex makes a double-launch a silent no-op.
     private void EnsureAutostart()
     {
         try { if (StartupManager.IsEnabled) StartupManager.SetEnabled(true, _settings.StartMinimized); }

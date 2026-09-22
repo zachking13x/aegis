@@ -131,9 +131,14 @@ spine that gates every harmful or outward action.
 - **Routines** — "set up my dev session" runs multi-step setups.
 - **Reminders** — real persistent reminders you can set, list, and cancel by voice; they fire when due. Ask
   "what were you supposed to remind me about?" and it recalls them — both upcoming AND ones that recently
-  came due (so it never forgets what a reminder was, or makes you re-tell it).
-  *Honest limit:* they surface (spoken / cockpit) only while the PC is on — not a phone push when it's
-  asleep/off, so don't lean on one like a phone alarm for a critical bill. AEGIS says so when it matters.
+  came due (so it never forgets what a reminder was, or makes you re-tell it). When one fires it speaks,
+  shows on the cockpit, **and pushes to your phone** — so a reminder does reach your phone.
+  *Honest limit:* all of that only happens while the PC is on and online — it can't wake a sleeping/off PC,
+  so don't lean on one like a phone alarm for a critical bill. AEGIS says so when it matters.
+- **Schedule a phone push** — "push a notification to my phone in 20 minutes that says feed the dog", "notify
+  my phone at 3pm" — a **reliable, deterministic hook** schedules a future phone push (it doesn't depend on
+  the model getting it right; earlier it would claim to schedule one that never actually got saved). Delivers
+  while the PC's on. An **instant** "ping my phone that X" still works too.
 - **Morning boot greeting** — on the first boot of the day, AEGIS wakes up with you: "Good morning, sir"
   (time-aware, the salutation's customizable), today's **weather — current temp *and* the day's high**,
   **today's schedule with times**, yesterday's notes + reminders due, then *offers to launch your usual
@@ -288,11 +293,18 @@ spine that gates every harmful or outward action.
   chat and a mic ring that mirrors the voice state, a right column (**AGENDA** from your schedule with a
   next-event countdown, **TASK FOCUS**, and **ENVIRONMENT** — weather with humidity/wind/UV), and a bottom
   **DAY RHYTHM** rail (morning brief → focus block → next event → evening recap). All wired to real, local
-  data; the agenda is your local schedule (calendar sync is future account work).
-- **Living visuals** — the central orb (a glowing 3D geodesic sphere + orbital rings with additive bloom)
-  **reacts to AEGIS's state**: calm at rest, then brighter and faster while it's listening, thinking, or
-  speaking. The system gauges **sweep smoothly** to each new reading instead of snapping, and nav selections
-  pop — the deck feels alive without changing the layout.
+  data; the agenda is your local schedule (calendar sync is future account work). Every region sits in its
+  own framed panel; labels are Bahnschrift spaced caps, readings/prose are Sitka serif (both ship with
+  Windows). A gauge past its warning line (e.g. a nearly-full disk) turns its whole card amber.
+- **Living visuals** — the central orb is a real 3D **geodesic globe** (a subdivided icosahedron: bright
+  near-side mesh, dim far side, a counter-rotating inner shape) with glow built in depth layers (halo →
+  body → deep core → hot core → rim). Four tilted orbits rock slowly while **coloured glowing orbs** (green,
+  teal, amber, ice, lime) travel them, shrinking/dimming behind the globe; stars twinkle behind. It **reacts
+  to AEGIS's state**: the core brightens and a wavelength rises behind it while listening/thinking/speaking,
+  and the **ANALYZE → REASON → PLAN → EXECUTE** strip lights the real step (listening → thinking → answer
+  streaming → speaking). The page is `Aegis.App/Assets/orb.html` (embedded resource, offline) in a
+  transparent WebView2. Gauges **sweep smoothly**, the mic ring's ticks/arc/dot turn, the online dot
+  pulses, the upcoming day-rhythm step pings, and nav selections pop.
 - **HUD cockpit (legacy radial)** — the original fullscreen radial dashboard is kept behind the Command Deck.
 - **Status pill** — a small always-on-top badge shows listening/thinking/speaking (and live screen-task steps).
   *(The old floating "game overlay" orb was retired in favor of this pill.)*

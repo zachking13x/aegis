@@ -24,16 +24,33 @@ namespace Aegis.App.Views;
 public partial class CommandDeckView : UserControl
 {
     // ---- fixed Command Deck palette ----
-    private static readonly Brush Green = Frozen("#43E07A");
-    private static readonly Brush GreenDim = Frozen("#2C7A4C");
-    private static readonly Brush Amber = Frozen("#E8A54B");
-    private static readonly Brush Text = Frozen("#DCF1E1");
-    private static readonly Brush Dim = Frozen("#6E8B77");
-    private static readonly Brush CardBg = Frozen("#0A100D");
-    private static readonly Brush CardBorder = Frozen("#15281C");
-    private static readonly Color GlowC = (Color)ColorConverter.ConvertFromString("#43E07A");
+    private static readonly Brush Green = Frozen("#45D483");
+    private static readonly Brush GreenBright = Frozen("#6FE39A");
+    private static readonly Brush GreenDim = Frozen("#2A6B45");
+    private static readonly Brush Amber = Frozen("#F0A042");
+    private static readonly Brush Text = Frozen("#E4EEE7");
+    private static readonly Brush TextSoft = Frozen("#C4D3C9");
+    private static readonly Brush Dim = Frozen("#93A89A");
+    private static readonly Brush Faint = Frozen("#6E8577");
+    private static readonly Brush CardBg = Frozen("#09100C");
+    private static readonly Brush CardBorder = Frozen("#16281D");
+    private static readonly Brush WarnBg = Frozen("#0E0F0A");
+    private static readonly Brush WarnBorder = Frozen("#3A2A12");
+    private static readonly Color GlowC = (Color)ColorConverter.ConvertFromString("#45D483");
+    private static readonly Color AmberC = (Color)ColorConverter.ConvertFromString("#F0A042");
+
+    // Type: Bahnschrift (technical, for spaced-caps labels) over Sitka (refined serif, for readings + prose).
+    // Both ship with Windows, so the deck needs no bundled fonts.
+    private static readonly FontFamily LabelFont = new("Bahnschrift");
+    private static readonly FontFamily SerifFont = new("Sitka Text");
 
     private static SolidColorBrush Frozen(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+
+    // WPF TextBlock has no letter-spacing, so spaced caps are faked with thin spaces between letters.
+    private static string Track(string s) => string.Join(' ', s.ToCharArray());
+
+    private static TextBlock Label(string text, Brush fg, double size = 11) =>
+        new() { Text = Track(text), Foreground = fg, FontFamily = LabelFont, FontSize = size };
 
     // ---- bound services + callbacks ----
     private CockpitMetrics? _metrics;
@@ -60,7 +77,8 @@ public partial class CommandDeckView : UserControl
         BuildNav();
         BuildGauges();
         BuildMicRing();
-        BuildPhaseLabels();
+        foreach (var tb in new[] { TitleText, SubtitleText, OrbTitle, OrbSubtitle, RhythmTitle, MicState }) tb.Text = Track(tb.Text);
+        Pulse(OnlineDot, 2.4);
         Loaded += (_, _) => { InitOrbAsync(); RefreshAll(); };
         // Free the WebView2 renderer's RAM when the deck isn't on screen (Zach's PC is memory-tight);
         // resume it when the deck comes back.
@@ -86,7 +104,7 @@ public partial class CommandDeckView : UserControl
             var s = OrbWeb.CoreWebView2.Settings;
             s.AreDefaultContextMenusEnabled = false; s.IsStatusBarEnabled = false;
             s.AreDevToolsEnabled = false; s.IsZoomControlEnabled = false;
-            OrbWeb.NavigateToString(OrbHtml);
+            OrbWeb.NavigateToString(LoadOrbHtml());
             OrbWeb.Visibility = Visibility.Visible;
             _orbWebReady = true;
         }
@@ -125,6 +143,8 @@ public partial class CommandDeckView : UserControl
         if (metrics.Last is { } last) OnUpdated(last);
 
         controller.StateChanged += st => Dispatcher.Invoke(() => OnVoice(st));
+        // The answer starting to stream while still "thinking" is the PLAN step of the orb's phase strip.
+        controller.AssistantDelta += _ => Dispatcher.BeginInvoke(() => { if (_voiceState == AssistantState.Thinking) SetOrbPhase("plan"); });
         controller.MicLevel += a => Dispatcher.Invoke(() => OnLevel(a));
         controller.TtsAmplitude += a => Dispatcher.Invoke(() => OnLevel(a));
 
@@ -142,7 +162,8 @@ public partial class CommandDeckView : UserControl
     // ================= nav rail =================
     private readonly Dictionary<string, Action> _navActions = new();
 
-    private static readonly Brush NavActiveBg = Frozen("#1743E07A");
+    private static readonly Brush NavActiveBg = Frozen("#0D1D14");
+    private static readonly Brush NavActiveBorder = Frozen("#1F4630");
     private static readonly FontFamily Mdl2 = new("Segoe MDL2 Assets");
 
     private void BuildNav()
@@ -155,11 +176,11 @@ public partial class CommandDeckView : UserControl
         foreach (var (key, glyph, label) in items)
         {
             var active = key == "home";
-            var g = new TextBlock { Text = glyph, FontFamily = Mdl2, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
-            var l = new TextBlock { Text = label, FontSize = 9.5, Margin = new Thickness(0, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? Green : Dim };
+            var g = new TextBlock { Text = glyph, FontFamily = Mdl2, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? GreenBright : Dim };
+            var l = new TextBlock { Text = label, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Foreground = active ? GreenBright : Dim };
             var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             stack.Children.Add(g); stack.Children.Add(l);
-            var cell = new Border { Background = active ? NavActiveBg : Brushes.Transparent, CornerRadius = new CornerRadius(12), Padding = new Thickness(0, 10, 0, 9), Width = 66, Child = stack, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+            var cell = new Border { Background = active ? NavActiveBg : Brushes.Transparent, BorderBrush = active ? NavActiveBorder : Brushes.Transparent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(0, 11, 0, 10), Width = 76, Child = stack, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
             var btn = new Button { Content = cell, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand, Template = FlatButton(), Margin = new Thickness(0, 0, 0, 10) };
             var thisKey = key;
             btn.Click += (_, _) => { SetActiveNav(thisKey); if (_navActions.TryGetValue(thisKey, out var a)) a?.Invoke(); };
@@ -174,9 +195,10 @@ public partial class CommandDeckView : UserControl
         foreach (var (k, tb) in _navGlyphs)
         {
             var on = k == key;
-            tb.glyph.Foreground = on ? Green : Dim;
-            tb.label.Foreground = on ? Green : Dim;
+            tb.glyph.Foreground = on ? GreenBright : Dim;
+            tb.label.Foreground = on ? GreenBright : Dim;
             tb.cell.Background = on ? NavActiveBg : Brushes.Transparent;
+            tb.cell.BorderBrush = on ? NavActiveBorder : Brushes.Transparent;
             if (on && tb.cell.RenderTransform is ScaleTransform st)
             {
                 var pop = new DoubleAnimation(0.88, 1.0, TimeSpan.FromMilliseconds(240))
@@ -210,19 +232,20 @@ public partial class CommandDeckView : UserControl
     private Border BuildGauge(int i, string label, string icon)
     {
         const double D = 54; // ring diameter
-        var ringBg = new Ellipse { Width = D, Height = D, Stroke = new SolidColorBrush(Color.FromArgb(0x30, GlowC.R, GlowC.G, GlowC.B)), StrokeThickness = 4 };
+        var ringBg = new Ellipse { Width = D, Height = D, Stroke = RingTrack, StrokeThickness = 4 };
         var arc = new Path { Stroke = Green, StrokeThickness = 4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         _arc[i] = arc;
-        var ringPct = new TextBlock { Text = "", Foreground = Text, FontSize = 11.5, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var ringPct = new TextBlock { Text = "", Foreground = TextSoft, FontFamily = LabelFont, FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         _ringSmall[i] = ringPct;
         var ring = new Grid { Width = D, Height = D, VerticalAlignment = VerticalAlignment.Center };
         ring.Children.Add(ringBg); ring.Children.Add(arc); ring.Children.Add(ringPct);
 
-        var big = new TextBlock { Text = "—", Foreground = Text, FontSize = 24, FontWeight = FontWeights.Bold };
+        var big = new TextBlock { Text = "—", Foreground = Text, FontFamily = SerifFont, FontSize = 27, Margin = new Thickness(0, -1, 0, -2) };
         _pct[i] = big;
-        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontSize = 11, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
-        mid.Children.Add(new TextBlock { Text = label, Foreground = Dim, FontSize = 10.5, FontWeight = FontWeights.SemiBold });
+        _sub[i] = new TextBlock { Text = "", Foreground = Dim, FontFamily = SerifFont, FontSize = 12, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 8, 0) };
+        _label[i] = Label(label, Dim, 10.5);
+        mid.Children.Add(_label[i]);
         mid.Children.Add(big);
         mid.Children.Add(_sub[i]);
 
@@ -240,13 +263,16 @@ public partial class CommandDeckView : UserControl
         Grid.SetColumn(ring, 0); Grid.SetColumn(mid, 1); Grid.SetColumn(sparkGrid, 2);
         row.Children.Add(ring); row.Children.Add(mid); row.Children.Add(sparkGrid);
 
-        return new Border
+        return _card[i] = new Border
         {
             Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-            Padding = new Thickness(15, 10, 15, 10), Margin = new Thickness(0, 0, 0, 10), Child = row,
+            Padding = new Thickness(16, 13, 16, 13), Margin = new Thickness(0, 0, 0, 12), Child = row,
         };
     }
 
+    private static readonly Brush RingTrack = Frozen("#15271C");
+    private readonly Border[] _card = new Border[5];
+    private readonly TextBlock[] _label = new TextBlock[5];
     private readonly TextBlock[] _ringSmall = new TextBlock[5];
     private readonly Polygon[] _sparkFill = new Polygon[5];
 
@@ -264,11 +290,11 @@ public partial class CommandDeckView : UserControl
         SetGauge(2, s.RamLoad, Pct(s.RamLoad), s.RamUsedGb is { } ru ? $"{ru:0.0} / {(memTotal ?? 0):0} GB" : "");
         // DISK (used% = 100 - free%)
         var used = 100 - s.DiskFreePct;
-        SetGauge(3, used, $"{used:0}%", $"{s.DiskLabel} • {s.DiskFreePct:0}% free");
+        SetGauge(3, used, $"{used:0}%", s.DiskLabel);
         // NETWORK (scale ring by relative throughput; label KB/s)
         var netFrac = Math.Min(100, s.DownKbps / 10.0);
-        SetGauge(4, netFrac, $"{Rate(s.DownKbps)}", $"{Rate(s.UpKbps)} ↑ • {Rate(s.DownKbps)} ↓");
-        _pct[4].FontSize = 15; // network value is longer text
+        SetGauge(4, netFrac, $"{Rate(s.DownKbps)}", $"↑ {Rate(s.UpKbps)}");
+        _pct[4].FontSize = 21; // network value is longer text
 
         Push(4, s.DownKbps);
     }
@@ -285,6 +311,12 @@ public partial class CommandDeckView : UserControl
         var frac = Math.Clamp((loadPct ?? 0) / 100.0, 0, 1);
         _arcTarget[i] = frac;
         _arcAmber[i] = frac > 0.85;
+        // A load past the warning line turns its whole card amber (e.g. a nearly-full disk), not just the ring.
+        // Network is excluded: fast throughput isn't a problem.
+        var warn = _arcAmber[i] && i != 4;
+        _card[i].Background = warn ? WarnBg : CardBg;
+        _card[i].BorderBrush = warn ? WarnBorder : CardBorder;
+        _label[i].Foreground = warn ? Amber : Dim;
         if (IsVisible)
         {
             (_arcTween ??= NewArcTween()).Start();
@@ -530,56 +562,84 @@ public partial class CommandDeckView : UserControl
         _corePulse.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
     }
 
-    private void BuildPhaseLabels()
-    {
-        foreach (var (t, on) in new[] { ("ANALYZE", false), ("REASON", false), ("PLAN", false), ("EXECUTE", true) })
-            LeftPhases.Children.Add(PhaseRow(t, on));
-        foreach (var t in new[] { "CONTEXT AWARE", "MULTI-THREAD", "SELF IMPROVING" })
-            RightCaps.Children.Add(PhaseRow(t, false, right: true));
-    }
-
-    private static StackPanel PhaseRow(string text, bool on, bool right = false)
-    {
-        var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 5), FlowDirection = right ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
-        sp.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = on ? Amber : GreenDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-        sp.Children.Add(new TextBlock { Text = text, Foreground = on ? Text : Dim, FontSize = 10.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
-        return sp;
-    }
-
     // ================= mic ring =================
+    // Idle ring: a slowly turning tick ring, a 3/4 progress-style arc, and a small dot orbiting — so the button
+    // reads as alive even at rest. The arc's glow tracks mic/TTS level (OnLevel).
     private Path _micArc = null!;
+    private readonly RotateTransform _micTicks = new(), _micDot = new(), _micArcSpin = new();
     private void BuildMicRing()
     {
         MicCanvas.SizeChanged += (_, _) => LayoutMic();
+        Spin(_micTicks, 0, 360, 60);
+        Spin(_micDot, 0, 360, 9);
+        Spin(_micArcSpin, 0, -360, 24);
     }
     private void LayoutMic()
     {
         MicCanvas.Children.Clear();
         double w = MicCanvas.ActualWidth, h = MicCanvas.ActualHeight;
         if (w < 20 || h < 20) return;
-        double cx = w / 2, cy = h / 2, r = Math.Min(w, h) * 0.32;
-        MicCanvas.Children.Add(Circle(cx, cy, r, Color.FromArgb(0x33, GlowC.R, GlowC.G, GlowC.B), 2));
-        _micArc = new Path { Stroke = Green, StrokeThickness = 2.5, StrokeStartLineCap = PenLineCap.Round, Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.7 } };
-        _micArc.Data = ArcAt(cx, cy, r, 0.7);
+        double cx = w / 2, cy = h / 2, r = Math.Min(w, h) * 0.37;
+        foreach (var t in new[] { _micTicks, _micDot, _micArcSpin }) { t.CenterX = cx; t.CenterY = cy; }
+
+        var ticks = Circle(cx, cy, r * 1.2, Color.FromArgb(0xFF, 0x2A, 0x6B, 0x45), 1);
+        ticks.StrokeDashArray = new DoubleCollection { 1, 5 };
+        ticks.RenderTransform = _micTicks;
+        MicCanvas.Children.Add(ticks);
+        MicCanvas.Children.Add(Circle(cx, cy, r, Color.FromArgb(0xFF, 0x15, 0x27, 0x1C), 4));
+        MicCanvas.Children.Add(Circle(cx, cy, r * 0.83, Color.FromArgb(0xFF, 0x1F, 0x46, 0x30), 1));
+        _micArc = new Path
+        {
+            Stroke = Green, StrokeThickness = 4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.7 },
+            Data = ArcAt(cx, cy, r, 0.75), RenderTransform = _micArcSpin,
+        };
         MicCanvas.Children.Add(_micArc);
+        var dot = new Ellipse { Width = 7, Height = 7, Fill = Frozen("#B8FFD2"), RenderTransform = _micDot, Effect = new DropShadowEffect { Color = GlowC, BlurRadius = 8, ShadowDepth = 0 } };
+        Canvas.SetLeft(dot, cx - 3.5); Canvas.SetTop(dot, cy - r * 1.2 - 3.5);
+        MicCanvas.Children.Add(dot);
     }
+
+    private static void Spin(RotateTransform t, double from, double to, double secs)
+    {
+        var a = new DoubleAnimation(from, to, TimeSpan.FromSeconds(secs)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(a, 30);
+        t.BeginAnimation(RotateTransform.AngleProperty, a);
+    }
+
+    private static void Pulse(UIElement e, double secs)
+    {
+        var a = new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(secs / 2)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() };
+        Timeline.SetDesiredFrameRate(a, 20);
+        e.BeginAnimation(OpacityProperty, a);
+    }
+
+    private AssistantState _voiceState;
     private void OnVoice(AssistantState st)
     {
-        MicState.Text = st switch
+        _voiceState = st;
+        MicState.Text = Track(st switch
         {
             AssistantState.Listening => "LISTENING",
             AssistantState.Transcribing or AssistantState.Thinking => "THINKING",
             AssistantState.Speaking => "SPEAKING",
             _ => "IDLE",
-        };
+        });
         PushOrbEnergy(st);
+        // The orb's phase strip mirrors the real pipeline: hearing → reasoning → (answer forming = plan) → speaking.
+        SetOrbPhase(st switch
+        {
+            AssistantState.Listening or AssistantState.Transcribing => "analyze",
+            AssistantState.Thinking => "reason",
+            AssistantState.Speaking => "execute",
+            _ => "",
+        });
         if (st != AssistantState.Idle) RefreshChat();
     }
 
     // Drive the orb's liveliness from AEGIS's state: calm at rest, energized while it listens/thinks/speaks.
     private void PushOrbEnergy(AssistantState st)
     {
-        if (!_orbWebReady || OrbWeb.CoreWebView2 is null) return;
         var e = st switch
         {
             AssistantState.Listening => 0.55,
@@ -587,9 +647,28 @@ public partial class CommandDeckView : UserControl
             AssistantState.Speaking => 0.65,
             _ => 0.0,
         };
-        try { _ = OrbWeb.CoreWebView2.ExecuteScriptAsync($"window.setEnergy&&window.setEnergy({e.ToString(System.Globalization.CultureInfo.InvariantCulture)})"); }
+        OrbScript($"window.setEnergy&&window.setEnergy({e.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
+    }
+
+    private void SetOrbPhase(string phase) => OrbScript($"window.setPhase&&window.setPhase('{phase}')");
+
+    private void OrbScript(string js)
+    {
+        if (!_orbWebReady || OrbWeb.CoreWebView2 is null) return;
+        try { _ = OrbWeb.CoreWebView2.ExecuteScriptAsync(js); }
         catch { /* orb not ready / navigating — ignore */ }
     }
+
+    // The orb page ships as an embedded resource (Assets/orb.html) rather than a C# string — it's a real
+    // page with its own CSS/JS and is far easier to iterate on in a browser.
+    private static string LoadOrbHtml()
+    {
+        using var s = typeof(CommandDeckView).Assembly.GetManifestResourceStream("orb.html")
+            ?? throw new InvalidOperationException("orb.html resource missing");
+        using var r = new System.IO.StreamReader(s);
+        return r.ReadToEnd();
+    }
+
     private void OnLevel(float a)
     {
         if (_micArc?.Effect is DropShadowEffect d) { d.BlurRadius = 8 + a * 26; d.Opacity = Math.Min(1, 0.5 + a * 0.6); }
@@ -602,9 +681,14 @@ public partial class CommandDeckView : UserControl
         ChatLog.Children.Clear();
         foreach (var e in _conversation.LoadRecent(6))
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
-            row.Children.Add(new TextBlock { Text = e.Role == "user" ? "USER" : "AEGIS", Foreground = e.Role == "user" ? Dim : Green, FontSize = 10.5, FontWeight = FontWeights.Bold, Width = 52 });
-            row.Children.Add(new TextBlock { Text = e.Text, Foreground = Text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 });
+            var row = new Grid { Margin = new Thickness(0, 4, 0, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var who = Label(e.Role == "user" ? "USER" : "AEGIS", e.Role == "user" ? Dim : GreenBright, 11);
+            who.Margin = new Thickness(0, 3, 0, 0);
+            var msg = new TextBlock { Text = e.Text, Foreground = Text, FontFamily = SerifFont, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(msg, 1);
+            row.Children.Add(who); row.Children.Add(msg);
             ChatLog.Children.Add(row);
         }
         ChatScroll.ScrollToEnd();
@@ -627,31 +711,39 @@ public partial class CommandDeckView : UserControl
         var events = _memory?.GetScheduleEvents(today) ?? [];
         var nowMin = DateTime.Now.Hour * 60 + DateTime.Now.Minute;
         if (events.Count == 0)
-            body.Children.Add(new TextBlock { Text = "Nothing scheduled today.", Foreground = Dim, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) });
+            body.Children.Add(new TextBlock { Text = "Nothing scheduled today.", Foreground = Dim, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(0, 10, 0, 0) });
+        var firstUpcoming = events.FirstOrDefault(e => e.Minutes >= nowMin);
         foreach (var e in events.Take(6))
         {
             var upcoming = e.Minutes >= nowMin;
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 0) };
-            row.Children.Add(new TextBlock { Text = e.Time.Length > 0 ? e.Time.Split('–')[0] : "—", Foreground = upcoming ? Green : Dim, FontSize = 12, Width = 66 });
-            row.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = upcoming ? Green : GreenDim, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-            row.Children.Add(new TextBlock { Text = e.Description, Foreground = upcoming ? Text : Dim, FontSize = 12.5 });
+            var isNext = e == firstUpcoming;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 9, 0, 0) };
+            row.Children.Add(new TextBlock { Text = e.Time.Length > 0 ? e.Time.Split('–')[0] : "—", Foreground = isNext ? GreenBright : Dim, FontFamily = SerifFont, FontSize = 14, Width = 76 });
+            row.Children.Add(new Ellipse
+            {
+                Width = 7, Height = 7, Fill = isNext ? Green : upcoming ? GreenDim : RingTrack, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
+                Effect = isNext ? new DropShadowEffect { Color = GlowC, BlurRadius = 8, ShadowDepth = 0 } : null,
+            });
+            row.Children.Add(new TextBlock { Text = e.Description, Foreground = isNext ? Text : upcoming ? TextSoft : Faint, FontFamily = SerifFont, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 210 });
             body.Children.Add(row);
         }
         // next event countdown
         var next = events.FirstOrDefault(e => e.Minutes >= nowMin && e.Minutes < 24 * 60);
         if (next is not null)
         {
-            body.Children.Add(new Border { Height = 1, Background = CardBorder, Margin = new Thickness(0, 12, 0, 10) });
+            body.Children.Add(new Border { Height = 1, Background = CardBorder, Margin = new Thickness(0, 16, 0, 12) });
             var delta = next.Minutes - nowMin;
             var cd = new Grid();
-            cd.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             cd.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var left = new StackPanel();
-            left.Children.Add(new TextBlock { Text = "NEXT EVENT", Foreground = Dim, FontSize = 9.5, FontWeight = FontWeights.SemiBold });
-            left.Children.Add(new TextBlock { Text = $"{delta / 60}h {delta % 60}m", Foreground = Text, FontSize = 22, FontWeight = FontWeights.Bold });
-            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            right.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Right });
-            right.Children.Add(new TextBlock { Text = next.Time, Foreground = Dim, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Right });
+            cd.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var left = new StackPanel { Margin = new Thickness(0, 0, 18, 0) };
+            left.Children.Add(Label("NEXT EVENT", Dim, 10.5));
+            left.Children.Add(new TextBlock { Text = $"{delta / 60}h {delta % 60}m", Foreground = Text, FontFamily = SerifFont, FontSize = 30 });
+            var right = new Border { BorderBrush = CardBorder, BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(18, 0, 0, 0) };
+            var rs = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            rs.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontFamily = SerifFont, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis });
+            rs.Children.Add(new TextBlock { Text = next.Time, Foreground = Dim, FontFamily = SerifFont, FontSize = 13 });
+            right.Child = rs;
             Grid.SetColumn(left, 0); Grid.SetColumn(right, 1);
             cd.Children.Add(left); cd.Children.Add(right);
             body.Children.Add(cd);
@@ -670,14 +762,21 @@ public partial class CommandDeckView : UserControl
         var next = events.FirstOrDefault(e => e.Minutes >= nowMin);
         if (next is null)
         {
-            body.Children.Add(new TextBlock { Text = "No active focus. Ask AEGIS to plan one.", Foreground = Dim, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) });
+            body.Children.Add(new TextBlock { Text = "No active focus. Ask AEGIS to plan one.", Foreground = Dim, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(0, 10, 0, 0) });
             return Card(body);
         }
-        body.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontSize = 15, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 8) });
+        body.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontFamily = SerifFont, FontSize = 17, Margin = new Thickness(0, 10, 0, 10), TextTrimming = TextTrimming.CharacterEllipsis });
         var done = events.Count(e => e.Minutes < nowMin);
         var frac = events.Count > 0 ? done / (double)events.Count : 0;
-        body.Children.Add(ProgressBar(frac));
-        body.Children.Add(new TextBlock { Text = $"{done} of {events.Count} on today's plan done", Foreground = Dim, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
+        var bar = new Grid();
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var pb = ProgressBar(frac); pb.VerticalAlignment = VerticalAlignment.Center;
+        var pct = new TextBlock { Text = $"{frac * 100:0}%", Foreground = Text, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(12, 0, 0, 0) };
+        Grid.SetColumn(pct, 1);
+        bar.Children.Add(pb); bar.Children.Add(pct);
+        body.Children.Add(bar);
+        body.Children.Add(new TextBlock { Text = $"{done} of {events.Count} on today's plan done", Foreground = Dim, FontFamily = SerifFont, FontSize = 13, Margin = new Thickness(0, 6, 0, 0) });
         return Card(body);
     }
 
@@ -687,16 +786,16 @@ public partial class CommandDeckView : UserControl
         body.Children.Add(CardHeader("", "ENVIRONMENT"));
         var s = _metrics?.Last;
         var f = s?.WeatherTempC is { } c ? Math.Round(c * 9 / 5 + 32) : (double?)null;
-        var top = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+        var top = new Grid { Margin = new Thickness(0, 10, 0, 0) };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var wx = new StackPanel();
-        wx.Children.Add(new TextBlock { Text = f is { } v ? $"{v:0}°F" : "—°F", Foreground = Text, FontSize = 26, FontWeight = FontWeights.Bold });
-        wx.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(s?.WeatherDesc) ? "—" : s!.WeatherDesc.Split(',')[0], Foreground = Dim, FontSize = 11.5 });
+        wx.Children.Add(new TextBlock { Text = f is { } v ? $"{v:0}°F" : "—°F", Foreground = Text, FontFamily = SerifFont, FontSize = 32 });
+        wx.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(s?.WeatherDesc) ? "—" : s!.WeatherDesc.Split(',')[0], Foreground = Dim, FontFamily = SerifFont, FontSize = 13.5 });
         Grid.SetColumn(wx, 0);
 
         // right side: humidity / wind / UV (real when weather has loaded them)
-        var stats = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var stats = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24, 0, 0, 0) };
         stats.Children.Add(EnvRow("Humidity", s?.WeatherHumidity is { } h ? $"{h:0}%" : "—"));
         stats.Children.Add(EnvRow("Wind", s?.WeatherWindKph is { } wk ? $"{wk * 0.621:0} mph" : "—"));
         stats.Children.Add(EnvRow("UV", s?.WeatherUv is { } uv ? $"{uv:0} ({UvBand(uv)})" : "—"));
@@ -705,7 +804,7 @@ public partial class CommandDeckView : UserControl
         top.Children.Add(wx); top.Children.Add(stats);
         body.Children.Add(top);
         body.Children.Add(new Border { Height = 1, Background = CardBorder, Margin = new Thickness(0, 10, 0, 8) });
-        body.Children.Add(new TextBlock { Text = $"♪ {(string.IsNullOrWhiteSpace(s?.NowPlaying) ? "nothing playing" : s!.NowPlaying)}", Foreground = Dim, FontSize = 11.5 });
+        body.Children.Add(new TextBlock { Text = $"♪ {(string.IsNullOrWhiteSpace(s?.NowPlaying) ? "nothing playing" : s!.NowPlaying)}", Foreground = Dim, FontFamily = SerifFont, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
         return Card(body);
     }
 
@@ -714,8 +813,8 @@ public partial class CommandDeckView : UserControl
         var g = new Grid { Margin = new Thickness(0, 2, 0, 2) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var l = new TextBlock { Text = label, Foreground = Dim, FontSize = 11 };
-        var v = new TextBlock { Text = value, Foreground = Text, FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Right };
+        var l = new TextBlock { Text = label, Foreground = Dim, FontFamily = SerifFont, FontSize = 13 };
+        var v = new TextBlock { Text = value, Foreground = Text, FontFamily = SerifFont, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };
         Grid.SetColumn(l, 0); Grid.SetColumn(v, 1);
         g.Children.Add(l); g.Children.Add(v);
         return g;
@@ -726,7 +825,7 @@ public partial class CommandDeckView : UserControl
     private Border ProgressBar(double frac)
     {
         var fill = new Border { Background = Green, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left };
-        var track = new Border { Height = 6, Background = CardBorder, CornerRadius = new CornerRadius(3), Child = fill };
+        var track = new Border { Height = 5, Background = RingTrack, CornerRadius = new CornerRadius(3), Child = fill };
         track.Loaded += (_, _) => fill.Width = Math.Max(0, Math.Min(1, frac)) * track.ActualWidth;
         track.SizeChanged += (_, _) => fill.Width = Math.Max(0, Math.Min(1, frac)) * track.ActualWidth;
         return track;
@@ -738,18 +837,22 @@ public partial class CommandDeckView : UserControl
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var sp = new StackPanel { Orientation = Orientation.Horizontal };
-        sp.Children.Add(new TextBlock { Text = glyph, FontFamily = Mdl2, Foreground = Green, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) });
-        sp.Children.Add(new TextBlock { Text = title, Foreground = Green, FontSize = 12.5, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
-        var chev = new TextBlock { Text = "›", Foreground = Dim, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(new TextBlock { Text = glyph, FontFamily = Mdl2, Foreground = Green, FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) });
+        var t = Label(title, TitleBrush, 12);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        sp.Children.Add(t);
+        var chev = new TextBlock { Text = "", FontFamily = Mdl2, Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(sp, 0); Grid.SetColumn(chev, 1);
         g.Children.Add(sp); g.Children.Add(chev);
         return g;
     }
 
+    private static readonly Brush TitleBrush = Frozen("#DCE8DF");
+
     private Border Card(UIElement child) => new()
     {
         Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-        Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(0, 0, 0, 14), Child = child,
+        Padding = new Thickness(20, 18, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child,
     };
 
     // ================= day-rhythm rail =================
@@ -777,47 +880,81 @@ public partial class CommandDeckView : UserControl
             ("Evening Recap", To12(evening), "Reflection • Notes • Tomorrow", Mins(evening), ""),
         };
 
-        var doneCount = nodes.Count(n => n.min < nowMin);
-        var amber = (Color)ColorConverter.ConvertFromString("#E8A54B");
-
         for (var i = 0; i < nodes.Count; i++) RhythmRail.ColumnDefinitions.Add(new ColumnDefinition());
-
-        // connector line behind the node markers: dim across, green up to the current point
-        var track = new Border { Height = 2, Background = new SolidColorBrush(Color.FromArgb(0x40, GlowC.R, GlowC.G, GlowC.B)), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(30, 8, 30, 0) };
-        Grid.SetColumnSpan(track, nodes.Count);
-        RhythmRail.Children.Add(track);
-        if (doneCount > 0)
-        {
-            var lit = new Border { Height = 2, Background = Green, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(30, 8, 0, 0) };
-            Grid.SetColumnSpan(lit, Math.Min(nodes.Count, doneCount + 1));
-            lit.Loaded += (_, _) => lit.Width = Math.Max(0, RhythmRail.ActualWidth * (doneCount + 0.5) / nodes.Count - 30);
-            RhythmRail.Children.Add(lit);
-        }
+        int State(int k) => nodes[k].min < nowMin ? 0 : (nodes[k].min <= nowMin + 90 ? 1 : 2); // done / soon / later
 
         for (var i = 0; i < nodes.Count; i++)
         {
             var (title, time, sub, min, icon) = nodes[i];
-            var state = min < nowMin ? 0 : (min <= nowMin + 90 ? 1 : 2); // done / current / upcoming
+            var state = State(i);
             var col = state == 0 ? Green : state == 1 ? Amber : Dim;
+
+            // connector from this node to the next: green through finished steps, amber into the step that's
+            // coming up, dim beyond. It overhangs into the next column so it meets that node's centre.
+            var nextState = i + 1 < nodes.Count ? State(i + 1) : 2;
+            var seg = new Border
+            {
+                Height = 2, VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(40, 11, i + 1 < nodes.Count ? -40 : 0, 0),
+                Background = nextState == 0 ? Green : state == 0 && nextState == 1 ? Amber : RingTrack,
+            };
+            Grid.SetColumn(seg, i);
+            RhythmRail.Children.Add(seg);
 
             var cell = new StackPanel { Margin = new Thickness(4, 0, 4, 0) };
 
             // node marker (sits on the connector line)
-            var marker = new Grid { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(22, 0, 0, 12) };
-            marker.Children.Add(new Ellipse { Width = 16, Height = 16, Stroke = col, StrokeThickness = 2, Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x05, 0x09, 0x0B)) });
-            if (state == 0) marker.Children.Add(new TextBlock { Text = "", FontFamily = Mdl2, FontSize = 9, Foreground = Green, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
-            else if (state == 1) marker.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Amber, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Effect = new DropShadowEffect { Color = amber, BlurRadius = 10, ShadowDepth = 0 } });
+            var marker = new Grid { Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(24, 0, 0, 10) };
+            if (state == 0)
+            {
+                marker.Children.Add(new Ellipse { Width = 20, Height = 20, Stroke = Green, StrokeThickness = 1.5, Fill = Frozen("#0B1A11") });
+                marker.Children.Add(new TextBlock { Text = "", FontFamily = Mdl2, FontSize = 10, Foreground = GreenBright, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            }
+            else if (state == 1)
+            {
+                var ping = new Ellipse { Width = 10, Height = 10, Fill = Amber, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform() };
+                Ping(ping);
+                marker.Children.Add(ping);
+                marker.Children.Add(new Ellipse { Width = 24, Height = 24, Stroke = Amber, StrokeThickness = 2, Fill = Frozen("#1A1308"), Effect = new DropShadowEffect { Color = AmberC, BlurRadius = 12, ShadowDepth = 0, Opacity = 0.7 } });
+                marker.Children.Add(new Ellipse { Width = 10, Height = 10, Fill = Frozen("#F5C07A") });
+            }
+            else marker.Children.Add(new Ellipse { Width = 16, Height = 16, Stroke = Frozen("#5B6F62"), StrokeThickness = 1.5, Fill = Frozen("#0B1410") });
             cell.Children.Add(marker);
 
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new TextBlock { Text = icon, FontFamily = Mdl2, FontSize = 20, Foreground = col, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(12, 2, 14, 0) });
+            var txt = new StackPanel();
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-            titleRow.Children.Add(new TextBlock { Text = icon, FontFamily = Mdl2, FontSize = 14, Foreground = col, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
-            titleRow.Children.Add(new TextBlock { Text = title, Foreground = Text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            cell.Children.Add(titleRow);
-            cell.Children.Add(new TextBlock { Text = time, Foreground = col, FontSize = 11.5, Margin = new Thickness(0, 3, 0, 0) });
-            cell.Children.Add(new TextBlock { Text = sub, Foreground = Dim, FontSize = 10.5, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis });
+            titleRow.Children.Add(new TextBlock { Text = title, Foreground = Text, FontFamily = SerifFont, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+            if (state == 1)
+            {
+                var tag = Label("SOON", Amber, 10);
+                tag.Margin = new Thickness(10, 2, 0, 0); tag.VerticalAlignment = VerticalAlignment.Center;
+                titleRow.Children.Add(tag);
+            }
+            txt.Children.Add(titleRow);
+            txt.Children.Add(new TextBlock { Text = time, Foreground = Dim, FontFamily = SerifFont, FontSize = 13 });
+            txt.Children.Add(new TextBlock { Text = sub, Foreground = Faint, FontFamily = SerifFont, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
+            Grid.SetColumn(txt, 1);
+            row.Children.Add(txt);
+            cell.Children.Add(row);
             Grid.SetColumn(cell, i);
             RhythmRail.Children.Add(cell);
         }
+    }
+
+    // A soft ring that expands and fades behind a marker — "this one's coming up".
+    private static void Ping(Ellipse e)
+    {
+        var st = (ScaleTransform)e.RenderTransform;
+        var grow = new DoubleAnimation(1, 2.6, TimeSpan.FromSeconds(2.4)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+        var fade = new DoubleAnimation(0.7, 0, TimeSpan.FromSeconds(2.4)) { RepeatBehavior = RepeatBehavior.Forever };
+        foreach (var a in new Timeline[] { grow, fade }) Timeline.SetDesiredFrameRate(a, 30);
+        st.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        e.BeginAnimation(OpacityProperty, fade);
     }
 
     private static int Mins(string hhmm) => TimeSpan.TryParse(hhmm, out var t) ? (int)t.TotalMinutes : 0;
@@ -852,80 +989,6 @@ public partial class CommandDeckView : UserControl
 
     private void OnCommandTextChanged(object sender, TextChangedEventArgs e) =>
         CmdPlaceholder.Visibility = string.IsNullOrEmpty(CommandInput.Text) ? Visibility.Visible : Visibility.Collapsed;
-
-    // Self-contained (offline) glowing orb: a 3D geodesic sphere + tilted crossing orbital rings + pulsing
-    // core, drawn on an HTML canvas with ADDITIVE compositing + multi-pass blur bloom — the luminous look
-    // WPF vector shapes can't produce. Transparent background so it blends into the deck.
-    private const string OrbHtml = """
-<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{margin:0;height:100%;background:transparent;overflow:hidden}
-canvas{display:block;width:100%;height:100%}
-</style></head><body><canvas id="c"></canvas><script>
-const cv=document.getElementById('c'), ctx=cv.getContext('2d');
-const os=document.createElement('canvas'), oc=os.getContext('2d');
-const G=[67,224,122], A=[232,165,75];
-let W=0,H=0,DPR=Math.min(2,window.devicePixelRatio||1);
-function resize(){ W=cv.clientWidth; H=cv.clientHeight; for(const q of [cv,os]){q.width=W*DPR|0; q.height=H*DPR|0;} ctx.setTransform(DPR,0,0,DPR,0,0); oc.setTransform(DPR,0,0,DPR,0,0);}
-window.addEventListener('resize',resize);
-// ---- fibonacci sphere points + nearest-neighbour edges (built once) ----
-const N=190, GA=Math.PI*(3-Math.sqrt(5)), pts=[];
-for(let i=0;i<N;i++){const y=1-i/(N-1)*2, r=Math.sqrt(Math.max(0,1-y*y)), th=i*GA; pts.push([Math.cos(th)*r,y,Math.sin(th)*r]);}
-const edges=[]; const seen=new Set();
-for(let i=0;i<N;i++){const d=[];for(let j=0;j<N;j++){if(i==j)continue;const dx=pts[i][0]-pts[j][0],dy=pts[i][1]-pts[j][1],dz=pts[i][2]-pts[j][2];d.push([dx*dx+dy*dy+dz*dz,j]);}d.sort((a,b)=>a[0]-b[0]);for(let k=0;k<3;k++){const j=d[k][1],key=i<j?i*1000+j:j*1000+i;if(!seen.has(key)){seen.add(key);edges.push([i,j]);}}}
-// ---- rings (euler-oriented circles) ----
-const rings=[
- {R:2.35,e:[1.2,0.2,0.0],c:G,sp:0.0055,node:G},
- {R:2.35,e:[0.5,1.15,0.35],c:G,sp:-0.0040,node:A},
- {R:2.10,e:[1.5,0.8,1.0],c:G,sp:0.0050,node:G},
- {R:2.05,e:[0.3,0.6,1.45],c:A,sp:-0.0070,node:A},
- {R:2.45,e:[1.0,1.45,0.5],c:G,sp:0.0032,node:G},
-];
-function rotXYZ(p,ax,ay,az){let[x,y,z]=p;let cy=Math.cos(ay),sy=Math.sin(ay);let x1=x*cy-z*sy,z1=x*sy+z*cy;let cx=Math.cos(ax),sx=Math.sin(ax);let y1=y*cx-z1*sx,z2=y*sx+z1*cx;let cz=Math.cos(az),sz=Math.sin(az);return[x1*cz-y1*sz,x1*sz+y1*cz,z2];}
-function col(c,a){return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+')';}
-let t=0, energy=0, eTarget=0;
-// AEGIS's state drives the orb: idle = calm, listening/thinking/speaking = faster + brighter (set from C#).
-window.setEnergy=function(v){ eTarget=Math.max(0,Math.min(1,+v||0)); };
-function frame(){
- t++; resizeIfNeeded(); energy+=(eTarget-energy)*0.05;
- const cx=W/2, cy=H/2, S=Math.min(W,H)*0.19; // sphere radius in px
- // Slow, calm rotation. When AEGIS is active the liveliness comes from the core PULSING (brightness/size),
- // not a fast spin — so energy barely nudges the rotation. Keeps the look, reads like a gentle wavelength.
- const ay=t*0.0015*(1+energy*0.15), ax=0.42;
- oc.clearRect(0,0,W,H); oc.globalCompositeOperation='lighter';
- // rotate sphere pts
- const P=pts.map(p=>rotXYZ(p,ax,ay,0));
- // mesh edges (depth-shaded, additive)
- oc.lineWidth=0.9;
- for(const [i,j] of edges){const a=P[i],b=P[j];const mz=(a[2]+b[2])/2;const al=0.05+0.22*((mz+1)/2);oc.strokeStyle=col(G,al);oc.beginPath();oc.moveTo(cx+a[0]*S,cy+a[1]*S);oc.lineTo(cx+b[0]*S,cy+b[1]*S);oc.stroke();}
- // sphere points
- for(const a of P){const al=0.10+0.55*((a[2]+1)/2);const r=0.6+1.0*((a[2]+1)/2);oc.fillStyle=col(G,al);oc.beginPath();oc.arc(cx+a[0]*S,cy+a[1]*S,r,0,7);oc.fill();}
- // core (pulsing radial)
- const pr=S*(0.62+(0.05+energy*0.07)*Math.sin(t*0.05)+energy*0.08); // deeper "breathing" when active
- const cg=oc.createRadialGradient(cx,cy,0,cx,cy,pr);
- cg.addColorStop(0,'rgba(235,255,244,0.95)');cg.addColorStop(0.3,col(G,0.55+energy*0.30));cg.addColorStop(0.75,col(G,0.12+energy*0.12));cg.addColorStop(1,col(G,0));
- oc.fillStyle=cg;oc.beginPath();oc.arc(cx,cy,pr,0,7);oc.fill();
- // rings (each a tilted circle; depth-shaded; a glowing node travels)
- const SEG=96;
- for(const rg of rings){const RR=S*rg.R;let prev=null;for(let k=0;k<=SEG;k++){const th=k/SEG*Math.PI*2 + t*rg.sp;const q=rotXYZ([Math.cos(th),Math.sin(th),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);const sx=cx+q[0]*RR, sy=cy+q[1]*RR;if(prev){const al=0.08+0.38*((q[2]+1)/2);oc.strokeStyle=col(rg.c,al);oc.lineWidth=1.1;oc.beginPath();oc.moveTo(prev[0],prev[1]);oc.lineTo(sx,sy);oc.stroke();}prev=[sx,sy,q[2]];}
-  // node
-  const nth=t*rg.sp*2.0;const nq=rotXYZ([Math.cos(nth),Math.sin(nth),0],rg.e[0],rg.e[1]+ay*0.3,rg.e[2]);const nx=cx+nq[0]*RR,ny=cy+nq[1]*RR;const na=0.5+0.5*((nq[2]+1)/2);oc.fillStyle=col(rg.node,na);oc.beginPath();oc.arc(nx,ny,3.2,0,7);oc.fill();}
- // ---- composite with bloom (crisp + additive blurred passes) ----
- ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height);
- // faint reticle (crisp, low alpha)
- ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);ctx.strokeStyle=col(G,0.06);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.stroke();ctx.setLineDash([2,6]);ctx.strokeStyle=col(G,0.10);ctx.beginPath();ctx.arc(cx,cy,S*1.4,0,7);ctx.stroke();ctx.restore();
- ctx.globalCompositeOperation='source-over'; ctx.drawImage(os,0,0);
- ctx.globalCompositeOperation='lighter';
- ctx.globalAlpha=Math.min(1,0.55+energy*0.30); ctx.filter='blur(4px)'; ctx.drawImage(os,0,0);
- ctx.globalAlpha=Math.min(1,0.45+energy*0.30); ctx.filter='blur(11px)'; ctx.drawImage(os,0,0);
- ctx.globalAlpha=Math.min(1,0.30+energy*0.35); ctx.filter='blur(24px)'; ctx.drawImage(os,0,0);
- ctx.filter='none'; ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
- requestAnimationFrame(frame);
-}
-let lastW=0,lastH=0;
-function resizeIfNeeded(){ if(cv.clientWidth!=lastW||cv.clientHeight!=lastH){lastW=cv.clientWidth;lastH=cv.clientHeight;resize();} }
-resize(); requestAnimationFrame(frame);
-</script></body></html>
-""";
 
     private void OnTopBarDrag(object sender, MouseButtonEventArgs e) { if (e.ButtonState == MouseButtonState.Pressed) _drag?.Invoke(); }
     private void OnMin(object sender, RoutedEventArgs e) => _min?.Invoke();

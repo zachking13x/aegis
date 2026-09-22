@@ -31,6 +31,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\aegis.ico" />
+    <!-- the Command Deck orb page, loaded into its WebView2 by resource name -->
+    <EmbeddedResource Include="Assets\orb.html" LogicalName="orb.html" />
   </ItemGroup>
 
   <!-- TASK-19: ship the unpacked Chrome extension next to the exe for "Load unpacked". -->

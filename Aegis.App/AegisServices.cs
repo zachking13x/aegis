@@ -201,7 +201,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new ListsTool(Memory, () => ShowKnowledgeRequested?.Invoke())); // named lists; "show" pops the KNOWS tab
         tools.Register(new WeatherTool(new Aegis.Core.WeatherService(), Memory)); // weather (pinned town or auto-located)
         tools.Register(new LocationTool(Location));              // "where am I" — pinned town or IP, never asks
-        tools.Register(new Aegis.Core.Notify.NotifyPhoneTool()); // phone push (Pushover) — ad-hoc + test
+        tools.Register(new Aegis.Core.Notify.NotifyPhoneTool(Reminders)); // phone push (Pushover) — ad-hoc, test, AND scheduled
         tools.Register(new AnnounceTool(msg => Tts!.SpeakAsync(Speak(msg), CancellationToken.None))); // say it OUT LOUD on the PC (intercom) — Tts is set by call time
         tools.Register(new TvControlTool(Roku));                 // turn on / control the Roku TV over the LAN
         tools.Register(new Aegis.Core.Schedule.ScheduleTool(Memory, () => ShowScheduleRequested?.Invoke())); // weekly schedule + visual tab
@@ -264,7 +264,8 @@ public sealed class AegisServices : IDisposable
             handoffToPhone: HandoffToPhone,
             setTheme: name => ThemeChangeRequested?.Invoke(name),
             showSchedule: () => ShowScheduleRequested?.Invoke(),
-            showKnowledge: () => ShowKnowledgeRequested?.Invoke());
+            showKnowledge: () => ShowKnowledgeRequested?.Invoke(),
+            reminders: Reminders);
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

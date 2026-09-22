@@ -1,0 +1,197 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- The Command Deck orb: a CSS-3D geodesic globe with layered glow, tilted orbits carrying glowing orbs, and
+     twinkling stars. Hosted in a transparent WebView2 (additive glow + real 3D — WPF can't do either). Fully
+     offline. C# drives it through window.setEnergy(0..1) and window.setPhase(name). -->
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Bahnschrift,'Segoe UI',sans-serif}
+#stage{position:absolute;inset:0}
+.layer{position:absolute;left:0;top:0;pointer-events:none}
+@keyframes gy{from{transform:rotateY(0deg)}to{transform:rotateY(360deg)}}
+@keyframes gyr{from{transform:rotateY(0deg) rotateX(20deg)}to{transform:rotateY(-360deg) rotateX(20deg)}}
+@keyframes rock{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+@keyframes travel{0%{offset-distance:0%;opacity:1;transform:scale(1)}46%{opacity:1;transform:scale(1.1)}56%{opacity:.4;transform:scale(.7)}94%{opacity:.4;transform:scale(.7)}100%{offset-distance:100%;opacity:1;transform:scale(1)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes spinr{to{transform:rotate(-360deg)}}
+@keyframes breathe{0%,100%{transform:scale(.93);opacity:.7}50%{transform:scale(1.07);opacity:1}}
+@keyframes flare{0%,100%{transform:scale(.85);opacity:.85}50%{transform:scale(1.12);opacity:1}}
+@keyframes tw{0%,100%{opacity:.12}50%{opacity:1}}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+.p3{position:absolute;left:0;top:0;transform-style:preserve-3d}
+.gy{animation:gy 46s linear infinite}
+.gyr{animation:gyr 30s linear infinite}
+.e{position:absolute;left:0;top:0;height:1.2px;transform-origin:0 0}
+.ef{background:#a6f7c4;box-shadow:0 0 5px rgba(111,227,154,.9);backface-visibility:hidden}
+.eb{background:rgba(111,227,154,.16)}
+.v{position:absolute;left:0;top:0;width:5px;height:5px;border-radius:3px;transform-origin:0 0}
+.vf{background:#eafff0;box-shadow:0 0 8px 2px rgba(111,227,154,.9);backface-visibility:hidden}
+.vb{background:rgba(143,240,180,.28)}
+.rk{position:absolute;left:0;top:0;animation:rock ease-in-out infinite alternate;pointer-events:none}
+.tr{position:absolute;left:0;top:0;offset-rotate:0deg;animation-name:travel;animation-timing-function:linear;animation-iteration-count:infinite}
+.spin{transform-box:view-box;animation:spin linear infinite}
+.spinr{transform-box:view-box;animation:spinr linear infinite}
+.breathe{transform-box:fill-box;transform-origin:center;animation:breathe 6s ease-in-out infinite}
+.flare{transform-box:fill-box;transform-origin:center;animation:flare 4.2s ease-in-out infinite}
+.tw{animation:tw ease-in-out infinite}
+/* energy (listening/thinking/speaking) lifts the core + halo; eased so state changes glide */
+#hot,#deep,#haloWrap{transition:opacity .8s ease,transform .8s ease;transform-origin:var(--cx) var(--cy)}
+#hot{opacity:calc(.8 + var(--e,0) * .2);transform:scale(calc(1 + var(--e,0) * .22))}
+#deep{opacity:calc(.75 + var(--e,0) * .25)}
+#haloWrap{opacity:calc(.8 + var(--e,0) * .35);transform:scale(calc(1 + var(--e,0) * .12))}
+#phases{position:absolute;left:22px;top:50%;transform:translateY(-50%);margin:0;padding:0 0 0 14px;list-style:none;border-left:1px solid #1b3324;display:flex;flex-direction:column;gap:15px}
+#phases li{display:flex;align-items:center;gap:10px;font-size:11.5px;letter-spacing:.18em;color:#5f7a68;transition:color .4s}
+#phases li i{width:5px;height:5px;border-radius:3px;background:#2c5a3f;transition:all .4s}
+#phases li.on{color:#f5c07a}
+#phases li.on i{width:7px;height:7px;background:#f0a042;box-shadow:0 0 8px #f0a042;animation:blink 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){*{animation:none !important}}
+</style></head>
+<body>
+<canvas id="wave" class="layer"></canvas>
+<div id="stage"></div>
+<ul id="phases"><li data-p="analyze"><i></i>ANALYZE</li><li data-p="reason"><i></i>REASON</li><li data-p="plan"><i></i>PLAN</li><li data-p="execute"><i></i>EXECUTE</li></ul>
+<script>
+'use strict';
+const stage = document.getElementById('stage');
+const r1 = (n) => Math.round(n * 10) / 10, r3 = (n) => Math.round(n * 1000) / 1000;
+
+// ---------- geodesic sphere (icosahedron subdivided once: 42 vertices, 120 edges) ----------
+const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
+const sub = (a, b) => a.map((c, i) => c - b[i]), add = (a, b) => a.map((c, i) => c + b[i]), mul = (a, k) => a.map((c) => c * k);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+function icosphere(freq) {
+  const t = (1 + Math.sqrt(5)) / 2;
+  const verts = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
+  let faces = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  for (let s = 1; s < freq; s++) {
+    const cache = {};
+    const mid = (a, b) => { const k = a < b ? a + '-' + b : b + '-' + a; if (cache[k] === undefined) { verts.push(norm(mul(add(verts[a], verts[b]), .5))); cache[k] = verts.length - 1; } return cache[k]; };
+    faces = faces.flatMap(([a, b, c]) => { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); return [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]; });
+  }
+  const edges = new Set();
+  faces.forEach(([a, b, c]) => [[a, b], [b, c], [c, a]].forEach(([x, y]) => edges.add(x < y ? x + '-' + y : y + '-' + x)));
+  return { verts, edges: [...edges].map((k) => k.split('-').map(Number)) };
+}
+const m3 = (c1, c2, c3, tr) => 'matrix3d(' + [...c1, 0, ...c2, 0, ...c3, 0, ...tr, 1].map(r3).join(',') + ')';
+// Each edge is a thin div whose plane faces OUTWARD, so backface-visibility hides it on the far side.
+const edgeDivs = (g, R, cls) => g.edges.map(([i, j]) => {
+  const A = mul(g.verts[i], R), B = mul(g.verts[j], R), d = norm(sub(B, A)), tv = norm(cross(norm(add(A, B)), d));
+  return `<div class="e ${cls}" style="width:${r1(Math.hypot(...sub(B, A)))}px;transform:${m3(d, tv, cross(d, tv), A)}"></div>`;
+}).join('');
+const vertDivs = (g, R, cls) => g.verts.map((p) => {
+  const v = norm(p), u = norm(Math.abs(v[1]) > .9 ? cross(v, [1, 0, 0]) : cross([0, 1, 0], v)), w = cross(v, u);
+  return `<div class="v ${cls}" style="transform:${m3(u, w, v, sub(sub(mul(v, R), mul(u, 2.5)), mul(w, 2.5)))}"></div>`;
+}).join('');
+const OUTER = icosphere(2), INNER = icosphere(1);
+
+// Glowing orbs riding the orbits: [base, highlight, deep, glow rgb]
+const HUES = {
+  green: ['#45d483', '#d9ffe7', '#136b38', '69,212,131'], teal: ['#36cfc3', '#d2fffa', '#0f6e68', '54,207,195'],
+  amber: ['#f0a042', '#fff1d6', '#a8560a', '240,160,66'], ice: ['#6fb3ff', '#e2f0ff', '#1d5aa6', '111,179,255'],
+  lime: ['#c2e85a', '#f7ffd9', '#5f7d12', '194,232,90'],
+};
+const orb = (h, s) => { const [b, hi, dp, rgb] = HUES[h]; return `<div style="width:${s}px;height:${s}px;border-radius:50%;background:radial-gradient(circle at 38% 34%,${hi} 0%,${b} 42%,${dp} 100%);box-shadow:0 0 ${s}px ${Math.round(s / 3)}px rgba(${rgb},.5),0 0 ${s * 2.4}px rgba(${rgb},.25)"></div>`; };
+const TINY = '<div style="width:6px;height:6px;border-radius:3px;background:#b8ffd2;box-shadow:0 0 8px #45d483"></div>';
+
+function build() {
+  const W = innerWidth, H = innerHeight;
+  if (W < 60 || H < 60) return;
+  const CX = W / 2, CY = H / 2 + 6, R = Math.max(40, Math.min(H * 0.25, W * 0.13));
+  document.documentElement.style.setProperty('--cx', CX + 'px');
+  document.documentElement.style.setProperty('--cy', CY + 'px');
+  const svg = (inner, extra = '') => `<svg class="layer" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" fill="none"${extra}>${inner}</svg>`;
+
+  // orbits scale with the globe but never spill past the panel edges
+  const k = Math.min(R * 3.9, W * 0.47, H * 1.2) / 372;
+  const orbits = [
+    { rx: 332, ry: 96, deg: -9, rock: 21, stroke: '#3f9a63', op: .55, w: 1.1, speed: 48, nodes: [[orb('green', 20), .1], [orb('teal', 14), .58], [TINY, .3]] },
+    { rx: 262, ry: 74, deg: 13, rock: 27, stroke: '#6fe39a', op: .5, w: 1, speed: 34, nodes: [[TINY, .2], [orb('amber', 11), .7], [orb('lime', 9), .45]] },
+    { rx: 300, ry: 90, deg: -24, rock: 33, stroke: '#f0a042', op: .5, w: 1.2, speed: 40, nodes: [[orb('amber', 18), .15], [orb('ice', 12), .62]] },
+    { rx: 372, ry: 132, deg: 5, rock: 39, stroke: '#2a6b45', op: .6, w: 1, speed: 72, dash: '2 7', nodes: [[orb('ice', 17), .8], [TINY, .35], [orb('teal', 10), .52]] },
+  ].map((o) => {
+    const rx = o.rx * k, ry = o.ry * k, t = o.deg * Math.PI / 180;
+    const x1 = r1(CX + rx * Math.cos(t)), y1 = r1(CY + rx * Math.sin(t)), x2 = r1(CX - rx * Math.cos(t)), y2 = r1(CY - rx * Math.sin(t));
+    return { ...o, full: `M${x1} ${y1} A${r1(rx)} ${r1(ry)} ${o.deg} 1 1 ${x2} ${y2} A${r1(rx)} ${r1(ry)} ${o.deg} 1 1 ${x1} ${y1}`, front: `M${x1} ${y1} A${r1(rx)} ${r1(ry)} ${o.deg} 0 1 ${x2} ${y2}` };
+  });
+  const rk = (o, inner) => `<div class="rk" style="width:${W}px;height:${H}px;transform-origin:${CX}px ${CY}px;animation-duration:${o.rock}s">${inner}</div>`;
+  const dash = (o) => o.dash ? ` stroke-dasharray="${o.dash}"` : '';
+
+  // stars: deterministic scatter, kept off the globe
+  let stars = '', seed = 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const nStars = Math.round(W * H / 9000);
+  for (let i = 0; i < nStars; i++) {
+    const x = r1(20 + rnd() * (W - 40)), y = r1(20 + rnd() * (H - 40)), rr = r1(.8 + rnd() * 1.4), du = r1(3 + rnd() * 5), de = r1(-rnd() * 6);
+    if (Math.hypot(x - CX, y - CY) < R + 20) continue;
+    stars += `<circle class="tw" cx="${x}" cy="${y}" r="${rr}" fill="#6fe39a" style="animation-duration:${du}s;animation-delay:${de}s"></circle>`;
+  }
+
+  const stage3d = (inner) => `<div class="layer" style="left:${CX}px;top:${CY}px;width:0;height:0;perspective:${R * 7.5}px"><div class="p3" style="transform:rotateX(-16deg) rotateZ(-12deg)">${inner}</div></div>`;
+
+  // Glow is built in DEPTH: halo → body → back mesh → deep core → inner mesh → hot core → front mesh → rim.
+  stage.innerHTML = [
+    svg(`<path d="M${CX} 0V${H}M0 ${CY}H${W}" stroke="#16301f"></path>${stars}`),
+    ...orbits.map((o) => rk(o, svg(`<path d="${o.full}" stroke="${o.stroke}" stroke-opacity="${o.op * .55}" stroke-width="${o.w}"${dash(o)}></path>`))),
+    `<div id="haloWrap" class="layer" style="width:${W}px;height:${H}px">` + svg(`
+      <defs><radialGradient id="halo"><stop offset="0" stop-color="#45d483" stop-opacity=".34"></stop><stop offset=".5" stop-color="#2fb86a" stop-opacity=".1"></stop><stop offset="1" stop-color="#45d483" stop-opacity="0"></stop></radialGradient></defs>
+      <circle class="breathe" cx="${CX}" cy="${CY}" r="${R * 2.2}" fill="url(#halo)"></circle>`) + '</div>',
+    svg(`<defs>
+      <radialGradient id="body"><stop offset="0" stop-color="#1e8a4e" stop-opacity=".7"></stop><stop offset=".55" stop-color="#0c4527" stop-opacity=".7"></stop><stop offset=".86" stop-color="#062a16" stop-opacity=".85"></stop><stop offset=".97" stop-color="#2fb86a" stop-opacity=".5"></stop><stop offset="1" stop-color="#6fe39a" stop-opacity="0"></stop></radialGradient>
+      <radialGradient id="shade" cx=".72" cy=".76" r=".62"><stop offset="0" stop-color="#010805" stop-opacity=".55"></stop><stop offset="1" stop-color="#010805" stop-opacity="0"></stop></radialGradient></defs>
+      <g transform="translate(${CX} ${CY})">
+      <circle class="spin" r="${R * 1.19}" stroke="#45d483" stroke-opacity=".35" stroke-dasharray="1.5 9" style="animation-duration:90s"></circle>
+      <circle class="spinr" r="${R * 1.29}" stroke="#8ff0b4" stroke-opacity=".5" stroke-width="1.4" stroke-dasharray="46 250 18 380" stroke-linecap="round" style="animation-duration:16s"></circle>
+      <circle r="${R}" fill="url(#body)"></circle><circle r="${R}" fill="url(#shade)"></circle></g>`),
+    stage3d(`<div class="p3 gy">${edgeDivs(OUTER, R, 'eb')}${vertDivs(OUTER, R, 'vb')}</div>`),
+    `<div id="deep" class="layer" style="mix-blend-mode:screen">` + svg(`<defs><radialGradient id="dg"><stop offset="0" stop-color="#8ff0b4" stop-opacity=".75"></stop><stop offset=".45" stop-color="#2fb86a" stop-opacity=".35"></stop><stop offset="1" stop-color="#2fb86a" stop-opacity="0"></stop></radialGradient></defs>
+      <circle class="breathe" cx="${CX}" cy="${CY}" r="${R * .9}" fill="url(#dg)" style="animation-duration:7s"></circle>`) + '</div>',
+    stage3d(`<div class="p3 gyr" style="opacity:.55">${edgeDivs(INNER, R * .46, 'eb')}${edgeDivs(INNER, R * .46, 'ef')}</div>`),
+    `<div id="hot" class="layer" style="mix-blend-mode:screen;width:${W}px;height:${H}px">` + svg(`<defs><radialGradient id="hg"><stop offset="0" stop-color="#fff"></stop><stop offset=".18" stop-color="#e6fff0" stop-opacity=".95"></stop><stop offset=".45" stop-color="#8ff0b4" stop-opacity=".45"></stop><stop offset="1" stop-color="#45d483" stop-opacity="0"></stop></radialGradient></defs>
+      <circle class="flare" cx="${CX}" cy="${CY}" r="${R * .42}" fill="url(#hg)"></circle>`) + '</div>',
+    stage3d(`<div class="p3 gy">${edgeDivs(OUTER, R, 'ef')}${vertDivs(OUTER, R, 'vf')}</div>`),
+    svg(`<defs><radialGradient id="fr"><stop offset=".8" stop-color="#6fe39a" stop-opacity="0"></stop><stop offset=".96" stop-color="#8ff0b4" stop-opacity=".4"></stop><stop offset="1" stop-color="#b8ffd2" stop-opacity="0"></stop></radialGradient>
+      <radialGradient id="sp"><stop offset="0" stop-color="#f2fff6" stop-opacity=".3"></stop><stop offset="1" stop-color="#f2fff6" stop-opacity="0"></stop></radialGradient></defs>
+      <g transform="translate(${CX} ${CY})"><circle r="${R * 1.04}" fill="url(#fr)"></circle><circle r="${R}" stroke="#a6f7c4" stroke-opacity=".45"></circle>
+      <ellipse cx="${-R * .35}" cy="${-R * .42}" rx="${R * .42}" ry="${R * .25}" transform="rotate(-30 ${-R * .35} ${-R * .42})" fill="url(#sp)"></ellipse></g>`),
+    ...orbits.map((o) => rk(o, svg(`<path d="${o.front}" stroke="${o.stroke}" stroke-opacity="${o.op}" stroke-width="${o.w + .3}"${dash(o)}></path>`))),
+    ...orbits.map((o) => rk(o, o.nodes.map(([html, ph]) => `<div class="tr" style="offset-path:path('${o.full}');animation-duration:${o.speed}s;animation-delay:${r1(-ph * o.speed)}s">${html}</div>`).join(''))),
+  ].join('');
+  geom = { W, H, CX, CY, R };
+}
+
+// ---------- energy wavelength behind the orb (only while listening/thinking/speaking) ----------
+const cv = document.getElementById('wave'), ctx = cv.getContext('2d');
+let geom = null, energy = 0, eTarget = 0, t = 0;
+function wave() {
+  t++; energy += (eTarget - energy) * 0.05;
+  document.documentElement.style.setProperty('--e', energy.toFixed(3));
+  if (geom) {
+    const { W, CX, CY, R } = geom, dpr = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== (W * dpr | 0) || cv.height !== (geom.H * dpr | 0)) { cv.width = W * dpr | 0; cv.height = geom.H * dpr | 0; cv.style.width = W + 'px'; cv.style.height = geom.H + 'px'; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, geom.H);
+    if (energy > 0.015) {
+      ctx.globalCompositeOperation = 'lighter';
+      const aw = R * .62 * energy, ew = W * .34, cw = R;
+      for (let pass = 0; pass < 2; pass++) {
+        const c = pass ? '240,160,66' : '67,224,122', f = pass ? .024 : .017, sp = pass ? -.038 : .05, amp = aw * (pass ? .5 : 1);
+        ctx.strokeStyle = `rgba(${c},${.08 + energy * .26})`; ctx.lineWidth = pass ? 1.3 : 2; ctx.beginPath();
+        for (let x = 0; x <= W; x += 3) {
+          const dx = x - CX, edge = Math.exp(-(dx * dx) / (2 * ew * ew)), core = 1 - .6 * Math.exp(-(dx * dx) / (2 * cw * cw));
+          const y = CY + (Math.sin(x * f + t * sp) * amp + Math.sin(x * f * .5 - t * sp * .7) * amp * .35) * edge * core;
+          x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      }
+    }
+  }
+  requestAnimationFrame(wave);
+}
+
+// ---------- C# hooks ----------
+window.setEnergy = (v) => { eTarget = Math.max(0, Math.min(1, +v || 0)); };
+window.setPhase = (p) => document.querySelectorAll('#phases li').forEach((li) => li.classList.toggle('on', li.dataset.p === p));
+
+let rt = 0;
+addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(build, 120); });
+build(); requestAnimationFrame(wave);
+</script>
+</body></html>
