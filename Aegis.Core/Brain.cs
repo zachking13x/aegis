@@ -28,6 +28,10 @@ public sealed class Brain(
     private int _turnStartCount;          // _messages count right after the user turn — the rescue rollback point
     private int _turnToolOk, _turnToolErr; // this turn's tool outcomes → failure detection
     private readonly List<string> _turnToolNames = new(); // tools the current loop invoked (for learning the path)
+
+    /// <summary>Fires after every tool call (name, input, isError) — the chat turns the ones that changed
+    /// something into receipts. Raised synchronously: the input element is only valid during the call.</summary>
+    public event Action<string, System.Text.Json.JsonElement, bool>? ToolExecuted;
     private const string SpiralMessage =
         "That spiraled into too many tool calls, so I stopped before it got expensive. Try rephrasing.";
     private const int MaxHistory = 40;   // R1: enforce in code, not hope (raised for more working memory)
@@ -183,6 +187,7 @@ public sealed class Brain(
             {
                 toolName = nameEl.GetString();
                 (result, isError) = await tools.ExecuteAsync(toolName!, inputEl);
+                ToolExecuted?.Invoke(toolName!, inputEl, isError);
             }
             else
                 (result, isError) = ("That tool call was cut off by the length limit — try again.", true);

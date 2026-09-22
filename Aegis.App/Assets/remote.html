@@ -1,0 +1,474 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050907">
+<title>AEGIS</title>
+<!-- The phone/tablet remote, styled to match the PC Command Deck. One responsive page: a single scrolling
+     column on phones, two columns (your PC | chat) from 900px wide. Served by RemoteServer at "/"; the orb
+     is the SAME page the PC deck uses, served at /orb and embedded here. All text from the server is set with
+     textContent — never innerHTML — so nothing it returns can inject markup. -->
+<style>
+  :root { color-scheme: dark;
+    --bg:#050907; --panel:#09100C; --well:#070D09; --line:#16281D; --line2:#14231A;
+    --text:#E4EEE7; --text2:#C4D3C9; --dim:#93A89A; --faint:#6E8577;
+    --accent:#45D483; --accent2:#6FE39A; --glow:#45D483; --warn:#F0A042;
+    --label:'Bahnschrift','DIN Alternate','Segoe UI',system-ui,sans-serif;
+    --serif:'Sitka Text','Iowan Old Style','Palatino','Georgia',serif; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 var(--serif); -webkit-text-size-adjust:100%; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .lbl { font-family:var(--label); letter-spacing:.2em; text-transform:uppercase; font-size:11px; color:var(--dim); }
+
+  header { position:sticky; top:0; z-index:5; height:60px; padding:env(safe-area-inset-top) 14px 0 18px; display:flex; align-items:center; gap:10px;
+           background:rgba(5,9,7,.92); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  header .brand { font-family:var(--label); font-weight:600; font-size:17px; letter-spacing:.3em; color:#E8F3EC; }
+  header .sub { display:none; font-family:var(--label); font-size:12px; letter-spacing:.22em; color:var(--dim); margin-left:8px; }
+  header .spacer { flex:1; }
+  .online { display:flex; align-items:center; gap:7px; font-size:14px; color:#8FE0AD; }
+  .online i { width:7px; height:7px; border-radius:4px; background:var(--accent); box-shadow:0 0 8px var(--glow); animation:blink 2.4s ease-in-out infinite; }
+  .online.off { color:var(--warn); } .online.off i { background:var(--warn); box-shadow:none; animation:none; }
+  .okchip { display:none; align-items:center; gap:7px; height:26px; padding:0 10px; border:1px solid #3A2A12; border-radius:13px; background:#140F08;
+            font-family:var(--label); font-size:10px; letter-spacing:.2em; color:#F5C07A; }
+  .okchip i { width:6px; height:6px; border-radius:3px; background:var(--warn); }
+  .okchip.on { display:flex; white-space:nowrap; flex:none; }
+  @media (max-width: 420px) { .okchip.on ~ .online #onlineText { display:none; } } /* room for the chip on a phone */
+  .round { width:44px; height:44px; flex:none; border-radius:22px; border:1px solid #1F4630; background:#0B1A11; display:flex; align-items:center; justify-content:center; padding:0; }
+  .round.muted { background:transparent; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+  .layout { padding:0 16px; }
+  .pc { display:flex; flex-direction:column; gap:12px; }
+  .orbwrap { height:200px; margin:0 -16px; }
+  /* color-scheme must match the orb page (light/"normal") or the browser paints the frame an opaque white */
+  .orbwrap iframe { width:100%; height:100%; border:0; display:block; background:transparent; pointer-events:none; color-scheme:normal; }
+  .card { border:1px solid var(--line); border-radius:14px; background:var(--panel); }
+
+  .status { padding:14px 16px; display:flex; align-items:center; gap:14px; }
+  .status .who { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .status .who .lbl { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .status .who .lbl b { color:var(--accent2); font-weight:400; }
+  .clock { font-size:34px; line-height:1.1; color:#EEF6F0; white-space:nowrap; }
+  .status:has(.stop.on) .date { display:none; } /* make room for Stop while AEGIS is talking */
+  .clock small { font-size:19px; color:var(--dim); }
+  .date { font-family:var(--label); font-size:10px; letter-spacing:.18em; color:var(--faint); text-align:right; }
+  .stop { display:none; height:44px; padding:0 16px; border-radius:22px; border:1px solid #6B4A1C; background:#140F08; color:#F5C07A; font-size:15px; }
+  .stop.on { display:block; }
+  .conn { display:none; font-size:14px; color:var(--warn); padding:0 2px; }
+  .conn.on { display:block; }
+
+  .vitals { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .vital { padding:14px 14px 12px; display:flex; flex-direction:column; gap:3px; }
+  .vital .v { font-size:28px; line-height:1.1; color:#EEF6F0; }
+  .vital .v small { font-size:15px; color:#B7C9BC; }
+  .vital .s { font-size:13px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .bar { height:4px; margin-top:6px; border-radius:2px; background:#15271C; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; border-radius:2px; background:var(--accent); transition:width .5s; }
+  .vital.warn { border-color:#3A2A12; background:#0E0F0A; }
+  .vital.warn .lbl { color:#C3A57A; } .vital.warn .v { color:#FBE7CB; } .vital.warn .v small { color:#D8B98F; }
+  .vital.warn .s { color:#B19A7B; } .vital.warn .bar { background:#2A2213; } .vital.warn .bar i { background:var(--warn); }
+
+  .weather { padding:14px 16px; display:flex; align-items:center; gap:14px; }
+  .weather .t { font-size:26px; line-height:1.1; color:#EEF6F0; }
+  .weather .d { font-size:13px; color:var(--dim); }
+  .weather .more { margin-left:auto; text-align:right; font-size:13px; color:var(--dim); max-width:50%; }
+  .weather .more span { color:var(--text); }
+  .weather .np { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .section { display:flex; flex-direction:column; gap:10px; }
+  .receipt { max-width:100%; display:flex; align-items:center; gap:12px; padding:10px 14px; border:1px solid #1F4630; border-radius:10px; background:#09130D; }
+  .receipt .r { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+  .receipt .a { font-family:var(--label); font-size:10px; letter-spacing:.2em; color:var(--accent2); }
+  .receipt .x { font-size:14px; color:#DFE9E2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .receipt.fail { border-color:#3A2A12; background:#140F08; } .receipt.fail .a { color:#F5C07A; }
+  .empty { font-size:14px; color:var(--faint); font-style:italic; }
+
+  .chat { margin-top:22px; }
+  .chathead { display:none; }
+  #log { display:flex; flex-direction:column; gap:14px; padding:12px 0 16px; }
+  .msg { display:flex; flex-direction:column; gap:5px; }
+  .msg.you { align-items:flex-end; }
+  .msg .bub { max-width:84%; padding:10px 14px; font-size:15px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msg.you .bub { border:1px solid #24573A; border-radius:14px 4px 14px 14px; background:#0F2418; color:#EEF6F0; }
+  .msg.ae { align-items:flex-start; }
+  .msg.ae .who { display:flex; align-items:center; gap:7px; }
+  .msg.ae .who, .msg.you .who { font-family:var(--label); font-size:10px; letter-spacing:.2em; }
+  .msg.ae .who { color:var(--accent2); } .msg.you .who { color:var(--dim); }
+  .msg.ae .bub { max-width:90%; border:1px solid #1A3324; border-radius:4px 14px 14px 14px; background:#0B1510; color:var(--text); }
+  .note { font-size:14px; color:var(--dim); font-style:italic; padding-left:2px; }
+  .hint { position:relative; padding:12px 38px 12px 14px; font-size:14px; color:var(--text2); }
+  .hint b { color:var(--text); font-weight:500; }
+  .hint button { position:absolute; top:4px; right:4px; width:36px; height:36px; border:0; background:transparent; color:var(--dim); font-size:18px; }
+
+  .confirm { border:1px solid #6B4A1C; border-radius:14px; background:#140F08; padding:14px 16px; display:flex; flex-direction:column; gap:10px; }
+  .confirm .t { display:flex; align-items:center; gap:8px; font-family:var(--label); font-size:11px; letter-spacing:.2em; color:#F5C07A; text-transform:uppercase; }
+  .confirm dl { margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:12px; row-gap:4px; font-size:14px; }
+  .confirm dt { color:#B19A7B; } .confirm dd { margin:0; color:#FBE7CB; overflow-wrap:anywhere; }
+  .confirm .body { font-size:14px; color:#FBE7CB; white-space:pre-wrap; overflow-wrap:anywhere; max-height:220px; overflow:auto; }
+  .confirm .btns { display:flex; gap:10px; }
+  .confirm .btns button { flex:1; height:46px; border-radius:23px; font-size:15px; }
+  .confirm .no { border:1px solid #3A2A12; background:transparent; color:#E4D6C2; }
+  .confirm .yes { border:0; background:var(--warn); color:#1A1003; font-weight:500; }
+
+  /* phone: the composer is pinned to the screen bottom (the chat sits below the vitals, so sticky alone would scroll away) */
+  body { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
+  .composer { position:fixed; left:0; right:0; bottom:0; z-index:4; padding:12px 16px calc(16px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:10px;
+              border-top:1px solid var(--line2); background:#070C09; }
+  .composer label { flex:1; min-width:0; height:48px; display:flex; align-items:center; padding:0 16px; border:1px solid #24573A; border-radius:24px; background:#09130D; }
+  .composer input { width:100%; border:0; outline:none; background:transparent; color:var(--text); font:16px var(--serif); }
+  .composer input::placeholder { color:var(--faint); }
+  .mic { width:48px; height:48px; }
+  .mic.live { background:#3A1414; border-color:#FF5A5A; animation:blink 1s ease-in-out infinite; }
+  .send { width:48px; height:48px; flex:none; border-radius:24px; border:0; background:var(--accent); display:flex; align-items:center; justify-content:center; box-shadow:0 0 16px rgba(69,212,131,.35); }
+  .send:disabled { opacity:.4; }
+
+  /* ---- tablet / landscape: your PC on the left, the chat on the right, each scrolling on its own ---- */
+  @media (min-width: 900px) {
+    header { position:static; height:64px; border-bottom:1px solid var(--line2); background:#070C09; padding-left:24px; }
+    header .sub { display:inline; }
+    .layout { height:calc(100dvh - 64px); padding:16px 20px 20px; display:grid; grid-template-columns:420px minmax(0,1fr); gap:16px; }
+    .pc { overflow:auto; min-height:0; padding-bottom:4px; }
+    .orbwrap { margin:0; height:200px; border:1px solid var(--line); border-radius:14px; background:var(--well); overflow:hidden; }
+    .clock { font-size:30px; }
+    .chat { margin:0; min-height:0; display:flex; flex-direction:column; border:1px solid var(--line); border-radius:14px; background:var(--well); overflow:hidden; }
+    .chathead { display:flex; align-items:center; gap:14px; height:54px; flex:none; padding:0 20px; border-bottom:1px solid var(--line2); background:var(--panel); }
+    .chathead b { font-family:var(--label); font-weight:600; font-size:15px; letter-spacing:.3em; color:var(--accent2); }
+    .chat > .lbl.phone { display:none; }
+    .scroll { flex:1; min-height:0; overflow:auto; padding:6px 22px 0; }
+    body { padding-bottom:0; }
+    .composer { position:static; padding:12px 20px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+</style></head><body>
+
+<header>
+  <svg width="22" height="20" viewBox="0 0 24 22" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22.5 20 H1.5 Z"/><path d="M12 9 L16.5 17 H7.5 Z" fill="var(--accent)" fill-opacity=".25"/></svg>
+  <span class="brand">AEGIS</span><span class="sub">// COMMAND DECK · REMOTE</span>
+  <span class="okchip" id="okchip"><i></i>NEEDS YOUR OK</span>
+  <span class="spacer"></span>
+  <span class="online" id="online"><i></i><span id="onlineText">online</span></span>
+  <button class="round" id="spk" type="button" aria-label="Speak replies on this device" aria-pressed="true" onclick="toggleSpeak()"></button>
+</header>
+
+<div class="layout">
+  <aside class="pc" aria-label="Your PC">
+    <div class="orbwrap"><iframe id="orb" src="/orb?compact" title="" aria-hidden="true" tabindex="-1"></iframe></div>
+
+    <div class="card status">
+      <svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true"><circle cx="22" cy="22" r="18" stroke="#15271C" stroke-width="3"/><circle id="ring" cx="22" cy="22" r="18" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-dasharray="113" stroke-dashoffset="0" transform="rotate(-90 22 22)" style="transition:stroke-dashoffset .4s, stroke .3s"/><circle id="ringDot" cx="22" cy="22" r="4" fill="var(--accent)"/></svg>
+      <div class="who">
+        <span class="lbl"><b id="state">—</b> · <span id="machine">AEGIS</span></span>
+        <span class="clock" id="clock">--:--</span>
+      </div>
+      <span class="date" id="date"></span>
+      <button class="stop" id="stopbtn" type="button" onclick="stopSpeaking()">Stop</button>
+    </div>
+    <div class="conn" id="conn" role="status"></div>
+
+    <div class="vitals">
+      <div class="card vital" id="v_cpu"><span class="lbl">CPU</span><span class="v">—</span><span class="s">&nbsp;</span><div class="bar"><i></i></div></div>
+      <div class="card vital" id="v_gpu"><span class="lbl">GPU</span><span class="v">—</span><span class="s">&nbsp;</span><div class="bar"><i></i></div></div>
+      <div class="card vital" id="v_ram"><span class="lbl">MEMORY</span><span class="v">—</span><span class="s">&nbsp;</span><div class="bar"><i></i></div></div>
+      <div class="card vital" id="v_disk"><span class="lbl">DISK</span><span class="v">—</span><span class="s">&nbsp;</span><div class="bar"><i></i></div></div>
+    </div>
+
+    <div class="card weather">
+      <svg width="36" height="36" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 36h22a7 7 0 0 0 0-14 10 10 0 0 0-19-2 8 8 0 0 0-3 16z" stroke="#CFE2D5" stroke-width="2.2"/></svg>
+      <div><div class="t" id="wx">—°F</div><div class="d" id="wxd">&nbsp;</div></div>
+      <div class="more"><span class="np">♪ <span id="np">—</span></span></div>
+    </div>
+
+    <div class="section">
+      <span class="lbl">Recent actions</span>
+      <div class="section" id="recent"><span class="empty">Nothing changed yet.</span></div>
+    </div>
+  </aside>
+
+  <section class="chat" aria-label="Conversation">
+    <div class="chathead"><b>CHAT</b><span class="lbl" id="chatdate"></span></div>
+    <span class="lbl phone">Conversation</span>
+    <div class="scroll" id="scroll">
+      <div id="log"></div>
+    </div>
+    <div class="composer">
+      <button class="round mic" id="mic" type="button" aria-label="Talk to AEGIS" onclick="toggleMic()"></button>
+      <label><input id="in" placeholder="Tell AEGIS…" aria-label="Tell AEGIS" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></label>
+      <button class="send" id="sendbtn" type="button" aria-label="Send" onclick="send()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04130A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </div>
+  </section>
+</div>
+
+<script>
+'use strict';
+// Token: rides the URL fragment. We DON'T strip it from the URL — that's what lets "Add to Home Screen" capture
+// it, so the home-screen app (its OWN storage, separate from the browser) still has the token on every launch.
+const hashTok = location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : '';
+if (hashTok) localStorage.setItem('aegis_token', hashTok);
+const token = hashTok || localStorage.getItem('aegis_token') || '';
+const authH = { 'Authorization': 'Bearer ' + token };
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+let lastText = '';
+
+const ICON = {
+  mic: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6FE39A" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+  rec: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="#FF8A8A"/></svg>',
+  spkOn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6FE39A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>',
+  spkOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93A89A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
+  logo: '<svg width="12" height="11" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22.5 20 H1.5 Z"/></svg>',
+  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#45D483" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  fail: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F0A042" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 7v6M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>',
+  warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F0A042" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17h.01"/></svg>',
+};
+// icons are static strings from this page, never server text
+const AREA_ICON = { CALENDAR:'<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  LIST:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/>', NOTES:'<path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/>',
+  REMINDER:'<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M5 4l-2 2M19 4l2 2"/>', TIMER:'<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M10 2.5h4"/>',
+  FILE:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>', DOCUMENT:'<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  PHONE:'<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18h2"/>' };
+const areaIcon = (a) => '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + (AREA_ICON[a] || '<path d="M5 12.5l4.5 4.5L19 7"/>') + '</svg>';
+
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function scrollDown() {
+  const s = $('scroll');
+  if (getComputedStyle(s).overflowY === 'auto') s.scrollTop = s.scrollHeight; else window.scrollTo(0, document.body.scrollHeight);
+}
+
+function addYou(text) {
+  const m = el('div', 'msg you'); m.append(el('span', 'who', 'YOU'), el('div', 'bub', text));
+  logEl.append(m); scrollDown();
+}
+function addAegis(text, receipts) {
+  const m = el('div', 'msg ae');
+  const who = el('span', 'who'); who.innerHTML = ICON.logo; who.append('AEGIS');
+  m.append(who, el('div', 'bub', text));
+  (receipts || []).forEach(r => m.append(receiptEl(r)));
+  logEl.append(m); scrollDown();
+}
+function addNote(text) { logEl.append(el('div', 'note', text)); scrollDown(); }
+
+function receiptEl(r) {
+  const d = el('div', 'receipt' + (r.failed ? ' fail' : ''));
+  const ic = el('span'); ic.style.color = r.failed ? 'var(--warn)' : 'var(--accent)'; ic.style.display = 'flex'; ic.innerHTML = areaIcon(r.area);
+  const t = el('div', 'r');
+  t.append(el('span', 'a', r.area + ' · ' + r.verb));
+  if (r.detail) t.append(el('span', 'x', r.detail));
+  const mark = el('span'); mark.style.display = 'flex'; mark.innerHTML = r.failed ? ICON.fail : ICON.check;
+  d.append(ic, t, mark);
+  return d;
+}
+
+// ---- confirmation: a gated action shows its FULL payload (TASK-43) and waits for an explicit tap ----
+let pendingConfirm = null;
+function showConfirm(p) {
+  clearConfirm();
+  const c = el('div', 'confirm'); c.setAttribute('role', 'alertdialog'); c.setAttribute('aria-label', 'Confirm action');
+  const t = el('div', 't'); t.innerHTML = ICON.warn; t.append('Needs your OK' + (p && p.title ? ' · ' + p.title : ''));
+  c.append(t);
+  if (p && p.fields && p.fields.length) {
+    const dl = el('dl');
+    p.fields.forEach(f => dl.append(el('dt', null, f.name), el('dd', null, f.value)));
+    c.append(dl);
+  }
+  if (p && p.body) c.append(el('div', 'body', p.body));
+  const btns = el('div', 'btns');
+  const no = el('button', 'no', 'Cancel'); no.type = 'button';
+  const yes = el('button', 'yes', 'Confirm'); yes.type = 'button';
+  no.onclick = () => { clearConfirm(); addNote('Cancelled — nothing was changed.'); };
+  yes.onclick = async () => {
+    clearConfirm(); addYou('Confirmed.');
+    try { await post(lastText, true); } catch (e) { addNote('Network error.'); }
+  };
+  btns.append(no, yes); c.append(btns);
+  logEl.append(c); pendingConfirm = c; $('okchip').classList.add('on'); scrollDown();
+}
+function clearConfirm() { if (pendingConfirm) pendingConfirm.remove(); pendingConfirm = null; $('okchip').classList.remove('on'); }
+
+async function post(text, confirm) {
+  const r = await fetch('/command', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authH }, body: JSON.stringify({ text, confirm }) });
+  if (r.status === 401) { addNote('AEGIS may have just restarted — give it a few seconds and try again. (If it keeps failing, re-scan the QR.)'); return; }
+  const data = await r.json();
+  addAegis(data.reply, data.receipts);
+  speak(data.reply); // LIFE1: speak AEGIS's reply aloud on the phone (if enabled)
+  if (data.confirm_required) showConfirm(data.confirm_payload);
+  maybeShowHomeScreenHint();
+}
+
+async function send() {
+  const text = $('in').value.trim();
+  if (!text) return;
+  $('in').value = ''; lastText = text; clearConfirm(); addYou(text);
+  $('sendbtn').disabled = true;
+  try { await post(text, false); } catch (e) { addNote('Network error — is the PC on the tailnet?'); }
+  finally { $('sendbtn').disabled = false; }
+}
+$('in').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+
+// One-time, after the first successful exchange (= paired). Skipped once installed to the home screen.
+function maybeShowHomeScreenHint() {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+  if (standalone || localStorage.getItem('aegis_hs_hint')) return;
+  localStorage.setItem('aegis_hs_hint', '1');
+  const h = el('div', 'card hint');
+  h.innerHTML = 'Add AEGIS to your home screen for everyday use — <b>iOS:</b> Share → Add to Home Screen · <b>Android:</b> ⋮ → Install.';
+  const x = el('button', null, '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.onclick = () => h.remove();
+  h.append(x); logEl.append(h); scrollDown();
+}
+
+// ---- LIFE1: speak replies aloud on the phone (on-device TTS, no server, no cost) ----
+let speakOn = localStorage.getItem('aegis_speak') !== '0';
+function updateSpk() {
+  const b = $('spk'); b.innerHTML = speakOn ? ICON.spkOn : ICON.spkOff;
+  b.classList.toggle('muted', !speakOn); b.setAttribute('aria-pressed', String(speakOn));
+}
+function toggleSpeak() {
+  speakOn = !speakOn; localStorage.setItem('aegis_speak', speakOn ? '1' : '0');
+  if (!speakOn) { try { speechSynthesis.cancel(); } catch (e) {} }
+  updateSpk();
+}
+function speak(text) {
+  if (!speakOn || !text) return;
+  try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch (e) {}
+}
+updateSpk();
+
+// Barge-in: stop the phone's own speak-back AND tell the PC to cut its TTS.
+function stopSpeaking() {
+  try { speechSynthesis.cancel(); } catch (e) {}
+  fetch('/stop', { method: 'POST', headers: authH }).catch(() => {});
+}
+
+// ---- LIFE1: talk. On-device speech recognition needs a SECURE CONTEXT (https); over plain http the browser
+// blocks the mic, so fall back to the keyboard's dictation mic and say so plainly. ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recing = false, micNoted = false;
+function setMicLive(on) { const b = $('mic'); b.classList.toggle('live', on); b.innerHTML = on ? ICON.rec : ICON.mic; b.setAttribute('aria-label', on ? 'Stop listening' : 'Talk to AEGIS'); }
+setMicLive(false);
+function toggleMic() {
+  if (!(SR && window.isSecureContext)) {
+    if (!micNoted) {
+      micNoted = true;
+      addNote(window.isSecureContext
+        ? "This browser can't do voice here. Tap the mic on your keyboard to dictate, then send."
+        : 'Talking to AEGIS from here needs the secure https address — a one-time PC setup (enable HTTPS in Tailscale; tray → "Phone voice setup"). For now, tap the mic on your keyboard to dictate, then send.');
+    }
+    $('in').focus(); return;
+  }
+  if (recing) { try { rec.stop(); } catch (e) {} return; }
+  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+  recing = true; setMicLive(true);
+  rec.onresult = e => { $('in').value = e.results[0][0].transcript; };
+  rec.onerror = e => addNote('Mic error: ' + e.error);
+  rec.onend = () => { recing = false; setMicLive(false); if ($('in').value.trim()) send(); };
+  try { rec.start(); } catch (e) { recing = false; setMicLive(false); }
+}
+
+// ---- pocket cockpit: poll /status (read-only) while the page is visible ----
+function setVital(id, value, unit, sub, frac, warn) {
+  const v = $(id);
+  v.classList.toggle('warn', !!warn);
+  const big = v.querySelector('.v'); big.textContent = value;
+  if (unit) big.append(Object.assign(document.createElement('small'), { textContent: unit }));
+  v.querySelector('.s').textContent = sub || ' ';
+  v.querySelector('.bar i').style.width = Math.max(0, Math.min(100, (frac || 0) * 100)) + '%';
+}
+const n0 = (x) => x == null ? null : Math.round(x);
+function clock12(hms) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hms || ''); if (!m) return null;
+  let h = +m[1]; const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12;
+  return [h + ':' + m[2], ap];
+}
+function applyTheme(t) {
+  // the deck palette is fixed; only the ACCENT follows the PC's theme so the two stay recognisably linked
+  if (!t || !t.accent) return;
+  const r = document.documentElement.style;
+  r.setProperty('--accent', t.accent); r.setProperty('--glow', t.glow || t.accent);
+}
+
+const orbFrame = $('orb');
+function orbCall(fn, arg) { try { const w = orbFrame.contentWindow; if (w && w[fn]) w[fn](arg); } catch (e) {} }
+
+let lastReceiptsKey = '';
+function renderStatus(d) {
+  applyTheme(d.theme);
+  const st = (d.state || 'idle');
+  $('state').textContent = st.toUpperCase();
+  $('machine').textContent = d.machine || '';
+  $('stopbtn').classList.toggle('on', st === 'speaking');
+  const c = clock12(d.clock);
+  const clk = $('clock'); clk.textContent = c ? c[0] : '--:--';
+  if (c) clk.append(Object.assign(document.createElement('small'), { textContent: ' ' + c[1] }));
+  const busy = st !== 'idle';
+  const ring = $('ring');
+  ring.style.stroke = st === 'listening' ? '#FF7A7A' : busy ? 'var(--warn)' : 'var(--accent)';
+  ring.setAttribute('stroke-dashoffset', busy ? '32' : '0');
+  $('ringDot').style.fill = ring.style.stroke;
+  orbCall('setEnergy', st === 'listening' ? 0.55 : (st === 'thinking' || st === 'transcribing') ? 0.9 : st === 'speaking' ? 0.65 : 0);
+
+  if (d.cpu) setVital('v_cpu', n0(d.cpu.load) ?? '—', d.cpu.load != null ? '%' : '', d.cpu.temp != null ? n0(d.cpu.temp) + '°C' : '', (d.cpu.load || 0) / 100, d.cpu.load >= 85);
+  if (d.gpu) {
+    const sub = [d.gpu.temp != null ? n0(d.gpu.temp) + '°C' : null, d.gpu.vramUsed != null ? d.gpu.vramUsed.toFixed(1) + ' GB' : null].filter(Boolean).join(' · ');
+    setVital('v_gpu', n0(d.gpu.load) ?? '—', d.gpu.load != null ? '%' : '', sub, (d.gpu.load || 0) / 100, d.gpu.load >= 85);
+  }
+  if (d.ram) {
+    const total = d.ram.usedGb != null && d.ram.load > 1 ? d.ram.usedGb / (d.ram.load / 100) : null;
+    setVital('v_ram', n0(d.ram.load) ?? '—', d.ram.load != null ? '%' : '', d.ram.usedGb != null ? d.ram.usedGb.toFixed(1) + (total ? ' / ' + Math.round(total) : '') + ' GB' : '', (d.ram.load || 0) / 100, d.ram.load >= 85);
+  }
+  if (d.disk) {
+    const used = 100 - (d.disk.freePct || 0), warn = used >= 85;
+    $('v_disk').querySelector('.lbl').textContent = warn ? 'DISK · LOW' : 'DISK';
+    setVital('v_disk', Math.round(used), '%', d.disk.label || '', used / 100, warn);
+  }
+  $('wx').textContent = d.weatherF != null ? Math.round(d.weatherF) + '°F' : '—°F';
+  $('wxd').textContent = d.weatherDesc || ' ';
+  $('np').textContent = d.nowPlaying && d.nowPlaying !== '—' ? d.nowPlaying : 'nothing playing';
+
+  const rs = d.receipts || [];
+  const key = rs.map(r => r.seq).join(',');
+  if (key !== lastReceiptsKey) {
+    lastReceiptsKey = key;
+    const box = $('recent'); box.textContent = '';
+    if (!rs.length) box.append(el('span', 'empty', 'Nothing changed yet.'));
+    rs.slice().reverse().slice(0, 4).forEach(r => box.append(receiptEl(r)));
+  }
+
+  // HAND1: a reply handed off from the desk — show and speak it once (_lastHandoff survives refreshes).
+  if (d.handoff && d.handoff.text) {
+    if (window._lastHandoff === undefined) window._lastHandoff = parseInt(localStorage.getItem('aegis_handoff') || '0', 10);
+    if (d.handoff.id > window._lastHandoff) {
+      window._lastHandoff = d.handoff.id; localStorage.setItem('aegis_handoff', String(d.handoff.id));
+      addAegis(d.handoff.text); speak(d.handoff.text);
+    }
+  }
+}
+
+function setConn(msg, offline) {
+  const c = $('conn'); c.textContent = msg || ''; c.classList.toggle('on', !!msg);
+  $('online').classList.toggle('off', !!offline); $('onlineText').textContent = offline ? 'offline' : 'online';
+}
+// A 401 right after the PC reboots is almost always TRANSIENT — the server self-heals to the paired token in a
+// few seconds. Retry quietly for ~45s before asking for a re-scan.
+let statusTimer = null, firstAuthFail = 0;
+async function pollStatus() {
+  try {
+    const r = await fetch('/status', { headers: authH, cache: 'no-store' });
+    if (r.status === 401) {
+      if (!firstAuthFail) firstAuthFail = Date.now();
+      setConn((Date.now() - firstAuthFail) < 45000 ? 'Reconnecting — AEGIS may have just restarted.' : 'Pairing expired — re-scan the QR code (tray → Show phone QR).', true);
+      return;
+    }
+    firstAuthFail = 0;
+    if (!r.ok) { setConn('Vitals unavailable (' + r.status + ').'); return; }
+    setConn('');
+    renderStatus(await r.json());
+  } catch (e) { setConn("Can't reach your PC — is it on and on the tailnet?", true); }
+}
+function startPolling() { if (statusTimer) return; pollStatus(); statusTimer = setInterval(pollStatus, 2500); }
+function stopPolling() { if (statusTimer) { clearInterval(statusTimer); statusTimer = null; } }
+document.addEventListener('visibilitychange', () => { document.hidden ? stopPolling() : startPolling(); });
+
+const now = new Date();
+$('date').innerHTML = '';
+$('date').append(now.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(), document.createElement('br'), now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase());
+$('chatdate').textContent = '// ' + now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }).toUpperCase();
+startPolling();
+</script></body></html>

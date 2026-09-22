@@ -305,6 +305,15 @@ spine that gates every harmful or outward action.
   streaming → speaking). The page is `Aegis.App/Assets/orb.html` (embedded resource, offline) in a
   transparent WebView2. Gauges **sweep smoothly**, the mic ring's ticks/arc/dot turn, the online dot
   pulses, the upcoming day-rhythm step pings, and nav selections pop.
+- **Chat** — styled to match the Command Deck: a framed conversation panel (header with date, live state
+  pill and the push-to-talk keys; messages; a composer with hold-to-talk mic, send and stop) beside a session
+  rail (**TODAY** commands/failures/avg reply/spend from the health log, **VOICE** speak-replies toggle,
+  **TRY** one-tap suggestions). It opens on the recent conversation. Your messages are tagged by where they
+  came from (voice / typed / phone). **Action receipts**: when a tool CHANGES something (calendar entry, list
+  item, reminder, file, app, …) a small card under the reply says what happened ("LIST · ADDED — chat receipt
+  test"); reads get no card, failures always get an amber one (`ToolReceipts` in Core, fed by
+  `Brain.ToolExecuted`). Fixed: a phone turn followed by another question no longer glues both answers into
+  one bubble (a new user message now always starts a new reply).
 - **HUD cockpit (legacy radial)** — the original fullscreen radial dashboard is kept behind the Command Deck.
 - **Status pill** — a small always-on-top badge shows listening/thinking/speaking (and live screen-task steps).
   *(The old floating "game overlay" orb was retired in favor of this pill.)*
@@ -319,8 +328,16 @@ spine that gates every harmful or outward action.
 - **FocusLens bridge** — read-only productivity stats ("how productive was I today?").
 
 ## Phone remote
-- **Pocket cockpit** — live vitals on your phone over Tailscale (QR pairing).
-- **Remote commands** — same brain/router as voice, with confirm taps for gated actions.
+- **Pocket cockpit** — live vitals on your phone over Tailscale (QR pairing). Styled to match the PC Command
+  Deck: the same live geodesic orb (the deck's `orb.html`, served at `/orb` and embedded — it glows and shows
+  its wavelength while AEGIS listens/thinks/speaks), a status card (state · machine · clock, Stop while it
+  talks), CPU/GPU/memory/disk cards (a nearly-full disk turns amber as "90% used", not a red "10%"), weather
+  and now-playing, and **Recent actions** as readable receipts instead of raw tool-call lines. One responsive
+  page (`Assets/remote.html`): a single column with a pinned message bar on phones, two columns (your PC |
+  chat) on tablets and anything 900px+ wide.
+- **Remote commands** — same brain/router as voice, with confirm taps for gated actions. Each reply shows the
+  receipts for what that turn changed; a gated action shows a **"Needs your OK"** card with its full details
+  and Cancel / Confirm (the header flags it too).
 - **Talk from your phone** — AEGIS's replies **speak back** aloud on the phone (🔊 toggle), so you can
   ask and listen hands-light. A **hold-to-talk 🎤** does on-device speech-to-text where the browser allows
   it. *Note:* browsers only permit mic access over HTTPS, so in-page hold-to-talk needs a one-time Tailscale

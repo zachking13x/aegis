@@ -108,7 +108,7 @@ public partial class CockpitWindow : Window
         FontFamily = new FontFamily(services.Theme.Active.Font);
         services.Theme.Changed += t => Dispatcher.Invoke(() => ApplyTheme(t)); // live reskin on switch
 
-        ChatPanel.Bind(services.Controller, services.Usage.CostToday());
+        ChatPanel.Bind(services.Controller, services.Usage, services.Diagnostics, services.Conversation);
         DiagPanel.Bind(services.Diagnostics, services.Memory, services.Usage);
         VoicePanel.Bind(services.Tts, services.Controller, services.Mic, settings, saveSettings);
         ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker

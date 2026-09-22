@@ -47,7 +47,7 @@ public partial class CommandDeckView : UserControl
     private static SolidColorBrush Frozen(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
 
     // WPF TextBlock has no letter-spacing, so spaced caps are faked with thin spaces between letters.
-    private static string Track(string s) => string.Join(' ', s.ToCharArray());
+    private static string Track(string s) => string.Join('\u2009', s.ToCharArray());
 
     private static TextBlock Label(string text, Brush fg, double size = 11) =>
         new() { Text = Track(text), Foreground = fg, FontFamily = LabelFont, FontSize = size };
@@ -660,14 +660,8 @@ public partial class CommandDeckView : UserControl
     }
 
     // The orb page ships as an embedded resource (Assets/orb.html) rather than a C# string — it's a real
-    // page with its own CSS/JS and is far easier to iterate on in a browser.
-    private static string LoadOrbHtml()
-    {
-        using var s = typeof(CommandDeckView).Assembly.GetManifestResourceStream("orb.html")
-            ?? throw new InvalidOperationException("orb.html resource missing");
-        using var r = new System.IO.StreamReader(s);
-        return r.ReadToEnd();
-    }
+    // page with its own CSS/JS and is far easier to iterate on in a browser. The phone remote embeds it too.
+    private static string LoadOrbHtml() => EmbeddedAssets.Read("orb.html");
 
     private void OnLevel(float a)
     {

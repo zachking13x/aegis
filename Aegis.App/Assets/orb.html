@@ -38,6 +38,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 #hot{opacity:calc(.8 + var(--e,0) * .2);transform:scale(calc(1 + var(--e,0) * .22))}
 #deep{opacity:calc(.75 + var(--e,0) * .25)}
 #haloWrap{opacity:calc(.8 + var(--e,0) * .35);transform:scale(calc(1 + var(--e,0) * .12))}
+.compact #phases{display:none}
 #phases{position:absolute;left:22px;top:50%;transform:translateY(-50%);margin:0;padding:0 0 0 14px;list-style:none;border-left:1px solid #1b3324;display:flex;flex-direction:column;gap:15px}
 #phases li{display:flex;align-items:center;gap:10px;font-size:11.5px;letter-spacing:.18em;color:#5f7a68;transition:color .4s}
 #phases li i{width:5px;height:5px;border-radius:3px;background:#2c5a3f;transition:all .4s}
@@ -51,6 +52,9 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 <ul id="phases"><li data-p="analyze"><i></i>ANALYZE</li><li data-p="reason"><i></i>REASON</li><li data-p="plan"><i></i>PLAN</li><li data-p="execute"><i></i>EXECUTE</li></ul>
 <script>
 'use strict';
+// ?compact = embedded in the phone/tablet remote: no phase strip, no crosshair
+const COMPACT = location.search.includes('compact');
+if (COMPACT) document.documentElement.classList.add('compact');
 const stage = document.getElementById('stage');
 const r1 = (n) => Math.round(n * 10) / 10, r3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -129,7 +133,7 @@ function build() {
 
   // Glow is built in DEPTH: halo → body → back mesh → deep core → inner mesh → hot core → front mesh → rim.
   stage.innerHTML = [
-    svg(`<path d="M${CX} 0V${H}M0 ${CY}H${W}" stroke="#16301f"></path>${stars}`),
+    svg((COMPACT ? '' : `<path d="M${CX} 0V${H}M0 ${CY}H${W}" stroke="#16301f"></path>`) + stars),
     ...orbits.map((o) => rk(o, svg(`<path d="${o.full}" stroke="${o.stroke}" stroke-opacity="${o.op * .55}" stroke-width="${o.w}"${dash(o)}></path>`))),
     `<div id="haloWrap" class="layer" style="width:${W}px;height:${H}px">` + svg(`
       <defs><radialGradient id="halo"><stop offset="0" stop-color="#45d483" stop-opacity=".34"></stop><stop offset=".5" stop-color="#2fb86a" stop-opacity=".1"></stop><stop offset="1" stop-color="#45d483" stop-opacity="0"></stop></radialGradient></defs>

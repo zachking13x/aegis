@@ -30,6 +30,7 @@ public sealed class ConversationController : IDisposable
     public event Action<float>? MicLevel;        // HUD waveform
     public event Action<float>? TtsAmplitude;    // HUD speaking glow
     public event Action<string>? Proactive;      // TASK-17b unsolicited (opt-in) suggestion
+    public event Action<ToolReceipt>? Receipt;   // a tool call that changed something (chat receipt card)
 
     public AssistantState State { get; private set; } = AssistantState.Idle;
     public bool IsDnd { get; set; }
@@ -155,6 +156,10 @@ public sealed class ConversationController : IDisposable
         _diag = diag;
         _conversation = conversation;
         _screenSession = screenSession;
+        _brain.ToolExecuted += (name, input, isError) =>
+        {
+            if (ToolReceipts.Describe(name, input, isError) is { } r) Receipt?.Invoke(r);
+        };
 
         _mic.FrameAvailable += OnMicFrame;
         _mic.Level += level => MicLevel?.Invoke(level);

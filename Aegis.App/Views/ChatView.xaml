@@ -1,104 +1,189 @@
 <UserControl x:Class="Aegis.App.Views.ChatView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Aegis.App"
-             FontFamily="Segoe UI">
+             TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
+             FontFamily="Sitka Text">
+    <!-- Chat, styled to match the Command Deck: a framed conversation panel (header · messages · composer)
+         beside a session rail (today's stats · voice · suggestions). Messages are built in code-behind so
+         receipts can attach to the reply they belong to. Same palette/type as CommandDeckView. -->
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="320" />
+        </Grid.ColumnDefinitions>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,12">
-            <TextBlock Text="CHAT" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
-                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
-            </TextBlock>
-            <TextBlock x:Name="StateText" Text="idle" Foreground="{StaticResource TextDimBrush}"
-                       FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
-            <CheckBox x:Name="SpeakToggle" Content="speak" IsChecked="True" VerticalAlignment="Center"
-                      Margin="14,0,0,0" Foreground="{StaticResource TextDimBrush}" FontSize="12"
-                      Checked="OnSpeakToggled" Unchecked="OnSpeakToggled" />
-        </StackPanel>
+        <!-- ===== conversation panel ===== -->
+        <Border Grid.Column="0" Background="#070D09" BorderBrush="#16281D" BorderThickness="1" CornerRadius="14">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="60" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-        <Border Grid.Row="1" Background="{StaticResource BgSurfaceBrush}" CornerRadius="12"
-                BorderBrush="#13202C" BorderThickness="1">
-            <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" Padding="16,12">
-                <ItemsControl x:Name="LogList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type local:ChatMessage}">
-                            <StackPanel Margin="0,6">
-                                <TextBlock x:Name="Sender" Text="AEGIS" FontSize="10" FontWeight="SemiBold"
-                                           Foreground="{StaticResource AccentBrush}" Opacity="0.9"
-                                           Margin="14,0,4,4" HorizontalAlignment="Left">
-                                    <TextBlock.Effect>
-                                        <DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="7" Opacity="0.5" />
-                                    </TextBlock.Effect>
-                                </TextBlock>
-                                <Grid HorizontalAlignment="Left" MaxWidth="460" x:Name="BubbleWrap">
+                <!-- header -->
+                <Border Grid.Row="0" Background="#09100C" BorderBrush="#14231A" BorderThickness="0,0,0,1" CornerRadius="14,14,0,0">
+                    <Grid Margin="22,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="TitleText" Text="CHAT" Foreground="#6FE39A" FontFamily="Bahnschrift" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DateText" Foreground="#93A89A" FontFamily="Bahnschrift" FontSize="12" Margin="16,1,0,0" VerticalAlignment="Center" />
+                            <Border Height="28" Padding="12,0" Margin="16,0,0,0" CornerRadius="14" Background="#0B1A11" BorderBrush="#1F4630" BorderThickness="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="StateDot" Width="7" Height="7" Fill="#45D483" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <TextBlock x:Name="StateText" Text="IDLE" Foreground="#CFE2D5" FontFamily="Bahnschrift" FontSize="11" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Hold" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Border Padding="7,2" CornerRadius="5" Background="#0B1510" BorderBrush="#24573A" BorderThickness="1,1,1,2" VerticalAlignment="Center">
+                                <TextBlock Text="CTRL" Foreground="#CFE2D5" FontFamily="Bahnschrift" FontSize="11" />
+                            </Border>
+                            <TextBlock Text="+" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="6,0" />
+                            <Border Padding="7,2" CornerRadius="5" Background="#0B1510" BorderBrush="#24573A" BorderThickness="1,1,1,2" VerticalAlignment="Center">
+                                <TextBlock Text="CAPS LOCK" Foreground="#CFE2D5" FontFamily="Bahnschrift" FontSize="11" />
+                            </Border>
+                            <TextBlock Text="to talk" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- messages -->
+                <ScrollViewer x:Name="LogScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="28,18,28,16">
+                    <StackPanel x:Name="MessageList" />
+                </ScrollViewer>
+
+                <!-- composer -->
+                <Border Grid.Row="2" Background="#09100C" BorderBrush="#14231A" BorderThickness="0,1,0,0" CornerRadius="0,0,14,14" Padding="22,14,22,12">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="MicButton" Grid.Column="0" Width="48" Height="48" Cursor="Hand" ToolTip="Hold to talk"
+                                    PreviewMouseLeftButtonDown="OnMicDown" PreviewMouseLeftButtonUp="OnMicUp" MouseLeave="OnMicLeave">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" CornerRadius="24" Background="#0B1A11" BorderBrush="#1F4630" BorderThickness="1">
+                                            <TextBlock Text="&#xE720;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="#6FE39A" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="#45D483" /></Trigger>
+                                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bd" Property="Background" Value="#14331F" /></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                            <Border Grid.Column="1" Height="48" Margin="10,0" CornerRadius="24" Background="#070D09" BorderBrush="#24573A" BorderThickness="1">
+                                <Grid Margin="18,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="Accent" Grid.Column="0" Width="3" CornerRadius="2"
-                                            Background="{StaticResource AccentBrush}" Margin="0,1,0,1">
-                                        <Border.Effect>
-                                            <DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="9" Opacity="0.85" />
-                                        </Border.Effect>
-                                    </Border>
-                                    <Border x:Name="Bubble" Grid.Column="1" Background="{StaticResource BgRaisedBrush}"
-                                            CornerRadius="2,11,11,11" Padding="12,9">
-                                        <TextBlock x:Name="Body" Text="{Binding Text}" TextWrapping="Wrap"
-                                                   FontSize="13.5" LineHeight="20" LineStackingStrategy="BlockLineHeight"
-                                                   FontFamily="Segoe UI" Foreground="{StaticResource TextBrush}" />
-                                    </Border>
+                                    <TextBlock Text="✦" Foreground="#45D483" FontFamily="Segoe UI Symbol" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Grid Grid.Column="1">
+                                        <TextBlock x:Name="InputPlaceholder" Text="Message AEGIS…" Foreground="#6E8577" FontSize="16" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                        <TextBox x:Name="InputBox" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                 Foreground="#E4EEE7" CaretBrush="#45D483" FontSize="16"
+                                                 KeyDown="OnInputKeyDown" TextChanged="OnInputChanged" />
+                                    </Grid>
                                 </Grid>
-                            </StackPanel>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding Role}" Value="user">
-                                    <Setter TargetName="BubbleWrap" Property="HorizontalAlignment" Value="Right" />
-                                    <Setter TargetName="Accent" Property="Visibility" Value="Collapsed" />
-                                    <Setter TargetName="Bubble" Property="Background" Value="#0F3144" />
-                                    <Setter TargetName="Bubble" Property="BorderBrush" Value="#1E6178" />
-                                    <Setter TargetName="Bubble" Property="BorderThickness" Value="1" />
-                                    <Setter TargetName="Bubble" Property="CornerRadius" Value="11,2,11,11" />
-                                    <Setter TargetName="Sender" Property="Text" Value="YOU" />
-                                    <Setter TargetName="Sender" Property="HorizontalAlignment" Value="Right" />
-                                    <Setter TargetName="Sender" Property="Foreground" Value="{StaticResource TextDimBrush}" />
-                                    <Setter TargetName="Sender" Property="Effect" Value="{x:Null}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Role}" Value="local">
-                                    <Setter TargetName="Accent" Property="Visibility" Value="Collapsed" />
-                                    <Setter TargetName="Bubble" Property="Background" Value="Transparent" />
-                                    <Setter TargetName="Bubble" Property="Padding" Value="4,1" />
-                                    <Setter TargetName="Sender" Property="Visibility" Value="Collapsed" />
-                                    <Setter TargetName="Body" Property="Foreground" Value="{StaticResource TextDimBrush}" />
-                                    <Setter TargetName="Body" Property="FontStyle" Value="Italic" />
-                                    <Setter TargetName="Body" Property="FontSize" Value="12.5" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                            </Border>
+                            <Button x:Name="SendButton" Grid.Column="2" Width="48" Height="48" Cursor="Hand" ToolTip="Send" Click="OnSendClick">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" CornerRadius="24" Background="#45D483">
+                                            <Border.Effect><DropShadowEffect Color="#45D483" BlurRadius="16" ShadowDepth="0" Opacity="0.45" /></Border.Effect>
+                                            <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#04130A" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#6FE39A" /></Trigger>
+                                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Bd" Property="Opacity" Value="0.35" /></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                            <Button x:Name="StopButton" Grid.Column="3" Width="48" Height="48" Margin="10,0,0,0" Cursor="Hand" ToolTip="Stop (Ctrl+Shift+CapsLock)" Click="OnStopClick">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bd" CornerRadius="24" Background="Transparent" BorderBrush="#1F4630" BorderThickness="1">
+                                            <Rectangle Width="12" Height="12" RadiusX="2" RadiusY="2" Fill="#93A89A" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="#F0A042" /></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </Grid>
+                        <TextBlock x:Name="StatusText" Margin="60,8,0,0" Foreground="#6E8577" FontFamily="Bahnschrift" FontSize="11" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
 
-        <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBox x:Name="InputBox" Style="{StaticResource GlowInput}" KeyDown="OnInputKeyDown" />
-            <Button x:Name="SendButton" Grid.Column="1" Style="{StaticResource SendArrow}"
-                    Margin="9,0,0,0" Click="OnSendClick" ToolTip="Send" />
-            <Button x:Name="StopButton" Grid.Column="2" Content="◼" Margin="8,0,0,0"
-                    Style="{StaticResource AegisButton}" Click="OnStopClick" ToolTip="Stop (Ctrl+Shift+CapsLock)" />
-        </Grid>
+        <!-- ===== session rail ===== -->
+        <StackPanel Grid.Column="2">
+            <Border Background="#09100C" BorderBrush="#16281D" BorderThickness="1" CornerRadius="14" Padding="20,18" Margin="0,0,0,12">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                        <Path Data="M 1,8 H 5 L 7,2 L 10,14 L 13,5 L 15,8 H 21" Stroke="#45D483" StrokeThickness="1.5" StrokeLineJoin="Round" Width="22" Height="16" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <TextBlock x:Name="TodayTitle" Text="TODAY" Foreground="#DCE8DF" FontFamily="Bahnschrift" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <UniformGrid x:Name="StatsGrid" Columns="2" />
+                </StackPanel>
+            </Border>
 
-        <TextBlock x:Name="StatusText" Grid.Row="3" Margin="2,10,2,0"
-                   Foreground="{StaticResource TextDimBrush}" FontFamily="Segoe UI" FontSize="11.5"
-                   Text="PTT: hold Ctrl+CapsLock" />
+            <Border Background="#09100C" BorderBrush="#16281D" BorderThickness="1" CornerRadius="14" Padding="20,18" Margin="0,0,0,12">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <TextBlock Text="&#xE720;" FontFamily="Segoe MDL2 Assets" Foreground="#45D483" FontSize="15" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <TextBlock x:Name="VoiceTitle" Text="VOICE" Foreground="#DCE8DF" FontFamily="Bahnschrift" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Grid MinHeight="44">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Speak replies" Foreground="#E4EEE7" FontSize="15" />
+                            <TextBlock Text="AEGIS reads answers aloud" Foreground="#93A89A" FontSize="13" />
+                        </StackPanel>
+                        <CheckBox x:Name="SpeakToggle" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
+                                  Checked="OnSpeakToggled" Unchecked="OnSpeakToggled" ToolTip="Speak replies">
+                            <CheckBox.LayoutTransform><ScaleTransform ScaleX="1.3" ScaleY="1.3" /></CheckBox.LayoutTransform>
+                        </CheckBox>
+                    </Grid>
+                    <Border Height="1" Background="#14231A" Margin="0,10" />
+                    <Grid Margin="0,0,0,6">
+                        <TextBlock Text="Wake word" Foreground="#93A89A" FontSize="15" />
+                        <TextBlock Text="“Hey Jarvis”" Foreground="#E4EEE7" FontSize="15" HorizontalAlignment="Right" />
+                    </Grid>
+                    <Grid>
+                        <TextBlock Text="Push to talk" Foreground="#93A89A" FontSize="15" />
+                        <TextBlock Text="Ctrl + Caps Lock" Foreground="#E4EEE7" FontSize="15" HorizontalAlignment="Right" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <Border Background="#09100C" BorderBrush="#16281D" BorderThickness="1" CornerRadius="14" Padding="20,18">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <TextBlock Text="✦" Foreground="#45D483" FontFamily="Segoe UI Symbol" FontSize="14" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <TextBlock x:Name="TryTitle" Text="TRY" Foreground="#DCE8DF" FontFamily="Bahnschrift" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel x:Name="SuggestionList" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
     </Grid>
 </UserControl>

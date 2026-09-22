@@ -33,6 +33,8 @@
     <Resource Include="Assets\aegis.ico" />
     <!-- the Command Deck orb page, loaded into its WebView2 by resource name -->
     <EmbeddedResource Include="Assets\orb.html" LogicalName="orb.html" />
+    <!-- the phone/tablet remote page, served by RemoteServer at "/" -->
+    <EmbeddedResource Include="Assets\remote.html" LogicalName="remote.html" />
   </ItemGroup>
 
   <!-- TASK-19: ship the unpacked Chrome extension next to the exe for "Load unpacked". -->
