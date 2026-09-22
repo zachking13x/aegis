@@ -66,7 +66,9 @@ public sealed class LocalIntentRouter
             Add(@"^(show|open|pull up|bring up|see|view|check)( me)?( my| the)? (?<name>[\w '-]+?) list$", m =>
             {
                 showKnowledge();
-                var name = m.Groups["name"].Value.Trim();
+                // Strip a leading article so "open A grocery list" reads the "grocery" list, not one named "a grocery".
+                var name = System.Text.RegularExpressions.Regex.Replace(
+                    m.Groups["name"].Value.Trim(), @"^(a|an|the|my)\s+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 var items = memory.GetList(name);
                 return items.Count == 0
                     ? $"Your {name} list is empty — opened it on screen."
@@ -206,6 +208,13 @@ public sealed class LocalIntentRouter
         Add(@"^(launch|open|start|run|go to)\s+(?<app>.+)$", m =>
         {
             var app = m.Groups["app"].Value.Trim();
+
+            // "open Netflix on the bedroom TV" is a TV command and "start a grocery list" is a LIST command —
+            // neither is a website or an app to launch. Hand both to the brain (control_tv / manage_list).
+            // Without this, "…tv" collapsed into a fake domain + opened a browser, and "…list" tried to launch
+            // an app ("did you mean AEGIS, Access…").
+            if (System.Text.RegularExpressions.Regex.IsMatch(app, @"\b(tv|list)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return null;
 
             // TASK-37: a taught web alias or a bare domain opens locally, zero tokens. Check this FIRST,
             // and normalize spoken domains — speech-to-text turns "console.anthropic.com" into
@@ -437,7 +446,9 @@ public sealed class LocalIntentRouter
 
     // TLDs common enough that a phrase ending in one is almost certainly a spoken domain, not an app.
     private static readonly HashSet<string> KnownTlds = new(StringComparer.OrdinalIgnoreCase)
-        { "com", "net", "org", "io", "dev", "ai", "edu", "gov", "co", "app", "me", "us", "uk", "ca", "gg", "tv" };
+        // NOTE: deliberately excludes "tv" and "app" — they're everyday command words ("bedroom tv",
+        // "notes app") that were turning phrases into fake domains and opening a browser.
+        { "com", "net", "org", "io", "dev", "ai", "edu", "gov", "co", "me", "us", "uk", "ca", "gg" };
 
     /// <summary>
     /// Turn a spoken domain back into a real one. Speech-to-text drops the dots: "console.anthropic.com"

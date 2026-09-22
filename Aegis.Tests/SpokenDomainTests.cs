@@ -26,6 +26,12 @@ public class SpokenDomainTests
     [InlineData("spotify")]
     [InlineData("visual studio code")]
     [InlineData("word")]
+    // "tv"/"app" are everyday command words, NOT treated as spoken TLDs — so a TV/app command never
+    // collapses into a fake domain and opens a browser (regression: "open Hulu on the bedroom TV").
+    [InlineData("hulu on the bedroom tv")]
+    [InlineData("netflix on the living room tv")]
+    [InlineData("twitch tv")]
+    [InlineData("notes app")]
     public void App_names_are_left_untouched(string appName)
     {
         Assert.Equal(appName, LocalIntentRouter.NormalizeSpokenDomain(appName));

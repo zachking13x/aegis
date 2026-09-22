@@ -7,21 +7,27 @@ using Xunit;
 
 namespace Aegis.Tests;
 
-/// <summary>control_tv maps spoken actions to the right Roku ECP keys, repeats volume presses, and launches a
-/// channel by fuzzy name — all against a fake Roku so no network is touched.</summary>
+/// <summary>control_tv maps spoken actions to the right Roku ECP keys, repeats volume presses, launches a
+/// channel by fuzzy name, ROUTES to the named TV, and lists/renames devices — all against a fake Roku so no
+/// network is touched. Plus the pure room-name matcher.</summary>
 public class TvControlToolTests
 {
     private sealed class FakeRoku : IRokuControl
     {
         public List<string> Keys { get; } = new();
         public string? Launched { get; private set; }
+        public string? LastTarget { get; private set; }
         public bool Reachable { get; init; } = true;
         public bool Woke { get; private set; }
-        public Task<bool> WakeAsync(CancellationToken ct = default) { Woke = true; return Task.FromResult(true); }
-        public Task<bool> KeyAsync(string key, CancellationToken ct = default) { if (Reachable) Keys.Add(key); return Task.FromResult(Reachable); }
-        public Task<IReadOnlyList<(string Name, string Id)>> AppsAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<(string, string)>>(new[] { ("Netflix", "12"), ("YouTube", "837"), ("Hulu", "2285") });
-        public Task<bool> LaunchAsync(string appId, CancellationToken ct = default) { Launched = appId; return Task.FromResult(Reachable); }
+        public List<RokuDeviceInfo> Devices { get; init; } = new() { new("the TV", true, true) };
+        public (string Target, string Name)? Renamed { get; private set; }
+
+        public Task<bool> WakeAsync(string? target = null, CancellationToken ct = default) { Woke = true; LastTarget = target; return Task.FromResult(true); }
+        public Task<bool> KeyAsync(string key, string? target = null, CancellationToken ct = default) { LastTarget = target; if (Reachable) Keys.Add(key); return Task.FromResult(Reachable); }
+        public Task<IReadOnlyList<(string Name, string Id)>> AppsAsync(string? target = null, CancellationToken ct = default) { LastTarget = target; return Task.FromResult<IReadOnlyList<(string, string)>>(new[] { ("Netflix", "12"), ("YouTube", "837"), ("Hulu", "2285") }); }
+        public Task<bool> LaunchAsync(string appId, string? target = null, CancellationToken ct = default) { Launched = appId; LastTarget = target; return Task.FromResult(Reachable); }
+        public Task<IReadOnlyList<RokuDeviceInfo>> DevicesAsync(bool rediscover = false, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<RokuDeviceInfo>>(Devices);
+        public Task<string?> RenameAsync(string target, string newName, CancellationToken ct = default) { Renamed = (target, newName); return Task.FromResult<string?>(newName); }
     }
 
     private static JsonElement In(object o) => JsonSerializer.SerializeToElement(o);
@@ -31,7 +37,7 @@ public class TvControlToolTests
     {
         var roku = new FakeRoku();
         var reply = await new TvControlTool(roku).ExecuteAsync(In(new { action = "power_on" }));
-        Assert.True(roku.Woke);                       // Wake-on-LAN fired (covers a deep-asleep TV)
+        Assert.True(roku.Woke);
         Assert.Equal(new[] { "PowerOn" }, roku.Keys);
         Assert.Contains("on", reply, StringComparison.OrdinalIgnoreCase);
     }
@@ -63,11 +69,48 @@ public class TvControlToolTests
     }
 
     [Fact]
+    public async Task The_named_TV_is_routed_as_the_target()
+    {
+        var roku = new FakeRoku();
+        await new TvControlTool(roku).ExecuteAsync(In(new { action = "volume_up", tv = "living room" }));
+        Assert.Equal("living room", roku.LastTarget);
+    }
+
+    [Fact]
+    public async Task List_names_the_TVs()
+    {
+        var roku = new FakeRoku { Devices = { } };
+        roku.Devices.Clear();
+        roku.Devices.Add(new("living room", true, true));
+        roku.Devices.Add(new("bedroom stick", false, true));
+        var reply = await new TvControlTool(roku).ExecuteAsync(In(new { action = "list" }));
+        Assert.Contains("living room", reply);
+        Assert.Contains("bedroom stick", reply);
+    }
+
+    [Fact]
+    public async Task Rename_assigns_a_room_name()
+    {
+        var roku = new FakeRoku();
+        var reply = await new TvControlTool(roku).ExecuteAsync(In(new { action = "rename", tv = "onn", name = "living room" }));
+        Assert.Equal(("onn", "living room"), roku.Renamed);
+        Assert.Contains("living room", reply);
+    }
+
+    [Fact]
     public async Task An_unreachable_TV_reports_gracefully()
     {
-        // A non-power action can't fall back to Wake-on-LAN, so it reports the reachability problem.
         var roku = new FakeRoku { Reachable = false };
         var reply = await new TvControlTool(roku).ExecuteAsync(In(new { action = "home" }));
-        Assert.Contains("couldn't reach the TV", reply);
+        Assert.Contains("couldn't reach", reply, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Theory]
+    [InlineData("living room", null, "living room", true)]   // exact room-name match
+    [InlineData("Living Room", null, "living room tv", true)] // case + trailing "tv" ignored
+    [InlineData(null, "50\" onn. Roku TV", "onn", true)]      // matches the Roku's own name
+    [InlineData("living room", null, "bedroom", false)]       // different room
+    [InlineData(null, "Roku Streaming Stick", "living room", false)]
+    public void NameMatches_matches_room_or_friendly_name(string? name, string? friendly, string target, bool expected)
+        => Assert.Equal(expected, RokuService.NameMatches(name, friendly, target));
 }
