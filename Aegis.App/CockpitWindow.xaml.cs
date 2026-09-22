@@ -19,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Theme }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Theme, Weather }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -115,12 +115,14 @@ public partial class CockpitWindow : Window
         SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
         KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what AEGIS knows" trust view
         FilesPanel.Bind(services.FileIndex);                            // file search + recent files
+        WeatherPanel.Bind(services.Cockpit);                            // the week's forecast (deck Environment card)
+        DeckPanel.OpenWeather = () => ShowView(View.Weather);
         // Command Deck (home surface) — live data + its own nav/top bar drive the cockpit's ShowView/window ops.
         DeckPanel.Bind(services.Cockpit, services.Controller, services.Memory, services.Conversation, settings,
             text => services.Controller.SubmitTextAsync(text),
             onHome: () => ShowView(View.Dashboard),
             onChat: () => ShowView(View.Chat),
-            onCalendar: () => ShowView(View.Schedule),
+            onCalendar: () => { ShowView(View.Schedule); SchedulePanel.ShowToday(); },
             onFiles: () => ShowView(View.Files),
             onKnowledge: () => ShowView(View.Knowledge),
             onVoice: () => ShowView(View.Voice),
@@ -203,12 +205,14 @@ public partial class CockpitWindow : Window
         SchedulePanel.Visibility = view == View.Schedule ? Visibility.Visible : Visibility.Collapsed;
         KnowledgePanel.Visibility = view == View.Knowledge ? Visibility.Visible : Visibility.Collapsed;
         FilesPanel.Visibility = view == View.Files ? Visibility.Visible : Visibility.Collapsed;
+        WeatherPanel.Visibility = view == View.Weather ? Visibility.Visible : Visibility.Collapsed;
         ThemePanel.Visibility = view == View.Theme ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
         if (view == View.Schedule) SchedulePanel.Refresh(); // always show the latest events
         if (view == View.Knowledge) KnowledgePanel.Refresh(); // always reflect what's stored right now
         if (view == View.Files) FilesPanel.Refresh();
+        if (view == View.Weather) _ = WeatherPanel.RefreshAsync();
         if (view == View.Chat) ChatPanel.FocusInput();
 
         // The Command Deck is the always-present home backdrop; refresh it when returning home and keep its
@@ -218,7 +222,7 @@ public partial class CockpitWindow : Window
         DeckPanel.SetActiveNav(view switch
         {
             View.Chat => "chat", View.Schedule => "calendar", View.Knowledge => "knowledge",
-            View.Files => "files", View.Theme => "settings", _ => "home",
+            View.Files => "files", View.Voice => "voice", View.Theme => "settings", _ => "home",
         });
 
         // nav highlight

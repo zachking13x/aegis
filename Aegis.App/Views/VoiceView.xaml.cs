@@ -24,7 +24,12 @@ public partial class VoiceView : UserControl
     private bool _listenLoaded;
     private bool _micLoaded;
 
-    public VoiceView() => InitializeComponent();
+    public VoiceView()
+    {
+        InitializeComponent();
+        DeckUi.TrackAll(TitleText, SubtitleText, DevicesTitle, VoiceTitle, ListenTitle, MicLabel, OutLabel,
+            EngineLabel, PiperLabel, WindowsLabel, KeyLabel, VoiceIdLabel);
+    }
 
     public void Bind(SwitchableTts tts, ConversationController controller, MicCapture mic, Settings settings, Action save)
     {

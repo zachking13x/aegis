@@ -305,6 +305,16 @@ spine that gates every harmful or outward action.
   streaming → speaking). The page is `Aegis.App/Assets/orb.html` (embedded resource, offline) in a
   transparent WebView2. Gauges **sweep smoothly**, the mic ring's ticks/arc/dot turn, the online dot
   pulses, the upcoming day-rhythm step pings, and nav selections pop.
+- **Every cockpit screen matches the deck** — Calendar (month grid + a rail with the selected day's
+  schedule), Files (search + recent-by-folder, folder shortcuts), Knowledge (the "what I know" groups as
+  click-to-open cards in two columns), Voice (devices / speaking voice / listening cards, deck dropdowns and
+  sliders) and Settings (theme gallery) all use the same framed panels, header strip, spaced-caps labels and
+  serif text (`Views/DeckStyles.xaml` + `DeckUi`). Fixed palette, like the deck — themes now colour the status
+  pill, pop-ups and the phone's accent. On the home deck, **Agenda** and **Task Focus** click through to the
+  Calendar on today; **Environment** opens **Weather**: right now (temp, conditions, humidity, wind, UV), the
+  week in a few lines (warmest day, coolest night, when rain is likely — `WeatherSummary`, unit-tested), and a
+  card per day for 7 days with its high/low drawn on one shared scale plus chance of rain. Open-Meteo, pinned
+  town else IP location; cached 15 min, refresh button.
 - **Chat** — styled to match the Command Deck: a framed conversation panel (header with date, live state
   pill and the push-to-talk keys; messages; a composer with hold-to-talk mic, send and stop) beside a session
   rail (**TODAY** commands/failures/avg reply/spend from the health log, **VOICE** speak-replies toggle,

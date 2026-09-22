@@ -12,7 +12,7 @@ namespace Aegis.App.Views;
 /// it has stored: remembered facts/preferences, name shortcuts, saved routines, lists, the week's schedule,
 /// active reminders, and how much conversation history it's holding. This is a trust surface: you can see
 /// exactly what's kept (all local) and it points at how to change or forget each kind. Reads straight from
-/// the stores; Refresh() rebuilds it whenever the tab is shown. Themes automatically via the shared brushes.
+/// the stores; Refresh() rebuilds it whenever the tab is shown. Styled with the Command Deck palette (DeckUi).
 /// </summary>
 public partial class KnowledgeView : UserControl
 {
@@ -20,7 +20,15 @@ public partial class KnowledgeView : UserControl
     private ReminderStore? _reminders;
     private ConversationStore? _conversation;
 
-    public KnowledgeView() => InitializeComponent();
+    public KnowledgeView()
+    {
+        InitializeComponent();
+        DeckUi.TrackAll(TitleText, SubtitleText);
+    }
+
+    // Groups flow into two columns in order (A, B, A, B …) so the screen reads as a grid of cards.
+    private int _placed;
+    private void AddSection(UIElement card) => (_placed++ % 2 == 0 ? ColumnA : ColumnB).Children.Add(card);
 
     public void Bind(MemoryStore memory, ReminderStore reminders, ConversationStore conversation)
     {
@@ -29,7 +37,7 @@ public partial class KnowledgeView : UserControl
 
     public void Refresh()
     {
-        Sections.Children.Clear();
+        ColumnA.Children.Clear(); ColumnB.Children.Clear(); _placed = 0;
         if (_memory is null) return;
 
         // Lessons AEGIS learned from your corrections (injected into every turn so it won't repeat them).
@@ -89,8 +97,8 @@ public partial class KnowledgeView : UserControl
             "Nothing running. Say \"research X and let me know when you're done\" and I'll work in the background.");
 
         // This week's schedule at a glance (details live on the SCHED tab).
-        Section("SCHEDULE — NEXT 7 DAYS", "full view on the SCHED tab", ScheduleRows(),
-            "Nothing scheduled. Tell me your week and it'll show here and on the SCHED tab.");
+        Section("SCHEDULE — NEXT 7 DAYS", "full view on the Calendar tab", ScheduleRows(),
+            "Nothing scheduled. Tell me your week and it'll show here and on the Calendar tab.");
 
         // Active reminders that will fire.
         var pending = _reminders?.Pending() ?? [];
@@ -147,14 +155,14 @@ public partial class KnowledgeView : UserControl
             body.Children.Add(new TextBlock
             {
                 Text = "Nothing yet — ask me to \"write a paper on …\", \"make a spreadsheet of …\" or \"write up notes on …\" and it'll show here to reopen.",
-                Foreground = B("TextDimBrush"), FontSize = 12, TextWrapping = TextWrapping.Wrap
+                Foreground = B("TextDimBrush"), FontSize = 14, FontStyle = FontStyles.Italic, TextWrapping = TextWrapping.Wrap
             });
         }
         else
         {
             foreach (var d in docs)
             {
-                var row = new TextBlock { FontSize = 13, Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
+                var row = new TextBlock { FontSize = 15, Margin = new Thickness(0, 3, 0, 3), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
                 var link = new Hyperlink(new Run(d.Title)) { Foreground = B("AccentBrush") };
                 var path = d.Path; // capture for the closure
                 link.Click += (_, _) => OpenDocument(path);
@@ -164,7 +172,7 @@ public partial class KnowledgeView : UserControl
                 body.Children.Add(row);
             }
         }
-        Sections.Children.Add(DeckUi.Expander("DOCUMENTS I MADE", docs.Count, body, expanded: false, hint: "click one to open it"));
+        AddSection(DeckUi.Expander("DOCUMENTS I MADE", docs.Count, body, expanded: false, hint: "click one to open it"));
     }
 
     private static void OpenDocument(string path)
@@ -268,21 +276,21 @@ public partial class KnowledgeView : UserControl
         if (rows.Count == 0)
         {
             if (emptyHint.Length > 0)
-                body.Children.Add(new TextBlock { Text = emptyHint, Foreground = B("TextDimBrush"), FontSize = 12, TextWrapping = TextWrapping.Wrap });
+                body.Children.Add(new TextBlock { Text = emptyHint, Foreground = B("TextDimBrush"), FontSize = 14, FontStyle = FontStyles.Italic, TextWrapping = TextWrapping.Wrap });
         }
         else
         {
             foreach (var (key, value) in rows)
             {
-                var row = new TextBlock { FontSize = 13, Margin = new Thickness(0, 2, 0, 2), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
+                var row = new TextBlock { FontSize = 15, Margin = new Thickness(0, 3, 0, 3), TextWrapping = TextWrapping.Wrap, Foreground = B("TextBrush") };
                 row.Inlines.Add(new Run($"{key}:  ") { Foreground = B("AccentBrush") });
                 row.Inlines.Add(new Run(value));
                 body.Children.Add(row);
             }
         }
 
-        Sections.Children.Add(DeckUi.Expander(title, rows.Count, body, expanded: false, hint: hint.Length > 0 ? hint : null));
+        AddSection(DeckUi.Expander(title, rows.Count, body, expanded: false, hint: hint.Length > 0 ? hint : null));
     }
 
-    private static Brush B(string key) => (Brush)Application.Current.FindResource(key);
+    private static Brush B(string key) => DeckUi.B(key);
 }

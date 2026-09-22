@@ -11,13 +11,26 @@ namespace Aegis.App.Views;
 /// <summary>
 /// The Files tab — search your files by name (fuzzy, via the same index the launcher uses) or open something
 /// recently changed in your common folders. Click a row to open it (default app; Explorer for a folder).
-/// Read-only + non-destructive. Styled by the shared theme brushes, so it matches the Command Deck.
+/// Read-only + non-destructive. Styled with the Command Deck palette (DeckUi / DeckStyles.xaml).
 /// </summary>
 public partial class FilesView : UserControl
 {
     private FileIndex? _index;
 
-    public FilesView() => InitializeComponent();
+    private static readonly (string Label, string Path)[] Roots =
+    {
+        ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
+        ("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
+        ("Downloads", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")),
+    };
+
+    public FilesView()
+    {
+        InitializeComponent();
+        DeckUi.TrackAll(TitleText, SubtitleText, FoldersTitle, AskTitle);
+        foreach (var (label, path) in Roots)
+            if (Directory.Exists(path)) FolderList.Children.Add(Row(label, path, isDir: true, showPath: false));
+    }
 
     public void Bind(FileIndex index) => _index = index;
 
@@ -31,7 +44,7 @@ public partial class FilesView : UserControl
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (SearchBox.Text.Trim().Length == 0) { ShowRecent(); return; }
 
-        SectionLabel.Text = "MATCHES";
+        SectionLabel.Text = DeckUi.Track("MATCHES");
         Results.Children.Clear();
         var hits = _index?.Search(SearchBox.Text.Trim(), 40) ?? [];
         if (hits.Count == 0)
@@ -45,18 +58,12 @@ public partial class FilesView : UserControl
     // Newest files, grouped by source folder into collapsible sections you click into.
     private void ShowRecent()
     {
-        SectionLabel.Text = "RECENT — BY FOLDER";
+        SectionLabel.Text = DeckUi.Track("RECENT — BY FOLDER");
         Results.Children.Clear();
-        (string label, string path)[] roots =
-        {
-            ("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),
-            ("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)),
-            ("Downloads", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")),
-        };
 
         var any = false;
         var first = true;
-        foreach (var (label, path) in roots)
+        foreach (var (label, path) in Roots)
         {
             if (!Directory.Exists(path)) continue;
             List<FileInfo> recent;
@@ -78,7 +85,7 @@ public partial class FilesView : UserControl
         if (!any) Results.Children.Add(Empty("Nothing recent in Documents, Desktop, or Downloads."));
     }
 
-    private Border Row(string name, string path, bool isDir, DateTime? when = null)
+    private Border Row(string name, string path, bool isDir, DateTime? when = null, bool showPath = true)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -88,14 +95,14 @@ public partial class FilesView : UserControl
         var icon = new TextBlock
         {
             Text = isDir ? "" : "", FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            Foreground = B("AccentBrush"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0),
+            Foreground = DeckUi.Green, FontSize = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0),
         };
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(new TextBlock { Text = name, Foreground = B("TextBrush"), FontSize = 13.5, TextTrimming = TextTrimming.CharacterEllipsis });
-        text.Children.Add(new TextBlock { Text = Path.GetDirectoryName(path) ?? path, Foreground = B("TextDimBrush"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis });
+        text.Children.Add(new TextBlock { Text = name, Foreground = DeckUi.Text, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (showPath) text.Children.Add(new TextBlock { Text = Path.GetDirectoryName(path) ?? path, Foreground = DeckUi.Dim, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis });
         var right = new TextBlock
         {
-            Text = when is { } w ? w.ToString("MMM d") : "", Foreground = B("TextDimBrush"), FontSize = 11,
+            Text = when is { } w ? w.ToString("MMM d") : "", Foreground = DeckUi.Dim, FontSize = 13,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0),
         };
         Grid.SetColumn(icon, 0); Grid.SetColumn(text, 1); Grid.SetColumn(right, 2);
@@ -103,10 +110,12 @@ public partial class FilesView : UserControl
 
         var row = new Border
         {
-            Background = B("BgSurfaceBrush"), BorderBrush = Frozen("#15281C"), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9, 14, 9), Margin = new Thickness(0, 0, 0, 8),
-            Cursor = Cursors.Hand, Child = g,
+            Background = DeckUi.Well, BorderBrush = DeckUi.Line, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 8),
+            Cursor = Cursors.Hand, Child = g, ToolTip = path,
         };
+        row.MouseEnter += (_, _) => row.BorderBrush = DeckUi.ActiveBorder;
+        row.MouseLeave += (_, _) => row.BorderBrush = DeckUi.Line;
         row.MouseLeftButtonUp += (_, _) => Open(path);
         return row;
     }
@@ -118,9 +127,7 @@ public partial class FilesView : UserControl
 
     private TextBlock Empty(string text) => new()
     {
-        Text = text, Foreground = B("TextDimBrush"), FontSize = 12.5, Margin = new Thickness(2, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
+        Text = text, Foreground = DeckUi.Dim, FontSize = 14, FontStyle = FontStyles.Italic, Margin = new Thickness(2, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
     };
 
-    private static Brush B(string key) => (Brush)Application.Current.FindResource(key);
-    private static Brush Frozen(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
 }

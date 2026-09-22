@@ -1,120 +1,156 @@
 <UserControl x:Class="Aegis.App.Views.VoiceView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             FontFamily="Consolas">
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
+             TextOptions.TextFormattingMode="Ideal" FontFamily="Sitka Text">
+    <UserControl.Resources><ResourceDictionary Source="DeckStyles.xaml" /></UserControl.Resources>
+    <!-- Voice settings in the deck style: one framed panel, three cards — devices, the speaking voice, and
+         listening tuning. Same controls and behaviour as before; only the look changed. -->
+    <Border Style="{StaticResource DeckPanel}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource DeckHeader}">
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TitleText" Text="VOICE" Style="{StaticResource DeckTitle}" />
+                        <TextBlock x:Name="SubtitleText" Text="// HOW AEGIS HEARS AND SPEAKS" Style="{StaticResource DeckSubtitle}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock x:Name="StatusText" Text="" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="0,0,14,0" />
+                        <Button Style="{StaticResource DeckButton}" Click="OnTest" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#6FE39A" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock Text="Test voice" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Content="Apply &amp; save" Style="{StaticResource DeckPrimaryButton}" Click="OnApply" />
+                    </StackPanel>
+                </Grid>
+            </Border>
 
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="2,0,0,14">
-            <TextBlock Text="VOICE" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold">
-                <TextBlock.Effect><DropShadowEffect Color="#43E07A" ShadowDepth="0" BlurRadius="8" Opacity="0.5" /></TextBlock.Effect>
-            </TextBlock>
-            <TextBlock Text="text-to-speech engine + voice" Foreground="{StaticResource TextDimBrush}"
-                       FontSize="12" VerticalAlignment="Center" Margin="12,0,0,0" />
-        </StackPanel>
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,16,18,16">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-        <Border Grid.Row="1" Background="{StaticResource BgSurfaceBrush}" CornerRadius="12"
-                BorderBrush="#13202C" BorderThickness="1" VerticalAlignment="Top">
-            <StackPanel Margin="20,18" MaxWidth="520" HorizontalAlignment="Left">
-                <!-- TASK-MIC1: input device picker (lists all mics incl. USB; persists; switches live) -->
-                <TextBlock Text="MICROPHONE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                <ComboBox x:Name="MicBox" Width="340" HorizontalAlignment="Left"
-                          Style="{StaticResource DarkCombo}" SelectionChanged="OnMicChanged" />
-                <TextBlock x:Name="MicHint" Text="input device for wake word + commands"
-                           Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,16" />
-                <Border Height="1" Background="#13202C" Margin="0,0,0,16" />
-
-                <!-- Output device: which speaker/headset AEGIS talks through (persists; applies to all engines) -->
-                <TextBlock Text="SPEAKER (OUTPUT)" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                <ComboBox x:Name="OutBox" Width="340" HorizontalAlignment="Left"
-                          Style="{StaticResource DarkCombo}" SelectionChanged="OnOutputChanged" />
-                <TextBlock x:Name="OutHint" Text="device AEGIS speaks through"
-                           Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,16" />
-                <Border Height="1" Background="#13202C" Margin="0,0,0,16" />
-
-                <TextBlock Text="ENGINE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                <ComboBox x:Name="EngineBox" Width="300" HorizontalAlignment="Left"
-                          Style="{StaticResource DarkCombo}" SelectionChanged="OnEngineChanged">
-                    <ComboBoxItem Content="Local neural (Piper) — free, on-device" Tag="Piper" />
-                    <ComboBoxItem Content="Windows voices (all installed)" Tag="Windows" />
-                    <ComboBoxItem Content="ElevenLabs (API key, paid)" Tag="ElevenLabs" />
-                </ComboBox>
-
-                <!-- TASK-VOICE-A: local neural (Piper) voice picker -->
-                <StackPanel x:Name="PiperPanel" Margin="0,16,0,0">
-                    <TextBlock Text="NEURAL VOICE (LOCAL, FREE)" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                    <ComboBox x:Name="PiperVoiceBox" Width="340" HorizontalAlignment="Left"
-                              Style="{StaticResource DarkCombo}" DisplayMemberPath="Label" />
-                    <TextBlock Text="Runs on your PC — no account, no key, nothing leaves the machine. The voice model downloads once (~60MB)."
-                               Foreground="{StaticResource TextDimBrush}" FontSize="11" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" Margin="2,5,0,0" />
-                </StackPanel>
-
-                <!-- TASK-VOICE-B: Windows voice picker (WinRT — shows ALL installed, not just David/Zira) -->
-                <StackPanel x:Name="WindowsPanel" Margin="0,16,0,0" Visibility="Collapsed">
-                    <TextBlock Text="WINDOWS VOICE" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                    <ComboBox x:Name="WindowsVoiceBox" Width="340" HorizontalAlignment="Left"
-                              Style="{StaticResource DarkCombo}" />
-                    <TextBlock Text="For much better Windows voices, install the 'Natural' voices in Windows Settings → Time &amp; Language → Speech → Manage voices — they'll appear here."
-                               Foreground="{StaticResource TextDimBrush}" FontSize="11" TextWrapping="Wrap" MaxWidth="360" HorizontalAlignment="Left" Margin="2,5,0,0" />
-                </StackPanel>
-
-                <!-- ElevenLabs config -->
-                <StackPanel x:Name="ElevenPanel" Margin="0,16,0,0" Visibility="Collapsed">
-                    <TextBlock Text="API KEY" Style="{StaticResource CardLabel}" Margin="0,0,0,6" />
-                    <Border Background="#0D1117" CornerRadius="10" BorderBrush="#1F2937" BorderThickness="1" Width="360" HorizontalAlignment="Left">
-                        <PasswordBox x:Name="ElevenKeyBox" Background="Transparent" Foreground="#E6EDF3"
-                                     BorderThickness="0" Padding="12,9" FontFamily="Consolas" />
+                    <!-- devices -->
+                    <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource DeckCard}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <TextBlock Text="&#xE720;" FontFamily="Segoe MDL2 Assets" Foreground="#45D483" FontSize="15" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock x:Name="DevicesTitle" Text="DEVICES" Style="{StaticResource DeckCardTitle}" />
+                            </StackPanel>
+                            <TextBlock x:Name="MicLabel" Text="MICROPHONE" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                            <ComboBox x:Name="MicBox" Style="{StaticResource DeckCombo}" SelectionChanged="OnMicChanged" />
+                            <TextBlock x:Name="MicHint" Text="input device for wake word + commands" Style="{StaticResource DeckHint}" Margin="2,5,0,18" />
+                            <TextBlock x:Name="OutLabel" Text="SPEAKER" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                            <ComboBox x:Name="OutBox" Style="{StaticResource DeckCombo}" SelectionChanged="OnOutputChanged" />
+                            <TextBlock x:Name="OutHint" Text="device AEGIS speaks through" Style="{StaticResource DeckHint}" Margin="2,5,0,0" />
+                        </StackPanel>
                     </Border>
-                    <TextBlock x:Name="ElevenKeyHint" Text="" Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="2,4,0,0" />
-                    <TextBlock Text="VOICE ID" Style="{StaticResource CardLabel}" Margin="0,12,0,6" />
-                    <TextBox x:Name="ElevenVoiceBox" Style="{StaticResource AegisTextBox}" Width="360" HorizontalAlignment="Left" />
-                </StackPanel>
 
-                <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-                    <Button Content="▶  Test voice" Style="{StaticResource AegisButton}" Click="OnTest" Margin="0,0,10,0" />
-                    <Button Content="Apply &amp; Save" Style="{StaticResource AegisAccentButton}" Click="OnApply" />
-                    <TextBlock x:Name="StatusText" Text="" Foreground="{StaticResource TextDimBrush}"
-                               FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" />
-                </StackPanel>
+                    <!-- speaking voice -->
+                    <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource DeckCard}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" Foreground="#45D483" FontSize="15" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock x:Name="VoiceTitle" Text="SPEAKING VOICE" Style="{StaticResource DeckCardTitle}" />
+                            </StackPanel>
+                            <TextBlock x:Name="EngineLabel" Text="ENGINE" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                            <ComboBox x:Name="EngineBox" Style="{StaticResource DeckCombo}" SelectionChanged="OnEngineChanged">
+                                <ComboBoxItem Content="Local neural (Piper) — free, on-device" Tag="Piper" />
+                                <ComboBoxItem Content="Windows voices (all installed)" Tag="Windows" />
+                                <ComboBoxItem Content="ElevenLabs (API key, paid)" Tag="ElevenLabs" />
+                            </ComboBox>
 
-                <!-- TASK-L1/L2: wake sensitivity + listen-window tuning (applies live, auto-saves) -->
-                <Border Height="1" Background="#13202C" Margin="0,24,0,0" />
-                <TextBlock Text="LISTENING" Style="{StaticResource CardLabel}" Margin="0,16,0,2" />
-                <TextBlock Text="tune to your mic/room/voice — changes apply live and save"
-                           Foreground="{StaticResource TextDimBrush}" FontSize="11" Margin="0,0,0,12" />
+                            <StackPanel x:Name="PiperPanel" Margin="0,18,0,0">
+                                <TextBlock x:Name="PiperLabel" Text="NEURAL VOICE" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                                <ComboBox x:Name="PiperVoiceBox" Style="{StaticResource DeckCombo}" DisplayMemberPath="Label" />
+                                <TextBlock Style="{StaticResource DeckHint}" Margin="2,6,0,0"
+                                           Text="Runs on your PC — no account, no key, nothing leaves the machine. The voice model downloads once (~60 MB)." />
+                            </StackPanel>
 
-                <DockPanel Width="460" HorizontalAlignment="Left" Margin="0,0,0,12">
-                    <TextBlock Text="Wake sensitivity" Width="150" Foreground="{StaticResource TextBrush}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock x:Name="WakeValText" Width="70" DockPanel.Dock="Right" Foreground="{StaticResource AccentBrush}"
-                               FontSize="12.5" TextAlignment="Right" VerticalAlignment="Center" />
-                    <Slider x:Name="WakeSlider" Minimum="0.15" Maximum="0.85" IsDirectionReversed="True"
-                            VerticalAlignment="Center" Margin="10,0" ValueChanged="OnListenChanged"
-                            TickFrequency="0.05" IsSnapToTickEnabled="True" />
-                </DockPanel>
+                            <StackPanel x:Name="WindowsPanel" Margin="0,18,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="WindowsLabel" Text="WINDOWS VOICE" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                                <ComboBox x:Name="WindowsVoiceBox" Style="{StaticResource DeckCombo}" />
+                                <TextBlock Style="{StaticResource DeckHint}" Margin="2,6,0,0"
+                                           Text="For better Windows voices, install the “Natural” voices in Settings → Time &amp; Language → Speech → Manage voices. They'll appear here." />
+                            </StackPanel>
 
-                <DockPanel Width="460" HorizontalAlignment="Left" Margin="0,0,0,12">
-                    <TextBlock Text="Pause before done" Width="150" Foreground="{StaticResource TextBrush}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock x:Name="SilenceValText" Width="70" DockPanel.Dock="Right" Foreground="{StaticResource AccentBrush}"
-                               FontSize="12.5" TextAlignment="Right" VerticalAlignment="Center" />
-                    <Slider x:Name="SilenceSlider" Minimum="600" Maximum="2500"
-                            VerticalAlignment="Center" Margin="10,0" ValueChanged="OnListenChanged"
-                            TickFrequency="100" IsSnapToTickEnabled="True" />
-                </DockPanel>
+                            <StackPanel x:Name="ElevenPanel" Margin="0,18,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="KeyLabel" Text="API KEY" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
+                                <Border Style="{StaticResource DeckInputBox}">
+                                    <PasswordBox x:Name="ElevenKeyBox" Background="Transparent" Foreground="#E4EEE7" CaretBrush="#45D483"
+                                                 BorderThickness="0" VerticalAlignment="Center" FontSize="15" />
+                                </Border>
+                                <TextBlock x:Name="ElevenKeyHint" Text="" Style="{StaticResource DeckHint}" Margin="2,5,0,0" />
+                                <TextBlock x:Name="VoiceIdLabel" Text="VOICE ID" Style="{StaticResource DeckLabel}" Margin="0,14,0,6" />
+                                <Border Style="{StaticResource DeckInputBox}">
+                                    <TextBox x:Name="ElevenVoiceBox" Style="{StaticResource DeckTextBox}" />
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                <DockPanel Width="460" HorizontalAlignment="Left" Margin="0,0,0,4">
-                    <TextBlock Text="Max command length" Width="150" Foreground="{StaticResource TextBrush}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock x:Name="MaxValText" Width="70" DockPanel.Dock="Right" Foreground="{StaticResource AccentBrush}"
-                               FontSize="12.5" TextAlignment="Right" VerticalAlignment="Center" />
-                    <Slider x:Name="MaxSlider" Minimum="6" Maximum="20"
-                            VerticalAlignment="Center" Margin="10,0" ValueChanged="OnListenChanged"
-                            TickFrequency="1" IsSnapToTickEnabled="True" />
-                </DockPanel>
-                <TextBlock Text="Wake sensitivity right = fires on a quieter voice (but more false triggers)."
-                           Foreground="{StaticResource TextDimBrush}" FontSize="10.5" Margin="0,4,0,0" />
-            </StackPanel>
-        </Border>
-    </Grid>
+                    <!-- listening tuning -->
+                    <Border Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource DeckCard}">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <Path Data="M 1,8 H 5 L 7,2 L 10,14 L 13,5 L 15,8 H 21" Stroke="#45D483" StrokeThickness="1.5" StrokeLineJoin="Round" Width="22" Height="16" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <TextBlock x:Name="ListenTitle" Text="LISTENING" Style="{StaticResource DeckCardTitle}" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource DeckHint}" Margin="34,0,0,16" Text="Tune to your mic, room and voice — changes apply live and save." />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="28" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <Grid Margin="0,0,0,6">
+                                        <TextBlock Text="Wake sensitivity" Style="{StaticResource DeckBody}" />
+                                        <TextBlock x:Name="WakeValText" HorizontalAlignment="Right" Foreground="#6FE39A" FontSize="15" />
+                                    </Grid>
+                                    <Slider x:Name="WakeSlider" Style="{StaticResource DeckSlider}" Minimum="0.15" Maximum="0.85" IsDirectionReversed="True"
+                                            ValueChanged="OnListenChanged" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                                    <TextBlock Style="{StaticResource DeckHint}" Margin="0,4,0,0" Text="Further right fires on a quieter voice, with more false triggers." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <Grid Margin="0,0,0,6">
+                                        <TextBlock Text="Pause before done" Style="{StaticResource DeckBody}" />
+                                        <TextBlock x:Name="SilenceValText" HorizontalAlignment="Right" Foreground="#6FE39A" FontSize="15" />
+                                    </Grid>
+                                    <Slider x:Name="SilenceSlider" Style="{StaticResource DeckSlider}" Minimum="600" Maximum="2500"
+                                            ValueChanged="OnListenChanged" TickFrequency="100" IsSnapToTickEnabled="True" />
+                                    <TextBlock Style="{StaticResource DeckHint}" Margin="0,4,0,0" Text="How long a silence ends your command." />
+                                </StackPanel>
+                                <StackPanel Grid.Column="4">
+                                    <Grid Margin="0,0,0,6">
+                                        <TextBlock Text="Max command length" Style="{StaticResource DeckBody}" />
+                                        <TextBlock x:Name="MaxValText" HorizontalAlignment="Right" Foreground="#6FE39A" FontSize="15" />
+                                    </Grid>
+                                    <Slider x:Name="MaxSlider" Style="{StaticResource DeckSlider}" Minimum="6" Maximum="20"
+                                            ValueChanged="OnListenChanged" TickFrequency="1" IsSnapToTickEnabled="True" />
+                                    <TextBlock Style="{StaticResource DeckHint}" Margin="0,4,0,0" Text="The longest single command it will listen for." />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Border>
 </UserControl>

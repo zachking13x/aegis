@@ -742,7 +742,7 @@ public partial class CommandDeckView : UserControl
             cd.Children.Add(left); cd.Children.Add(right);
             body.Children.Add(cd);
         }
-        return Card(body);
+        return Card(body, OpenCalendar);
     }
 
     private Border TaskFocusCard()
@@ -757,7 +757,7 @@ public partial class CommandDeckView : UserControl
         if (next is null)
         {
             body.Children.Add(new TextBlock { Text = "No active focus. Ask AEGIS to plan one.", Foreground = Dim, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(0, 10, 0, 0) });
-            return Card(body);
+            return Card(body, OpenCalendar);
         }
         body.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontFamily = SerifFont, FontSize = 17, Margin = new Thickness(0, 10, 0, 10), TextTrimming = TextTrimming.CharacterEllipsis });
         var done = events.Count(e => e.Minutes < nowMin);
@@ -771,7 +771,7 @@ public partial class CommandDeckView : UserControl
         bar.Children.Add(pb); bar.Children.Add(pct);
         body.Children.Add(bar);
         body.Children.Add(new TextBlock { Text = $"{done} of {events.Count} on today's plan done", Foreground = Dim, FontFamily = SerifFont, FontSize = 13, Margin = new Thickness(0, 6, 0, 0) });
-        return Card(body);
+        return Card(body, OpenCalendar);
     }
 
     private Border EnvironmentCard()
@@ -799,7 +799,7 @@ public partial class CommandDeckView : UserControl
         body.Children.Add(top);
         body.Children.Add(new Border { Height = 1, Background = CardBorder, Margin = new Thickness(0, 10, 0, 8) });
         body.Children.Add(new TextBlock { Text = $"♪ {(string.IsNullOrWhiteSpace(s?.NowPlaying) ? "nothing playing" : s!.NowPlaying)}", Foreground = Dim, FontFamily = SerifFont, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
-        return Card(body);
+        return Card(body, () => OpenWeather?.Invoke());
     }
 
     private Grid EnvRow(string label, string value)
@@ -825,7 +825,9 @@ public partial class CommandDeckView : UserControl
         return track;
     }
 
-    private static Grid CardHeader(string glyph, string title)
+    // opens: the card clicks through to a detail view, so it shows a chevron. Cards with nowhere to go
+    // don't pretend to be buttons.
+    private static Grid CardHeader(string glyph, string title, bool opens = true)
     {
         var g = new Grid { Margin = new Thickness(0, 0, 0, 4) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -837,17 +839,39 @@ public partial class CommandDeckView : UserControl
         sp.Children.Add(t);
         var chev = new TextBlock { Text = "", FontFamily = Mdl2, Foreground = Dim, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(sp, 0); Grid.SetColumn(chev, 1);
-        g.Children.Add(sp); g.Children.Add(chev);
+        g.Children.Add(sp);
+        if (opens) g.Children.Add(chev);
         return g;
     }
 
     private static readonly Brush TitleBrush = Frozen("#DCE8DF");
 
-    private Border Card(UIElement child) => new()
+    private static readonly Brush CardHoverBorder = Frozen("#2A6B45");
+
+    private Border Card(UIElement child, Action? open = null)
     {
-        Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
-        Padding = new Thickness(20, 18, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child,
-    };
+        var card = new Border
+        {
+            Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(20, 18, 20, 18), Margin = new Thickness(0, 0, 0, 12), Child = child,
+        };
+        if (open is null) return card;
+        card.Cursor = Cursors.Hand;
+        card.MouseEnter += (_, _) => card.BorderBrush = CardHoverBorder;
+        card.MouseLeave += (_, _) => card.BorderBrush = CardBorder;
+        card.MouseLeftButtonUp += (_, _) => open();
+        return card;
+    }
+
+    /// <summary>Set by the cockpit: opens the week's weather (the Environment card's detail view).</summary>
+    public Action? OpenWeather { get; set; }
+
+    // Agenda + Task Focus both come from the schedule, so both open the Calendar (on today).
+    private void OpenCalendar()
+    {
+        SetActiveNav("calendar");
+        if (_navActions.TryGetValue("calendar", out var a)) a();
+    }
 
     // ================= day-rhythm rail =================
     private void RefreshRhythm()

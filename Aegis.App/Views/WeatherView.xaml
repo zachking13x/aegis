@@ -1,0 +1,74 @@
+<UserControl x:Class="Aegis.App.Views.WeatherView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             TextOptions.TextFormattingMode="Ideal" FontFamily="Sitka Text">
+    <UserControl.Resources><ResourceDictionary Source="DeckStyles.xaml" /></UserControl.Resources>
+    <!-- The week's weather, opened from the deck's Environment card: right now + a week summary on top, then
+         one card per day with its high/low drawn on a shared scale so the week's shape reads at a glance. -->
+    <Border Style="{StaticResource DeckPanel}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Style="{StaticResource DeckHeader}">
+                <Grid>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TitleText" Text="WEATHER" Style="{StaticResource DeckTitle}" />
+                        <TextBlock x:Name="SubtitleText" Text="// THIS WEEK" Style="{StaticResource DeckSubtitle}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock x:Name="UpdatedText" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="0,0,12,0" />
+                        <Button Content="&#xE72C;" Style="{StaticResource DeckIconButton}" Click="OnRefresh" ToolTip="Refresh the forecast" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" Margin="18,16,18,18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="12" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="380" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- right now -->
+                <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource DeckCard}">
+                    <StackPanel>
+                        <TextBlock x:Name="NowLabel" Text="RIGHT NOW" Style="{StaticResource DeckLabel}" />
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NowIcon" FontFamily="Segoe UI Symbol" FontSize="40" Foreground="#CFE2D5" VerticalAlignment="Center" Margin="0,0,16,0" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="NowTemp" Text="—°F" FontSize="44" Foreground="#EEF6F0" />
+                                <TextBlock x:Name="NowDesc" Foreground="#93A89A" FontSize="15" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Height="1" Background="#14231A" Margin="0,14,0,12" />
+                        <UniformGrid x:Name="NowStats" Columns="3" />
+                    </StackPanel>
+                </Border>
+
+                <!-- the week in a sentence or three -->
+                <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource DeckCard}">
+                    <StackPanel>
+                        <TextBlock x:Name="WeekLabel" Text="THE WEEK AHEAD" Style="{StaticResource DeckLabel}" />
+                        <StackPanel x:Name="Summary" Margin="0,10,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- one card per day -->
+                <UniformGrid x:Name="Days" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Rows="1" />
+                <TextBlock x:Name="Status" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource DeckHint}" FontSize="15"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" FontStyle="Italic" />
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>

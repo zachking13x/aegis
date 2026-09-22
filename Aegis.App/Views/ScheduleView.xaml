@@ -1,41 +1,46 @@
 <UserControl x:Class="Aegis.App.Views.ScheduleView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             FontFamily="Segoe UI">
+             TextOptions.TextFormattingMode="Ideal" FontFamily="Sitka Text">
+    <UserControl.Resources><ResourceDictionary Source="DeckStyles.xaml" /></UserControl.Resources>
+    <!-- Calendar in the deck style: the month grid in a framed panel, the selected day's full schedule in a
+         rail beside it (same shape as Chat: main panel + 320px rail). -->
     <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="16" />
+            <ColumnDefinition Width="320" />
+        </Grid.ColumnDefinitions>
 
-        <!-- month header -->
-        <Grid Grid.Row="0" Margin="2,0,2,12">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="CALENDAR" Foreground="{StaticResource AccentBrush}" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
-                <TextBlock x:Name="MonthLabel" Text="" Foreground="{StaticResource TextBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="PrevBtn" Content="&#xE76B;" FontFamily="Segoe MDL2 Assets" Click="OnPrev" Width="32" Height="28"
-                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
-                <Button x:Name="TodayBtn" Content="Today" Click="OnToday" Height="28" Padding="12,0" Margin="6,0"
-                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource TextBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
-                <Button x:Name="NextBtn" Content="&#xE76C;" FontFamily="Segoe MDL2 Assets" Click="OnNext" Width="32" Height="28"
-                        Background="{StaticResource BgSurfaceBrush}" Foreground="{StaticResource AccentBrush}" BorderThickness="0" Cursor="Hand" FontSize="12" />
-            </StackPanel>
-        </Grid>
+        <Border Grid.Column="0" Style="{StaticResource DeckPanel}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Style="{StaticResource DeckHeader}">
+                    <Grid>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="TitleText" Text="CALENDAR" Style="{StaticResource DeckTitle}" />
+                            <TextBlock x:Name="MonthLabel" Style="{StaticResource DeckSubtitle}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Content="&#xE76B;" Style="{StaticResource DeckIconButton}" Click="OnPrev" ToolTip="Previous month" />
+                            <Button Content="Today" Style="{StaticResource DeckButton}" Click="OnToday" Margin="8,0" />
+                            <Button Content="&#xE76C;" Style="{StaticResource DeckIconButton}" Click="OnNext" ToolTip="Next month" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <UniformGrid Grid.Row="1" Columns="7" x:Name="WeekHeader" Margin="16,14,16,6" />
+                <UniformGrid Grid.Row="2" Columns="7" Rows="6" x:Name="DayGrid" Margin="16,0,16,16" />
+            </Grid>
+        </Border>
 
-        <!-- weekday header -->
-        <UniformGrid Grid.Row="1" Columns="7" x:Name="WeekHeader" Margin="0,0,0,6" />
-
-        <!-- month grid -->
-        <UniformGrid Grid.Row="2" Columns="7" Rows="6" x:Name="DayGrid" />
-
-        <!-- selected-day detail -->
-        <Border Grid.Row="3" Background="{StaticResource BgSurfaceBrush}" BorderBrush="#15281C" BorderThickness="1"
-                CornerRadius="12" Padding="16,12" Margin="0,12,0,0">
-            <StackPanel x:Name="DayDetail" />
+        <Border Grid.Column="2" Style="{StaticResource DeckCard}" VerticalAlignment="Stretch">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DayDetail" />
+            </ScrollViewer>
         </Border>
     </Grid>
 </UserControl>
