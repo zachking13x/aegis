@@ -301,17 +301,28 @@ public partial class App : Application
 
     private void StartRemoteServer()
     {
-        // The token load is resilient to a not-yet-ready store at logon autostart (see below), so
-        // it can block briefly — run it off the UI thread, then finish on the dispatcher.
+        // START THE SELF-HEALER FIRST + UNCONDITIONALLY. It reads the file token and (re)binds the server to it
+        // within a few seconds, and keeps verifying over loopback that the server actually accepts the paired
+        // token. Doing this BEFORE (and independent of) the token load + StartListener is the fix for the
+        // "empty every reboot" bug: a cold-boot hiccup that stranded a server on the wrong token used to never
+        // heal (the reconciler was started only AFTER StartListener, so if that path threw/hung it never ran),
+        // and a manual relaunch just re-focused the still-broken single instance. Now any bad startup
+        // self-corrects on its own — no manual kill needed.
+        StartTokenReconciler();
+
+        // The token load is resilient to a not-yet-ready store at logon autostart (see below), so it can block
+        // briefly — run it off the UI thread, then finish on the dispatcher. Only bring the server up here if
+        // the reconciler hasn't already (avoid a double bind on the same port).
         Task.Run(() =>
         {
             var (token, reason) = LoadRemoteTokenResilient();
             Dispatcher.Invoke(() =>
             {
-                if (!string.IsNullOrWhiteSpace(token)) { _remoteToken = token; StartListener(); }
-                // Whether or not we got a token yet, run the reconciler: it brings the server up (or
-                // rebinds it) to the file's token as soon as the store is readable — self-healing.
-                StartTokenReconciler();
+                if (!string.IsNullOrWhiteSpace(token))
+                {
+                    _remoteToken = token;
+                    if (_remoteServer is null) StartListener();
+                }
             });
         });
     }
@@ -328,23 +339,29 @@ public partial class App : Application
         _tokenReconciler = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _tokenReconciler.Tick += async (_, _) =>
         {
-            var fileTok = SecretStore.Get("remote_token");
-            if (string.IsNullOrWhiteSpace(fileTok)) return;            // can't read now — never mint, just wait
+            // Exception-safe: a transient failure must never crash the tick or skip the heal — just retry next
+            // tick. (This runs as async void, so an escape would fault the dispatcher.)
+            try
+            {
+                var fileTok = SecretStore.Get("remote_token");
+                if (string.IsNullOrWhiteSpace(fileTok)) return;            // can't read now — never mint, just wait
 
-            // SELF-VERIFY (cold-boot re-scan fix): it is NOT enough that the in-memory token matches the
-            // file and a server object exists — a server stranded at boot can be bound on a stale/empty
-            // token while the field claims otherwise (that's exactly the bug that forced a re-scan every
-            // reboot, and which the old equality check declared "healthy" forever). So actually ASK the
-            // live server, over loopback, whether it accepts the PAIRED token. Only that proves the phone
-            // can connect. If it can't, force a clean rebind to the file token. We NEVER mint here, so the
-            // paired token is never clobbered.
-            if (_remoteServer is not null && fileTok == _remoteToken
-                && await LoopbackAcceptsAsync(_settings!.RemotePort, fileTok)) return;
+                // SELF-VERIFY (cold-boot re-scan fix): it is NOT enough that the in-memory token matches the
+                // file and a server object exists — a server stranded at boot can be bound on a stale/empty
+                // token while the field claims otherwise (that's exactly the bug that forced a re-scan every
+                // reboot, and which the old equality check declared "healthy" forever). So actually ASK the
+                // live server, over loopback, whether it accepts the PAIRED token. Only that proves the phone
+                // can connect. If it can't, force a clean rebind to the file token. We NEVER mint here, so the
+                // paired token is never clobbered.
+                if (_remoteServer is not null && fileTok == _remoteToken
+                    && await LoopbackAcceptsAsync(_settings!.RemotePort, fileTok)) return;
 
-            TokenLog($"reconcile: server not serving file token {Tok(fileTok)} (had {Tok(_remoteToken)}) — rebinding");
-            _remoteToken = fileTok;
-            if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
-            StartListener();
+                TokenLog($"reconcile: server not serving file token {Tok(fileTok)} (had {Tok(_remoteToken)}) — rebinding");
+                _remoteToken = fileTok;
+                if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
+                StartListener();
+            }
+            catch (Exception ex) { TokenLog("reconcile tick failed (will retry): " + ex.Message); }
         };
         _tokenReconciler.Start();
     }
