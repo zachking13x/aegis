@@ -272,6 +272,20 @@ spine that gates every harmful or outward action.
   real time instead of wondering. The actions land on the window in front of you, so you see them happen; if the
   pill was hidden it pops up for the task and tucks away when it's done.
 
+## Hand control (beta) — drive the cursor with a webcam
+- **Your hand is the mouse** — a webcam tracks your hand (MediaPipe HandLandmarker, on the GPU, fully offline —
+  the model + runtime ship inside AEGIS, nothing goes to the cloud). Move your hand to move the cursor; **pinch
+  thumb-to-index to click**.
+- **Precise *and* fast** — the cursor uses velocity gain: move slowly and it steps finely (you can land a
+  scrollbar), move fast and it flies across the screen with no lag. The pinch **freezes the cursor on your aim
+  point** as it clicks, so the pinch motion can't drag you off a small target.
+- **Safe to try** — tray → **Hand control (beta)** opens a preview window (live camera + hand landmarks + an
+  FPS/latency readout). The OS cursor isn't touched until you press **Drive cursor: ON**; a **Click:** button
+  cycles pinch / dwell / air-tap so you can pick the feel. Camera frames are processed on-device only, never
+  captured or sent — same posture as screen vision.
+- **Groundwork for the wall** — this is the engine for the coming projector "wall mode" (point at a projected
+  AEGIS and control the OS by hand); the same tracking drives it, with point-at-the-wall mapping added then.
+
 ## Themes (switchable living looks)
 - **Nine themes** — Cyberpunk (default cyan), Deep Wild / Treeline / Canopy (green forest, each distinct),
   Candlelit Library (amber/gold), Arcane Study (violet/gold), plus Foxfire (autumn amber pines), Emberfall

@@ -22,6 +22,7 @@ public partial class App : Application
     private HudWindow? _hudWindow;
     private StatusOverlayWindow? _statusOverlay;
     private CockpitWindow? _cockpitWindow;
+    private GestureCaptureWindow? _gestureWindow; // Wave B hand control (camera → cursor); off by default
     private HotkeyManager? _hotkeys;
     private WpfMenuItem? _overlayMenuItem;
     private WpfMenuItem? _statusOverlayMenuItem;
@@ -900,6 +901,11 @@ public partial class App : Application
         statusOverlay.Click += (_, _) => SetStatusOverlayEnabled(statusOverlay.IsChecked);
         _statusOverlayMenuItem = statusOverlay;
 
+        // Wave B: hand control — a webcam drives the cursor (point to move, air-tap to click). Opens a preview
+        // window; camera is processed on-device only, never captured/sent. Off unless you open it.
+        var handControl = new WpfMenuItem { Header = "Hand control (beta)", IsCheckable = true, IsChecked = false };
+        handControl.Click += (_, _) => ToggleHandControl(handControl);
+
         // TASK-THEME0: dial the overlay's animation down (or off) if a game suffers.
         var overlayAnim = new WpfMenuItem { Header = "Overlay animation" };
         foreach (var level in new[] { "full", "reduced", "off" })
@@ -1088,6 +1094,7 @@ public partial class App : Application
         menu.Items.Add(dnd);
         menu.Items.Add(wake);
         menu.Items.Add(bargeIn);
+        menu.Items.Add(handControl);
         // "Game overlay" (the HUD orb) is retired — only the status pill remains.
         menu.Items.Add(statusOverlay);
         menu.Items.Add(contextAdapt);
@@ -1678,6 +1685,23 @@ public partial class App : Application
         if (_statusOverlayMenuItem is not null) _statusOverlayMenuItem.IsChecked = on;
         try { if (on) _statusOverlay?.Show(); else _statusOverlay?.Hide(); }
         catch (InvalidOperationException) { /* window mid-close — safe no-op */ }
+    }
+
+    // Wave B: open/close the hand-control preview window. The window itself holds the "Drive cursor" toggle,
+    // so opening it just starts the camera + tracking; the OS cursor isn't touched until you flip that on.
+    private void ToggleHandControl(WpfMenuItem item)
+    {
+        if (_gestureWindow is null)
+        {
+            _gestureWindow = new GestureCaptureWindow();
+            _gestureWindow.Closed += (_, _) => { _gestureWindow = null; item.IsChecked = false; };
+            _gestureWindow.Show();
+            item.IsChecked = true;
+        }
+        else
+        {
+            _gestureWindow.Close(); // Closed handler nulls it and unchecks
+        }
     }
 
     // The overlay and the home base are different surfaces: show the HUD only while the

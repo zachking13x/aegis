@@ -45,4 +45,14 @@
     </None>
   </ItemGroup>
 
+  <!-- Wave B hand control: MediaPipe HandLandmarker page + LOCAL wasm/model (offline). Copied next to the exe
+       and served to the gesture WebView2 via a virtual-host folder mapping (it needs sibling files, so it's
+       copied to output rather than embedded like orb.html). -->
+  <ItemGroup>
+    <None Include="Assets\gesture\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Assets\gesture\%(RecursiveDir)%(Filename)%(Extension)</Link>
+    </None>
+  </ItemGroup>
+
 </Project>
