@@ -5,14 +5,23 @@ using Microsoft.Win32;
 namespace Aegis.App;
 
 /// <summary>
-/// TASK-19: registers the native messaging host so Chrome can launch the relay.
-/// Writes com.aegis.host.json next to the app and points the HKCU registry key at it.
-/// Idempotent — safe to run every startup.
+/// TASK-19: registers the native messaging host so a Chromium browser can launch the relay.
+/// Writes com.aegis.host.json next to the app and points the per-browser HKCU registry keys at it.
+/// Registered for BOTH Chrome and Edge — Edge is Chromium and loads the same extension with the same
+/// pinned ID, but it reads native hosts from its OWN registry path, so a Chrome-only registration left
+/// Edge's browser hands silently dead. Idempotent — safe to run every startup.
 /// </summary>
 public static class NativeHostInstaller
 {
     private const string HostName = "com.aegis.host";
     private const string ExtensionId = "nahjfnnggkallpcnppfonfochodojgni"; // derived from the manifest "key"
+
+    // Each Chromium browser reads NativeMessagingHosts from its own HKCU key; the extension ID + manifest are shared.
+    private static readonly string[] BrowserHostKeys =
+    {
+        @"Software\Google\Chrome\NativeMessagingHosts",
+        @"Software\Microsoft\Edge\NativeMessagingHosts",
+    };
 
     public static void EnsureRegistered()
     {
@@ -45,9 +54,11 @@ public static class NativeHostInstaller
         File.WriteAllText(manifestPath,
             JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
-        using var key = Registry.CurrentUser.CreateSubKey(
-            $@"Software\Google\Chrome\NativeMessagingHosts\{HostName}");
-        key.SetValue(null, manifestPath);
+        foreach (var root in BrowserHostKeys)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey($@"{root}\{HostName}");
+            key.SetValue(null, manifestPath);
+        }
     }
 
     /// <summary>Path to the unpacked extension folder, for the "Load unpacked" step.</summary>

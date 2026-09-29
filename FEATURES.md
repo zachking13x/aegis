@@ -274,17 +274,58 @@ spine that gates every harmful or outward action.
 
 ## Hand control (beta) — drive the cursor with a webcam
 - **Your hand is the mouse** — a webcam tracks your hand (MediaPipe HandLandmarker, on the GPU, fully offline —
-  the model + runtime ship inside AEGIS, nothing goes to the cloud). Move your hand to move the cursor; **pinch
-  thumb-to-index to click**.
+  the model + runtime ship inside AEGIS, nothing goes to the cloud). Move your hand to move the cursor.
+- **Hover to click, keep holding to drag (default)** — hold the cursor still on a target ~0.8s to **click**; keep
+  holding a moment longer and it **grabs** (picks up), then move your hand to **drag** a window or tab and hold
+  still again to **drop**. No finger gesture needed, so it's not thrown off by camera distance. (Pinch and
+  air-tap are still selectable via the **Click:** button if you prefer them.)
+- **Smooth all the way across** — the comfortable middle of the camera's view maps to your whole screen
+  (absolute mapping), so the cursor tracks 1:1 and reaches every edge without your hand going to the frame edges
+  (where tracking drops).
 - **Precise *and* fast** — the cursor uses velocity gain: move slowly and it steps finely (you can land a
   scrollbar), move fast and it flies across the screen with no lag. The pinch **freezes the cursor on your aim
   point** as it clicks, so the pinch motion can't drag you off a small target.
+- **Calibrates to your hand** — hit **Calibrate** in the window: open your hand and trace your screen area, then
+  pinch and hold. It measures your pinch and your reach and fits itself, so grab/release and edge-to-edge
+  tracking are right for *you* instead of guessed. It **auto-detects left vs. right** and saves a profile for
+  each, applied automatically to whichever hand you raise. Profiles persist across restarts.
 - **Safe to try** — tray → **Hand control (beta)** opens a preview window (live camera + hand landmarks + an
-  FPS/latency readout). The OS cursor isn't touched until you press **Drive cursor: ON**; a **Click:** button
-  cycles pinch / dwell / air-tap so you can pick the feel. Camera frames are processed on-device only, never
-  captured or sent — same posture as screen vision.
-- **Groundwork for the wall** — this is the engine for the coming projector "wall mode" (point at a projected
-  AEGIS and control the OS by hand); the same tracking drives it, with point-at-the-wall mapping added then.
+  FPS/latency + live pinch readout). The OS cursor isn't touched until you press **Drive cursor: ON**; a
+  **Click:** button cycles pinch / dwell / air-tap. Camera frames are processed on-device only, never captured
+  or sent — same posture as screen vision.
+- **Groundwork for the wall** — this is the engine for the projector "wall mode" below; the same tracking
+  drives it, with point-at-the-wall mapping added later.
+
+## Wall mode (beta) — AEGIS on the projector
+- **A big, glanceable HUD for the wall** — project AEGIS fullscreen: a large clock + date, the current weather,
+  **today's agenda** (next event highlighted), and the living orb. Meant to be read across the room.
+- **Pick the display, then toggle it on** — tray → **Wall display** to choose the projector, then **Wall mode
+  (projector)** to show it. It fills that screen edge-to-edge (DPI-proof) and comes back there after a restart.
+  The menu lists each display by its **real name** (read from its EDID — Windows calls them all "Generic PnP
+  Monitor") with its resolution, and the choice is saved by the monitor's **hardware id**, so it survives the
+  projector being unplugged and coming back on a different display slot. "Auto" (the default) just takes the
+  first non-primary display, which is the wrong one when you have two monitors plus a projector — so pick it
+  once. If displays change while wall mode is on (the projector wakes up later), it **moves itself** there.
+- **Point at it** — because Hand control drives the real cursor, you can point at the wall to move it; richer
+  point-and-say control on the wall comes next.
+
+## Settings (in the cockpit)
+- **Everything in one themed screen** — the cockpit's **SETTINGS** tab renders AEGIS's whole control list:
+  switches (wake word, barge-in, DND, daily rhythm, tone, start with Windows, overlays, hand control, wall mode…),
+  pick-one lists (microphone, wall display, cockpit display, overlay animation) and action buttons (briefing now,
+  phone QR, regenerate token, Pushover setup, back up now, last briefing, undo, diagnostics, clear memory), grouped
+  into Voice / Display / Behavior / Phone / Data cards, plus the theme gallery.
+- **Data-driven** — the list lives in `App.GetSettingsControls()` (`SettingsControls.cs`): add a control there and it
+  appears in the panel with no UI work. States and choices are re-read every time the tab opens and after every
+  change, so an async toggle (the wake word downloading its models) shows its real state.
+- **Everything is here now** — Voice (wake word, barge-in, spoken greeting, mic, premium voice, briefing now),
+  Display, Behavior, Proactive (suggestions + the per-category alerts), Phone (QR, token, Pushover setup/on/test,
+  home-network Wi-Fi access, phone-voice and browser-hands setup) and Data (back up, export, restore, open the
+  backups folder, last briefing, what it knows, undo, diagnostics, clear memory).
+- **The tray menu is gone** — right-click the tray icon and you get **Show AEGIS**, **Settings…** and **Exit**.
+  A left-click still opens the quick-controls flyout (wake word, hand control, wall mode, DND). Each control
+  now drives a plain method (`SetWakeWord`, `SetDnd`, `SetHandControl`, `SetWallMode`, `SetLanAccess`,
+  `SetPremiumVoice`) instead of a MenuItem, so nothing depends on a menu existing.
 
 ## Themes (switchable living looks)
 - **Nine themes** — Cyberpunk (default cyan), Deep Wild / Treeline / Canopy (green forest, each distinct),
@@ -322,7 +363,7 @@ spine that gates every harmful or outward action.
 - **Every cockpit screen matches the deck** — Calendar (month grid + a rail with the selected day's
   schedule), Files (search + recent-by-folder, folder shortcuts), Knowledge (the "what I know" groups as
   click-to-open cards in two columns), Voice (devices / speaking voice / listening cards, deck dropdowns and
-  sliders) and Settings (theme gallery) all use the same framed panels, header strip, spaced-caps labels and
+  sliders) and Settings all use the same framed panels, header strip, spaced-caps labels and
   serif text (`Views/DeckStyles.xaml` + `DeckUi`). Fixed palette, like the deck — themes now colour the status
   pill, pop-ups and the phone's accent. On the home deck, **Agenda** and **Task Focus** click through to the
   Calendar on today; **Environment** opens **Weather**: right now (temp, conditions, humidity, wind, UV), the

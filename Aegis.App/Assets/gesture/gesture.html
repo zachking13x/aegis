@@ -5,19 +5,32 @@
   video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)} /* mirror = selfie view */
   #hud{position:absolute;left:10px;top:8px;font-size:13px;background:#0008;padding:4px 8px;border-radius:6px;
        border:1px solid #2a5;color:#8fdca8;letter-spacing:.4px;white-space:pre}
+  #cal{position:absolute;right:12px;top:10px;font:600 13px Segoe UI;color:#0a0e0c;background:#43E07A;border:0;
+       padding:7px 14px;border-radius:7px;cursor:pointer}
+  #cal:active{transform:translateY(1px)}
+  #ov{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+      background:#0009;text-align:center;padding:24px}
+  #ov .msg{font-size:30px;color:#cfe;max-width:80%;line-height:1.3}
+  #ov .cd{font-size:80px;color:#43E07A;margin-top:10px;min-height:96px}
+  #ov .sub{font-size:16px;color:#8fdca8;margin-top:6px}
 </style></head><body>
 <div id="wrap">
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c"></canvas>
   <div id="hud">starting…</div>
+  <button id="cal">Calibrate</button>
+  <div id="ov"><div class="msg"></div><div class="cd"></div><div class="sub"></div></div>
 </div>
 <script type="module">
 import { HandLandmarker, FilesetResolver } from './vision_bundle.mjs';
 
 const V = document.getElementById('v'), C = document.getElementById('c'), X = C.getContext('2d'), HUD = document.getElementById('hud');
+const OV = document.getElementById('ov'), CAL = document.getElementById('cal');
 const post = o => { try { window.chrome?.webview?.postMessage(JSON.stringify(o)); } catch (e) {} };
+const d = (p, a, b) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y);
 
 let landmarker = null, running = false, lastT = 0, fps = 0;
+let calib = null; // non-null while calibrating
 
 async function init() {
   try {
@@ -25,7 +38,9 @@ async function init() {
     landmarker = await HandLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: './hand_landmarker.task', delegate: 'GPU' }, // GPU = his 5060 Ti, low latency
       runningMode: 'VIDEO', numHands: 1,
-      minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+      // Lower presence/tracking so a marginal frame (motion blur, hand near the edge) HOLDS the track instead of
+      // dropping it — that drop is the "stutter". Detection stays a bit higher so it still acquires cleanly.
+      minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3,
     });
     const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 60 } } });
     V.srcObject = stream;
@@ -51,21 +66,69 @@ function loop() {
     C.width = V.videoWidth || 640; C.height = V.videoHeight || 480;
     X.clearRect(0, 0, C.width, C.height);
 
-    if (res && res.landmarks && res.landmarks.length) {
+    const has = res && res.landmarks && res.landmarks.length;
+    let pinchTxt = '';
+    if (has) {
       const raw = res.landmarks[0];
-      // Mirror X so moving the hand right moves the cursor right (matches the mirrored preview). Seconds for C#.
-      const lm = raw.map(p => ({ x: 1 - p.x, y: p.y, z: p.z }));
-      post({ type: 'hand', t: t / 1000, lm });
+      const lm = raw.map(p => ({ x: 1 - p.x, y: p.y, z: p.z })); // mirror X to match the selfie preview
+      // Handedness: MediaPipe reports it for the un-mirrored image; we show a mirror, so flip it to the USER's hand.
+      const mp = res.handedness?.[0]?.[0]?.categoryName;
+      const userHand = mp ? (mp === 'Left' ? 'Right' : 'Left') : null;
+      const scale = d(raw, 0, 5), ratio = scale > 0 ? d(raw, 4, 8) / scale : 9;
+
       X.fillStyle = '#43E07A';
       for (const p of raw) { X.beginPath(); X.arc(p.x * C.width, p.y * C.height, 5, 0, 7); X.fill(); }
-      X.fillStyle = '#E8A54B'; // index fingertip (8) highlighted
+      X.fillStyle = '#E8A54B';
       X.beginPath(); X.arc(raw[8].x * C.width, raw[8].y * C.height, 8, 0, 7); X.fill();
-    } else {
+
+      if (calib) feedCalib(lm, ratio, userHand);                 // calibrating → collect, don't drive the cursor
+      else post({ type: 'hand', t: t / 1000, lm, hand: userHand }); // normal → drive with this hand's calibration
+      pinchTxt = `  ·  pinch ${ratio.toFixed(2)}${userHand ? '  ·  ' + userHand : ''}`;
+    } else if (!calib) {
       post({ type: 'nohand', t: t / 1000 });
     }
-    HUD.textContent = `FPS ${fps.toFixed(0)}  ·  infer ${infer.toFixed(1)} ms  ·  ${res && res.landmarks && res.landmarks.length ? 'HAND' : 'no hand'}`;
+    HUD.textContent = `FPS ${fps.toFixed(0)}  ·  infer ${infer.toFixed(1)} ms  ·  ${has ? 'HAND' : 'no hand'}${pinchTxt}`;
   }
   (V.requestVideoFrameCallback ? V.requestVideoFrameCallback(loop) : requestAnimationFrame(loop));
 }
+
+// ---- Calibration: a two-step guided fit for whichever hand you show ----
+function showOv(msg, sub) { OV.style.display = 'flex'; OV.querySelector('.msg').textContent = msg; OV.querySelector('.sub').textContent = sub || ''; }
+function setCd(v) { OV.querySelector('.cd').textContent = v; }
+function pct(a, p) { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; }
+
+CAL.onclick = () => {
+  if (calib) return;
+  calib = { phase: 'aim', tEnd: performance.now() + 4500, open: [], pinch: [], xs: [], ys: [], votes: {} };
+  showOv('Open hand — trace the WHOLE screen area', 'move your hand to every corner you’ll use');
+};
+
+function feedCalib(lm, ratio, userHand) {
+  const now = performance.now();
+  if (userHand) calib.votes[userHand] = (calib.votes[userHand] || 0) + 1;
+  const left = Math.max(0, Math.ceil((calib.tEnd - now) / 1000));
+  setCd(left || '');
+  if (calib.phase === 'aim') {
+    calib.open.push(ratio); calib.xs.push(lm[8].x); calib.ys.push(lm[8].y);
+    if (now >= calib.tEnd) { calib.phase = 'pinch'; calib.tEnd = now + 3000; showOv('Now PINCH thumb + finger and HOLD', 'keep them pressed together'); }
+  } else {
+    calib.pinch.push(ratio);
+    if (now >= calib.tEnd) finishCalib();
+  }
+}
+
+function finishCalib() {
+  const openRatio = pct(calib.open, 0.5);   // a typical open value
+  const pinchRatio = pct(calib.pinch, 0.25); // a typical pinched (low) value
+  const xMin = Math.min(...calib.xs), xMax = Math.max(...calib.xs);
+  const yMin = Math.min(...calib.ys), yMax = Math.max(...calib.ys);
+  const hand = Object.entries(calib.votes).sort((a, b) => b[1] - a[1])[0]?.[0] || 'Right';
+  post({ type: 'calibration', hand, pinchRatio, openRatio, xMin, xMax, yMin, yMax });
+  showOv(`Saved for your ${hand} hand ✓`, 'do the other hand too if you use both');
+  setCd('');
+  calib = null;
+  setTimeout(() => { OV.style.display = 'none'; }, 2200);
+}
+
 init();
 </script></body></html>

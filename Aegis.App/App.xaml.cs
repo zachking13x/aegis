@@ -23,9 +23,9 @@ public partial class App : Application
     private StatusOverlayWindow? _statusOverlay;
     private CockpitWindow? _cockpitWindow;
     private GestureCaptureWindow? _gestureWindow; // Wave B hand control (camera → cursor); off by default
+    private WallModeWindow? _wallWindow;          // Wave B wall mode: ambient HUD fullscreen on the projector
+    private ControlsWindow? _controls;            // one-click quick-controls flyout (tray left-click)
     private HotkeyManager? _hotkeys;
-    private WpfMenuItem? _overlayMenuItem;
-    private WpfMenuItem? _statusOverlayMenuItem;
     private RemoteServer? _remoteServer;
     private BootObserver? _bootObserver;
     private ReminderService? _reminderService;
@@ -41,6 +41,21 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // ROOT-CAUSE INSTRUMENTATION + FIX ("data rolled back after reboot"): at early logon the user profile /
+        // %APPDATA% can be momentarily unresolved, which used to send AEGIS's data dir to a RELATIVE path → an
+        // EMPTY memory.db/secrets.dat (data looked wiped, phone token 401'd) while the real data sat untouched.
+        // Capture the raw environment to an ABSOLUTE log next to the exe (which cannot itself fall victim to the
+        // bug), then WAIT for the real AppData path to resolve BEFORE any store opens.
+        BootDiag($"OnStartup pid={Environment.ProcessId} args=[{string.Join(' ', e.Args)}]");
+        BootDiag($"  ApplicationData='{Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)}'"
+            + $" APPDATA='{Environment.GetEnvironmentVariable("APPDATA")}' USERPROFILE='{Environment.GetEnvironmentVariable("USERPROFILE")}' CWD='{Environment.CurrentDirectory}'");
+        var resolvedDataDir = WaitForProfileDataDir();
+        BootDiag($"  resolved DataDir='{resolvedDataDir ?? "(NULL — profile never resolved; stores may open empty)"}'");
+        // One-time move to the fixed, non-redirected data dir (see AegisPaths): copies the legacy %APPDATA%\Aegis
+        // store over on first run so nothing is lost, then every future launch (sandboxed or not) shares it.
+        var migrated = Aegis.Core.AegisPaths.MigrateFromLegacyIfNeeded();
+        BootDiag($"  legacy migration: {(migrated ? "COPIED %APPDATA%\\Aegis -> AegisData" : "not needed (already migrated or nothing to migrate)")}");
 
         // Catch UI-thread exceptions that would otherwise flash a crash dialog and vanish — LOG them to a
         // file so a "an error popped up and closed too fast to read" report is actually diagnosable, and
@@ -195,6 +210,17 @@ public partial class App : Application
 
         _services.Cockpit.Start(); // TASK-M1: keep vitals live for the dashboard AND the phone /status
 
+        // Wave B wall mode: bring the projector HUD back if it was on. (Metrics are live from Cockpit.Start above.)
+        _wallMonitorOverride = _settings.WallMonitor;
+        _wallMonitorId = _settings.WallMonitorId;
+        // The projector often wakes up AFTER AEGIS does (or gets switched off later): re-place the wall window
+        // whenever the desktop's displays change, so it lands on the projector instead of sitting on a monitor.
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(() =>
+        {
+            if (_wallWindow is not null) Monitors.FillWindow(_wallWindow, ResolveWallMonitor());
+        });
+        if (_settings.WallModeEnabled) ShowWall();
+
         // TASK-43: desktop confirmation card, owned by the cockpit when it's up.
         _services.DesktopConfirm = (payload, _) => Dispatcher.InvokeAsync(() =>
         {
@@ -302,30 +328,15 @@ public partial class App : Application
 
     private void StartRemoteServer()
     {
-        // START THE SELF-HEALER FIRST + UNCONDITIONALLY. It reads the file token and (re)binds the server to it
-        // within a few seconds, and keeps verifying over loopback that the server actually accepts the paired
-        // token. Doing this BEFORE (and independent of) the token load + StartListener is the fix for the
-        // "empty every reboot" bug: a cold-boot hiccup that stranded a server on the wrong token used to never
-        // heal (the reconciler was started only AFTER StartListener, so if that path threw/hung it never ran),
-        // and a manual relaunch just re-focused the still-broken single instance. Now any bad startup
-        // self-corrects on its own — no manual kill needed.
+        // ROOT-CAUSE FIX ("phone/tablet token dead after some restarts"): the server is now brought up AND kept
+        // healed entirely on a BACKGROUND thread (StartTokenReconciler), never on the WPF dispatcher. The old
+        // design started the listener from a UI-thread Task.Run→Dispatcher.Invoke and healed via a DispatcherTimer
+        // — so when a startup wedged the UI thread (observed live: server up on the WRONG token, nothing logged to
+        // token.log, the reconciler never ticked), the paired phone token 401'd forever and a manual relaunch was
+        // the only fix. A background self-healer reads the file token, binds the server to it, and re-verifies
+        // over loopback every few seconds — correcting ANY bad start within seconds regardless of the UI thread.
+        BootDiag("StartRemoteServer: server bring-up + heal now run off-UI-thread (background reconciler)");
         StartTokenReconciler();
-
-        // The token load is resilient to a not-yet-ready store at logon autostart (see below), so it can block
-        // briefly — run it off the UI thread, then finish on the dispatcher. Only bring the server up here if
-        // the reconciler hasn't already (avoid a double bind on the same port).
-        Task.Run(() =>
-        {
-            var (token, reason) = LoadRemoteTokenResilient();
-            Dispatcher.Invoke(() =>
-            {
-                if (!string.IsNullOrWhiteSpace(token))
-                {
-                    _remoteToken = token;
-                    if (_remoteServer is null) StartListener();
-                }
-            });
-        });
     }
 
     // The secrets.dat token is the SOURCE OF TRUTH. This poller continuously makes the running server
@@ -333,38 +344,45 @@ public partial class App : Application
     // isn't up yet), rebind to the file's token. It NEVER mints — so the phone's paired token can't be
     // clobbered, and a server that somehow came up on a stale/wrong token self-corrects within ~15s
     // (no re-scan). This is the backstop for the cold-boot "token changed" bug.
-    private System.Windows.Threading.DispatcherTimer? _tokenReconciler;
+    private System.Threading.Timer? _tokenReconciler;
+    private int _reconciling; // reentrancy guard — ticks run on the threadpool, must not overlap a rebind
     private void StartTokenReconciler()
     {
         if (_tokenReconciler is not null) return;
-        _tokenReconciler = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        _tokenReconciler.Tick += async (_, _) =>
+        // BACKGROUND timer (NOT a DispatcherTimer): the heal must run even when the UI thread is wedged at
+        // startup — that wedge is exactly what left the server on the wrong token before. First check fast so the
+        // server comes up promptly, then every 5s.
+        _tokenReconciler = new System.Threading.Timer(_ => ReconcileToken(), null,
+            TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(5));
+    }
+
+    // Reads the file token (SOURCE OF TRUTH) and makes the live server actually serve it — bringing the server up
+    // if it isn't, or rebinding if it's stranded on a stale/empty token. NEVER mints (the paired phone token is
+    // never clobbered). Runs on the threadpool, so it's immune to a blocked UI thread.
+    private async void ReconcileToken()
+    {
+        if (System.Threading.Interlocked.Exchange(ref _reconciling, 1) == 1) return; // a prior tick is still working
+        try
         {
-            // Exception-safe: a transient failure must never crash the tick or skip the heal — just retry next
-            // tick. (This runs as async void, so an escape would fault the dispatcher.)
-            try
-            {
-                var fileTok = SecretStore.Get("remote_token");
-                if (string.IsNullOrWhiteSpace(fileTok)) return;            // can't read now — never mint, just wait
+            if (_services is null || _settings is null) return; // composition not ready yet — retry next tick
+            var fileTok = SecretStore.Get("remote_token");
+            if (string.IsNullOrWhiteSpace(fileTok)) return;      // store not readable yet — never mint, just wait
 
-                // SELF-VERIFY (cold-boot re-scan fix): it is NOT enough that the in-memory token matches the
-                // file and a server object exists — a server stranded at boot can be bound on a stale/empty
-                // token while the field claims otherwise (that's exactly the bug that forced a re-scan every
-                // reboot, and which the old equality check declared "healthy" forever). So actually ASK the
-                // live server, over loopback, whether it accepts the PAIRED token. Only that proves the phone
-                // can connect. If it can't, force a clean rebind to the file token. We NEVER mint here, so the
-                // paired token is never clobbered.
-                if (_remoteServer is not null && fileTok == _remoteToken
-                    && await LoopbackAcceptsAsync(_settings!.RemotePort, fileTok)) return;
+            // Ground truth: ask our own server over loopback whether it accepts the PAIRED token. 200 = the phone
+            // can connect, leave it. Anything else = rebind to the file token.
+            if (_remoteServer is not null && fileTok == _remoteToken
+                && await LoopbackAcceptsAsync(_settings.RemotePort, fileTok)) return;
 
-                TokenLog($"reconcile: server not serving file token {Tok(fileTok)} (had {Tok(_remoteToken)}) — rebinding");
-                _remoteToken = fileTok;
-                if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
-                StartListener();
-            }
-            catch (Exception ex) { TokenLog("reconcile tick failed (will retry): " + ex.Message); }
-        };
-        _tokenReconciler.Start();
+            TokenLog($"reconcile: server not serving file token {Tok(fileTok)} (had {Tok(_remoteToken)}) — rebinding");
+            BootDiag($"reconcile(bg): rebinding to {Tok(fileTok)} (had {Tok(_remoteToken)}, serverWasNull={_remoteServer is null})");
+            var old = _remoteServer;
+            _remoteServer = null;
+            if (old is not null) { try { await old.DisposeAsync(); } catch { } }
+            _remoteToken = fileTok;
+            StartListener();
+        }
+        catch (Exception ex) { TokenLog("reconcile tick failed (will retry): " + ex.Message); BootDiag("reconcile(bg) failed: " + ex.Message); }
+        finally { System.Threading.Interlocked.Exchange(ref _reconciling, 0); }
     }
 
     // Does our OWN running server actually accept this token? A loopback GET /status with the bearer is
@@ -386,39 +404,35 @@ public partial class App : Application
         catch { return false; } // no listener / refused → not serving → rebind
     }
 
-    // TASK-19R + boot-stability fix: the bearer token is generated ONCE and persisted (DPAPI).
-    // BUG this fixes: at logon autostart the secret store can be momentarily not-ready (profile /
-    // DPAPI / AV still settling), so a single Get returned empty, the old code assumed "first run,"
-    // minted a NEW token, and overwrote the good one — invalidating the paired phone every reboot.
-    // Now: retry the read; only ever mint when the store DECRYPTS FINE and the token is genuinely
-    // absent, or it's a true first run (no store file at all). If a store exists but won't read yet,
-    // wait and retry — never overwrite it.
-    private static (string? token, string? reason) LoadRemoteTokenResilient()
+    // NOTE: token bring-up at boot is no longer a one-shot load — the background ReconcileToken() reads the file
+    // token every few seconds, never mints (a true first run mints on demand when you open the QR), and binds the
+    // server to it. That subsumed the old LoadRemoteTokenResilient boot-load helper (removed 2026-09-23).
+
+    // ABSOLUTE-path boot trail next to the exe (AppContext.BaseDirectory) — deliberately NOT in DataDir, so it
+    // still records even when the DataDir bug is what we're diagnosing. Captures the cold-boot environment.
+    private static void BootDiag(string msg)
     {
-        // NEVER MINT AT BOOT. The old code minted a new token when SecretsFileExists (File.Exists) was
-        // momentarily false at a cold boot — but at logon the profile/AppData can read as "not there yet"
-        // for a second even though the file exists, so it minted a NEW token the phone didn't have →
-        // re-scan every reboot. There is no legitimate boot-time reason to create a token: an existing
-        // install already has one (just wait for the store to read), and a TRUE first run mints on demand
-        // when you open the QR (store confirmed readable). So here we ONLY read, patiently, and return
-        // null if it isn't readable yet — the reconciler + ShowPhoneQr take it from there.
-        const int attempts = 60; // ~30s; reading is harmless, so be patient at a slow cold boot
-        for (var i = 0; i < attempts; i++)
+        try
         {
-            var tok = SecretStore.Get("remote_token");
-            if (!string.IsNullOrWhiteSpace(tok))
-            {
-                TokenLog($"boot load: read existing token {Tok(tok)} (attempt {i + 1}, state {SecretStore.State})");
-                return (tok, null);
-            }
+            System.IO.File.AppendAllText(
+                Path.Combine(AppContext.BaseDirectory, "boot-diag.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}  {msg}{Environment.NewLine}");
+        }
+        catch { /* diagnostics must never break startup */ }
+    }
+
+    // Wait (bounded, ~30s) for the user profile so %APPDATA% resolves to the REAL dir before opening any store —
+    // the fix for the empty-DB-at-cold-boot data-loss window. Instant when the profile is already up (the normal
+    // case); only actually waits at a slow cold boot. Returns the resolved dir, or null if it never resolved.
+    private static string? WaitForProfileDataDir()
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            var d = Aegis.Core.AegisPaths.TryDataDir();
+            if (d is not null) { if (i > 0) BootDiag($"  profile ready after ~{i * 500}ms"); return d; }
             System.Threading.Thread.Sleep(500);
         }
-
-        TokenLog($"boot load: token NOT readable after {attempts} tries (state {SecretStore.State}, fileExists {SecretStore.SecretsFileExists}) — NOT minting");
-        return (null,
-            "Phone remote isn't up yet: AEGIS couldn't read its saved access token at startup and won't " +
-            "generate a new one (that would unpair your phone). It'll come up on its own once the store " +
-            "reads, or open 'Show phone QR' from the tray.");
+        return null;
     }
 
     // General append-only trail (%APPDATA%\Aegis\error.log) for boot-time events worth keeping — restore
@@ -470,17 +484,21 @@ public partial class App : Application
         var host = TailnetHost();
         _boundTailnetIp = host;
         _remoteServer = new RemoteServer(_services!.Controller, _remoteToken!, _settings.RemotePort, BuildStatus, host, _settings.AllowLanAccess);
+        BootDiag($"StartListener: binding {host}:{_settings.RemotePort} token={Tok(_remoteToken)}");
         _ = Task.Run(async () =>
         {
             try { await _remoteServer.StartAsync(); }
             catch (Exception ex)
             {
-                Dispatcher.Invoke(() => MessageBox.Show(
+                BootDiag("StartListener: StartAsync failed: " + ex.Message);
+                Dispatcher.BeginInvoke(() => MessageBox.Show(
                     $"Remote server failed to start on port {_settings.RemotePort}: {ex.Message}",
                     "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning));
             }
         });
-        EnsureTailnetWatch();
+        // StartListener now runs on the reconciler's BACKGROUND thread; EnsureTailnetWatch spins a DispatcherTimer,
+        // which must be created on the UI dispatcher — marshal it there (best-effort; loopback/LAN already work).
+        Dispatcher.BeginInvoke(new Action(EnsureTailnetWatch));
     }
 
     // BOOT RACE FIX: at logon AEGIS often starts BEFORE Tailscale connects, so the phone door binds
@@ -587,7 +605,8 @@ public partial class App : Application
         _lastBriefing = b;
         // Persist so the summary survives a restart (and can be re-shown) instead of vanishing.
         try { System.IO.File.WriteAllText(LastBriefingPath, System.Text.Json.JsonSerializer.Serialize(b)); } catch { }
-        _cockpitWindow?.ShowBriefing(b);
+        // Don't auto-pop the briefing card over the cockpit (it was in the way) — it's still spoken, shown as a
+        // tray notification, and available on demand via tray → "Show last briefing".
         _trayIcon?.ShowBalloonTip($"AEGIS · {b.Slot} briefing", b.Spoken, BalloonIcon.Info);
         if (FreeToSpeak())
             _ = _services!.Tts.SpeakAsync(OneLine(b.Spoken), System.Threading.CancellationToken.None);
@@ -601,7 +620,7 @@ public partial class App : Application
             if (!System.IO.File.Exists(LastBriefingPath)) return;
             var b = System.Text.Json.JsonSerializer.Deserialize<Aegis.Core.Briefing.Briefing>(
                 System.IO.File.ReadAllText(LastBriefingPath));
-            if (b is not null) { _lastBriefing = b; _cockpitWindow?.ShowBriefing(b); }
+            if (b is not null) _lastBriefing = b; // remembered for "Show last briefing"; not auto-popped on the cockpit
         }
         catch { /* a bad/old file just means no carried-over summary */ }
     }
@@ -862,272 +881,27 @@ public partial class App : Application
     {
         var menu = new System.Windows.Controls.ContextMenu();
 
+        // Everything AEGIS can be told to do now lives in the cockpit's SETTINGS tab (rendered from
+        // GetSettingsControls()), and the most-used toggles are one left-click away in the quick-controls
+        // flyout — so the tray menu is just the two things that have to exist outside the app: open it, quit it.
         var show = new WpfMenuItem { Header = "Show AEGIS" };
         show.Click += (_, _) => ShowMainWindow();
 
-        var dnd = new WpfMenuItem { Header = "Do not disturb", IsCheckable = true };
-        dnd.Click += (_, _) => _services!.Controller.IsDnd = dnd.IsChecked; // TASK-36: wired
-
-        var wake = new WpfMenuItem
-        {
-            Header = "Wake word (\"Hey Jarvis\")",
-            IsCheckable = true,
-            IsChecked = _services!.Controller.WakeWordEnabled,
-        };
-        wake.Click += (_, _) => ToggleWakeWord(wake);
-
-        // Talk over AEGIS to interrupt it (no wake word) — needs the mic live, i.e. wake word on.
-        var bargeIn = new WpfMenuItem
-        {
-            Header = "Talk over me to interrupt",
-            IsCheckable = true,
-            IsChecked = _settings.VoiceBargeIn,
-        };
-        bargeIn.Click += (_, _) =>
-        {
-            _settings.VoiceBargeIn = bargeIn.IsChecked;
-            _settings.Save();
-            if (_services is not null) _services.Controller.VoiceBargeIn = bargeIn.IsChecked;
-        };
-
-        // TASK-M2: overlay on/off (shows over games when the cockpit is out of the way).
-        var hud = new WpfMenuItem { Header = "Game overlay", IsCheckable = true, IsChecked = _settings.HudVisible };
-        hud.Click += (_, _) => SetOverlayEnabled(hud.IsChecked);
-        _overlayMenuItem = hud;
-
-        // Always-on status pill (listening/thinking/speaking) — drag to move, right-click it to hide.
-        var statusOverlay = new WpfMenuItem
-        { Header = "Status overlay", IsCheckable = true, IsChecked = _settings.StatusOverlayVisible };
-        statusOverlay.Click += (_, _) => SetStatusOverlayEnabled(statusOverlay.IsChecked);
-        _statusOverlayMenuItem = statusOverlay;
-
-        // Wave B: hand control — a webcam drives the cursor (point to move, air-tap to click). Opens a preview
-        // window; camera is processed on-device only, never captured/sent. Off unless you open it.
-        var handControl = new WpfMenuItem { Header = "Hand control (beta)", IsCheckable = true, IsChecked = false };
-        handControl.Click += (_, _) => ToggleHandControl(handControl);
-
-        // TASK-THEME0: dial the overlay's animation down (or off) if a game suffers.
-        var overlayAnim = new WpfMenuItem { Header = "Overlay animation" };
-        foreach (var level in new[] { "full", "reduced", "off" })
-        {
-            var item = new WpfMenuItem { Header = char.ToUpper(level[0]) + level[1..], IsCheckable = true, IsChecked = _settings.OverlayAnimation == level };
-            var lvl = level;
-            item.Click += (_, _) => { SetOverlayAnimation(lvl); foreach (WpfMenuItem mi in overlayAnim.Items) mi.IsChecked = (string)mi.Tag == lvl; };
-            item.Tag = lvl;
-            overlayAnim.Items.Add(item);
-        }
-
-        // TASK-INT2: context-aware tone on/off.
-        var contextAdapt = new WpfMenuItem
-        { Header = "Adapt tone to context", IsCheckable = true, IsChecked = _settings.ContextAdaptationEnabled };
-        contextAdapt.Click += (_, _) => { _settings.ContextAdaptationEnabled = contextAdapt.IsChecked; _settings.Save(); };
-
-        // Proactive daily rhythm (morning brief + event heads-ups + evening recap).
-        var dayRhythm = new WpfMenuItem { Header = "Daily rhythm (proactive)", IsCheckable = true, IsChecked = _settings.DayRhythmEnabled };
-        dayRhythm.Click += (_, _) => { _settings.DayRhythmEnabled = dayRhythm.IsChecked; _settings.Save(); };
-
-        // TASK-INT3: proactive alerts — master + per-category opt-in (all OFF by default).
-        var proactiveMenu = new WpfMenuItem { Header = "Proactive alerts" };
-        WpfMenuItem Flag(string label, Func<bool> get, Action<bool> set)
-        {
-            var it = new WpfMenuItem { Header = label, IsCheckable = true, IsChecked = get() };
-            it.Click += (_, _) => { set(it.IsChecked); _settings.Save(); };
-            return it;
-        }
-        proactiveMenu.Items.Add(Flag("Enabled (master)", () => _settings.ProactiveAlertsEnabled, v => _settings.ProactiveAlertsEnabled = v));
-        proactiveMenu.Items.Add(new WpfSeparator());
-        proactiveMenu.Items.Add(Flag("Low disk", () => _settings.FlagDiskLow, v => _settings.FlagDiskLow = v));
-        proactiveMenu.Items.Add(Flag("Stale repo (no commits)", () => _settings.FlagStaleRepo, v => _settings.FlagStaleRepo = v));
-        proactiveMenu.Items.Add(Flag("App open too long", () => _settings.FlagLongProcess, v => _settings.FlagLongProcess = v));
-        proactiveMenu.Items.Add(Flag("Late night", () => _settings.FlagLateNight, v => _settings.FlagLateNight = v));
-        proactiveMenu.Items.Add(Flag("Health degrading", () => _settings.FlagHealth, v => _settings.FlagHealth = v));
-        proactiveMenu.Items.Add(Flag("Usual-time app suggestions", () => _settings.FlagAppRoutine, v => _settings.FlagAppRoutine = v));
-
-        var mic = new WpfMenuItem { Header = "Microphone" };
-        mic.SubmenuOpened += (_, _) => PopulateMicMenu(mic);
-        mic.Items.Add(new WpfMenuItem { Header = "(scanning…)", IsEnabled = false });
-
-        // Cockpit goes fullscreen on this display; primary by default, override persisted.
-        var cockpitDisplay = new WpfMenuItem { Header = "Cockpit display" };
-        cockpitDisplay.SubmenuOpened += (_, _) => PopulateCockpitDisplayMenu(cockpitDisplay);
-        cockpitDisplay.Items.Add(new WpfMenuItem { Header = "(scanning…)", IsEnabled = false });
-
-        var briefNow = new WpfMenuItem { Header = "Briefing now" };
-        briefNow.Click += (_, _) => DeliverBriefing(_services!.Briefing.Compose("now"));
-
-        var showLastBrief = new WpfMenuItem { Header = "Show last briefing" };
-        showLastBrief.Click += (_, _) => ShowLastBriefing();
-
-        var phoneQr = new WpfMenuItem { Header = "Show phone QR…" };
-        phoneQr.Click += (_, _) => ShowPhoneQr();
-
-        // TASK-H2: revoke a leaked link — old phones 401 immediately, new QR pops.
-        var regenToken = new WpfMenuItem { Header = "Regenerate phone token…" };
-        regenToken.Click += (_, _) =>
-        {
-            var ok = MessageBox.Show(
-                "This invalidates the current phone link immediately. Any paired phone will need to re-scan the new QR code.\n\nRegenerate now?",
-                "AEGIS — regenerate phone token", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-            if (ok == MessageBoxResult.OK) RegeneratePhoneToken();
-        };
-
-        var browserSetup = new WpfMenuItem { Header = "Browser hands setup…" };
-        browserSetup.Click += (_, _) => ShowBrowserSetup();
-
-        var phoneVoiceSetup = new WpfMenuItem { Header = "Phone voice setup…" };
-        phoneVoiceSetup.Click += (_, _) => ShowPhoneVoiceSetup();
-
-        // Phone push notifications (Pushover): set up keys, toggle, or send a test.
-        var phonePush = new WpfMenuItem { Header = "Phone notifications" };
-        var phonePushSetup = new WpfMenuItem { Header = "Set up (Pushover)…" };
-        // Defer so the tray context menu FULLY closes before any dialog opens — otherwise the click
-        // passes through and instantly dismisses the first dialog.
-        phonePushSetup.Click += (_, _) =>
-            Dispatcher.BeginInvoke(new Action(SetUpPhonePush), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        var phonePushEnabled = new WpfMenuItem
-        { Header = "Enabled", IsCheckable = true, IsChecked = _settings.PhonePushEnabled };
-        phonePushEnabled.Click += (_, _) => { _settings.PhonePushEnabled = phonePushEnabled.IsChecked; _settings.Save(); };
-        var phonePushTest = new WpfMenuItem { Header = "Send a test" };
-        phonePushTest.Click += async (_, _) =>
-        {
-            if (!Aegis.Core.Notify.PhonePush.Configured) { MessageBox.Show("Set up your Pushover keys first.", "AEGIS"); return; }
-            var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Test from AEGIS — phone notifications are working. 📲", "AEGIS");
-            MessageBox.Show(ok ? "Sent! Check your phone." : "Couldn't reach Pushover — check the keys and your connection.", "AEGIS");
-        };
-        phonePush.Items.Add(phonePushSetup);
-        phonePush.Items.Add(phonePushEnabled);
-        phonePush.Items.Add(phonePushTest);
-
-        // TASK-17b: proactive recall is opt-in; memory is always inspectable + wipeable.
-        var proactive = new WpfMenuItem
-        {
-            Header = "Proactive suggestions",
-            IsCheckable = true,
-            IsChecked = _settings.ProactiveRecallEnabled,
-        };
-        proactive.Click += (_, _) =>
-        {
-            _settings.ProactiveRecallEnabled = proactive.IsChecked;
-            _settings.Save();
-            _services!.Proactive.Enabled = proactive.IsChecked;
-        };
-
-        // Reliability: back up / restore everything AEGIS holds. Dialogs are deferred so the tray menu
-        // fully closes first (otherwise the click passes through and dismisses the dialog instantly).
-        var backup = new WpfMenuItem { Header = "Back up && restore" };
-        var backupNow = new WpfMenuItem { Header = "Back up now" };
-        backupNow.Click += (_, _) => Dispatcher.BeginInvoke(new Action(BackupNow), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        var backupExport = new WpfMenuItem { Header = "Export a copy…" };
-        backupExport.Click += (_, _) => Dispatcher.BeginInvoke(new Action(ExportBackup), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        var backupRestore = new WpfMenuItem { Header = "Restore from backup…" };
-        backupRestore.Click += (_, _) => Dispatcher.BeginInvoke(new Action(RestoreBackup), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        var backupFolder = new WpfMenuItem { Header = "Open backups folder" };
-        backupFolder.Click += (_, _) => OpenBackupsFolder();
-        backup.Items.Add(backupNow);
-        backup.Items.Add(backupExport);
-        backup.Items.Add(backupRestore);
-        backup.Items.Add(new WpfSeparator());
-        backup.Items.Add(backupFolder);
-
-        var clearMemory = new WpfMenuItem { Header = "Clear memory…" };
-        clearMemory.Click += (_, _) => ClearMemory();
-
-        var knows = new WpfMenuItem { Header = "What AEGIS knows…" };
-        knows.Click += (_, _) => ShowKnowledge();
-
-        var undoLast = new WpfMenuItem { Header = "Undo last change" };
-        undoLast.Click += (_, _) => Dispatcher.BeginInvoke(new Action(UndoLastChange), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-
-        // TASK-T1: AEGIS's own health report.
-        var diagnostics = new WpfMenuItem { Header = "Diagnostics…" };
-        diagnostics.Click += (_, _) => ShowDiagnostics();
-
-        // TASK-C2: boot straight to the tray instead of the cockpit.
-        var startInTray = new WpfMenuItem
-        {
-            Header = "Start in tray", IsCheckable = true, IsChecked = _settings.StartMinimized,
-        };
-        startInTray.Click += (_, _) => { _settings.StartMinimized = startInTray.IsChecked; _settings.Save(); };
-
-        // TASK-MORN1: silence the spoken morning greeting on mornings you don't want to be talked at
-        // (the cockpit card still shows).
-        var morningSpoken = new WpfMenuItem
-        {
-            Header = "Morning greeting (spoken)", IsCheckable = true, IsChecked = _settings.MorningSequenceSpoken,
-        };
-        morningSpoken.Click += (_, _) => { _settings.MorningSequenceSpoken = morningSpoken.IsChecked; _settings.Save(); };
-
-        // TASK-29: premium voice toggle (D5 — last swap, gated, opt-in).
-        var premiumVoice = new WpfMenuItem
-        {
-            Header = "Premium voice (ElevenLabs)",
-            IsCheckable = true,
-            IsChecked = _settings.UsePremiumVoice,
-        };
-        premiumVoice.Click += (_, _) => TogglePremiumVoice(premiumVoice);
-
-        var autoStart = new WpfMenuItem
-        {
-            Header = "Start with Windows",
-            IsCheckable = true,
-            IsChecked = StartupManager.IsEnabled,
-        };
-        autoStart.Click += (_, _) =>
-        {
-            StartupManager.SetEnabled(autoStart.IsChecked, _settings.StartMinimized);
-            // REQ-1: the resume-from-sleep task lives and dies with autostart.
-            if (autoStart.IsChecked) ResumeTask.Register(); else ResumeTask.Unregister();
-        };
-
-        var spend = new WpfMenuItem { IsEnabled = false };
+        var settings = new WpfMenuItem { Header = "Settings…" };
+        settings.Click += (_, _) => { ShowMainWindow(); _cockpitWindow?.ShowSettings(); };
 
         var exit = new WpfMenuItem { Header = "Exit" };
         exit.Click += (_, _) => ExitApplication();
 
-        // Home-network access: also serve the phone remote on the Wi-Fi (for a Fire tablet etc. that can't run
-        // Tailscale). Token still required. Off = Tailscale-only.
-        var lanAccess = new WpfMenuItem { Header = "Home network access (Wi-Fi)", IsCheckable = true, IsChecked = _settings.AllowLanAccess };
-        lanAccess.Click += (_, _) => ToggleLanAccess(lanAccess);
-
         menu.Items.Add(show);
-        menu.Items.Add(new WpfSeparator());
-        menu.Items.Add(dnd);
-        menu.Items.Add(wake);
-        menu.Items.Add(bargeIn);
-        menu.Items.Add(handControl);
-        // "Game overlay" (the HUD orb) is retired — only the status pill remains.
-        menu.Items.Add(statusOverlay);
-        menu.Items.Add(contextAdapt);
-        menu.Items.Add(dayRhythm);
-        menu.Items.Add(proactiveMenu);
-        menu.Items.Add(cockpitDisplay);
-        menu.Items.Add(proactive);
-        menu.Items.Add(premiumVoice);
-        menu.Items.Add(mic);
-        menu.Items.Add(briefNow);
-        menu.Items.Add(showLastBrief);
-        menu.Items.Add(phoneQr);
-        menu.Items.Add(lanAccess);
-        menu.Items.Add(regenToken);
-        menu.Items.Add(browserSetup);
-        menu.Items.Add(phoneVoiceSetup);
-        menu.Items.Add(phonePush);
-        menu.Items.Add(backup);
-        menu.Items.Add(knows);
-        menu.Items.Add(undoLast);
-        menu.Items.Add(clearMemory);
-        menu.Items.Add(diagnostics);
-        menu.Items.Add(autoStart);
-        menu.Items.Add(startInTray);
-        menu.Items.Add(morningSpoken);
-        menu.Items.Add(spend);
+        menu.Items.Add(settings);
         menu.Items.Add(new WpfSeparator());
         menu.Items.Add(exit);
 
         menu.Opened += (_, _) =>
         {
             var usage = _services!.Usage;
-            spend.Header = $"Spend: ${usage.CostToday():0.####} today / ${usage.CostThisMonth():0.##} month";
+            if (_trayIcon is not null) _trayIcon.ToolTipText = $"AEGIS — ${usage.CostToday():0.####} today / ${usage.CostThisMonth():0.##} this month";
         };
 
         _trayIcon = new TaskbarIcon
@@ -1138,13 +912,166 @@ public partial class App : Application
             ContextMenu = menu,
         };
         _trayIcon.TrayMouseDoubleClick += (_, _) => ShowMainWindow();
+        _trayIcon.TrayLeftMouseUp += (_, _) => ShowControls(); // single click → quick controls, no menu digging
     }
 
-    private async void ToggleWakeWord(WpfMenuItem item)
+    // One-click quick-controls flyout: the most-used toggles without the right-click menu. Mirrors + drives the
+    // same tray menu items so state stays consistent everywhere.
+    private void ShowControls()
     {
-        if (!item.IsChecked)
+        if (_services is null) return;
+        if (_controls is not null) { try { _controls.Activate(); } catch { } return; }
+        var toggles = new List<ControlsWindow.Toggle>
         {
-            _services!.Controller.DisableWakeWord();
+            new("Wake word (Hey Jarvis)", () => _services!.Controller.WakeWordEnabled, () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
+            new("Hand control", () => _gestureWindow is not null, () => SetHandControl(_gestureWindow is null)),
+            new("Wall mode (projector)", () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
+            new("Do not disturb", () => _services!.Controller.IsDnd, () => SetDnd(!_services!.Controller.IsDnd)),
+        };
+        var actions = new List<ControlsWindow.Act>
+        {
+            new("Show AEGIS", ShowMainWindow),
+            new("Show phone QR…", ShowPhoneQr),
+        };
+        _controls = new ControlsWindow(toggles, actions);
+        _controls.Closed += (_, _) => _controls = null;
+        _controls.Show();
+        _controls.Activate();
+    }
+
+    /// <summary>Live, data-driven list of every AEGIS control (what the tray menu holds today) for the cockpit's
+    /// Settings view to RENDER in the theme. Call it each time the panel opens. Claude Design owns the look; this
+    /// owns the behavior. Grouped for section headers. (A few rare items — browser-hands setup, premium-voice
+    /// key, export/restore, LAN toggle — are still tray-only; add them here as they're wired.)</summary>
+    public IReadOnlyList<SettingsControl> GetSettingsControls()
+    {
+        void Save() => _settings.Save();
+        return new SettingsControl[]
+        {
+            // ── Voice ──
+            new SettingsToggle("Wake word (“Hey Jarvis”)", "Voice",
+                () => _services!.Controller.WakeWordEnabled,
+                () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
+            new SettingsToggle("Talk over me to interrupt", "Voice",
+                () => _settings.VoiceBargeIn,
+                () => { _settings.VoiceBargeIn = !_settings.VoiceBargeIn; Save(); if (_services is not null) _services.Controller.VoiceBargeIn = _settings.VoiceBargeIn; }),
+            new SettingsToggle("Speak the morning greeting", "Voice",
+                () => _settings.MorningSequenceSpoken,
+                () => { _settings.MorningSequenceSpoken = !_settings.MorningSequenceSpoken; Save(); }),
+            new SettingsChoice("Microphone", "Voice", () =>
+            {
+                var list = new List<SettingsOption> { new("System default", _settings.MicDeviceId is null, () => SelectMic(null)) };
+                foreach (var (id, name) in MicCapture.ListDevices())
+                { var d = id; list.Add(new SettingsOption(name, _settings.MicDeviceId == id, () => SelectMic(d))); }
+                return list;
+            }),
+            new SettingsToggle("Premium voice (ElevenLabs)", "Voice",
+                () => _settings.UsePremiumVoice, () => SetPremiumVoice(!_settings.UsePremiumVoice),
+                "paid cloud voice; asks for an API key the first time"),
+            new SettingsAction("Briefing now", "Voice", () => DeliverBriefing(_services!.Briefing.Compose("now"))),
+
+            // ── Display & control ──
+            new SettingsToggle("Hand control (camera)", "Display",
+                () => _gestureWindow is not null, () => SetHandControl(_gestureWindow is null),
+                "point with your hand to move the cursor; the camera never leaves the PC"),
+            new SettingsToggle("Wall mode (projector)", "Display",
+                () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
+            new SettingsChoice("Wall display", "Display", () =>
+            {
+                var current = ResolveWallMonitor();
+                var picked = _settings.WallMonitorId is not null || _settings.WallMonitor is not null;
+                var list = new List<SettingsOption> { new($"Auto ({current.Label})", !picked, () => SelectWallMonitor(null)) };
+                foreach (var mon in Monitors.All())
+                { var m = mon; list.Add(new SettingsOption(mon.Label, picked && mon.DeviceName == current.DeviceName, () => SelectWallMonitor(m))); }
+                return list;
+            }),
+            new SettingsChoice("Cockpit display", "Display", () => DisplayOptions(_settings.CockpitMonitor, "Primary display", SelectCockpitMonitor)),
+            new SettingsToggle("Status overlay (pill)", "Display",
+                () => _settings.StatusOverlayVisible, () => SetStatusOverlayEnabled(!_settings.StatusOverlayVisible)),
+            new SettingsToggle("Game overlay", "Display",
+                () => _settings.HudVisible, () => SetOverlayEnabled(!_settings.HudVisible)),
+            new SettingsChoice("Overlay animation", "Display", () =>
+                new[] { "full", "reduced", "off" }.Select(l =>
+                    new SettingsOption(char.ToUpper(l[0]) + l[1..], _settings.OverlayAnimation == l, () => SetOverlayAnimation(l))).ToList()),
+
+            // ── Behavior ──
+            new SettingsToggle("Do not disturb", "Behavior",
+                () => _services!.Controller.IsDnd, () => SetDnd(!_services!.Controller.IsDnd),
+                "stops proactive interruptions; the wake word still works"),
+            new SettingsToggle("Daily rhythm (proactive)", "Behavior",
+                () => _settings.DayRhythmEnabled, () => { _settings.DayRhythmEnabled = !_settings.DayRhythmEnabled; Save(); }),
+            new SettingsToggle("Adapt tone to context", "Behavior",
+                () => _settings.ContextAdaptationEnabled, () => { _settings.ContextAdaptationEnabled = !_settings.ContextAdaptationEnabled; Save(); }),
+            new SettingsToggle("Start with Windows", "Behavior",
+                () => StartupManager.IsEnabled, () => StartupManager.SetEnabled(!StartupManager.IsEnabled, _settings.StartMinimized)),
+            new SettingsToggle("Start in the tray", "Behavior",
+                () => _settings.StartMinimized, () => { _settings.StartMinimized = !_settings.StartMinimized; Save(); }),
+
+            // ── Proactive (all opt-in) ──
+            new SettingsToggle("Suggestions from memory", "Proactive",
+                () => _settings.ProactiveRecallEnabled,
+                () => { _settings.ProactiveRecallEnabled = !_settings.ProactiveRecallEnabled; Save(); _services!.Proactive.Enabled = _settings.ProactiveRecallEnabled; },
+                "offers something it remembers when it's relevant"),
+            new SettingsToggle("Alerts (master)", "Proactive",
+                () => _settings.ProactiveAlertsEnabled, () => { _settings.ProactiveAlertsEnabled = !_settings.ProactiveAlertsEnabled; Save(); },
+                "nothing below fires unless this is on"),
+            new SettingsToggle("Low disk", "Proactive", () => _settings.FlagDiskLow, () => { _settings.FlagDiskLow = !_settings.FlagDiskLow; Save(); }),
+            new SettingsToggle("Stale repo (no commits)", "Proactive", () => _settings.FlagStaleRepo, () => { _settings.FlagStaleRepo = !_settings.FlagStaleRepo; Save(); }),
+            new SettingsToggle("App open too long", "Proactive", () => _settings.FlagLongProcess, () => { _settings.FlagLongProcess = !_settings.FlagLongProcess; Save(); }),
+            new SettingsToggle("Late night", "Proactive", () => _settings.FlagLateNight, () => { _settings.FlagLateNight = !_settings.FlagLateNight; Save(); }),
+            new SettingsToggle("Health degrading", "Proactive", () => _settings.FlagHealth, () => { _settings.FlagHealth = !_settings.FlagHealth; Save(); }),
+            new SettingsToggle("Usual-time app suggestions", "Proactive", () => _settings.FlagAppRoutine, () => { _settings.FlagAppRoutine = !_settings.FlagAppRoutine; Save(); }),
+
+            // ── Phone & remote ──
+            new SettingsAction("Show phone QR…", "Phone", ShowPhoneQr),
+            new SettingsAction("Regenerate phone token…", "Phone", RegeneratePhoneToken),
+            new SettingsAction("Phone notifications setup…", "Phone", SetUpPhonePush),
+            new SettingsToggle("Push notifications", "Phone",
+                () => _settings.PhonePushEnabled, () => { _settings.PhonePushEnabled = !_settings.PhonePushEnabled; Save(); },
+                "reminders and alerts reach your phone even with the page closed"),
+            new SettingsAction("Send a test notification", "Phone", SendTestPush),
+            new SettingsToggle("Home network access (Wi-Fi)", "Phone",
+                () => _settings.AllowLanAccess, () => SetLanAccess(!_settings.AllowLanAccess),
+                "also serve the remote on your Wi-Fi (token still required); off = Tailscale only"),
+            new SettingsAction("Phone voice setup…", "Phone", ShowPhoneVoiceSetup),
+            new SettingsAction("Browser hands setup…", "Phone", ShowBrowserSetup),
+
+            // ── Data ──
+            new SettingsAction("Back up now", "Data", BackupNow),
+            new SettingsAction("Export a copy…", "Data", ExportBackup),
+            new SettingsAction("Restore from backup…", "Data", RestoreBackup),
+            new SettingsAction("Open backups folder", "Data", OpenBackupsFolder),
+            new SettingsAction("What AEGIS knows…", "Data", ShowKnowledge),
+            new SettingsAction("Show last briefing", "Data", ShowLastBriefing),
+            new SettingsAction("Undo last change", "Data", UndoLastChange),
+            new SettingsAction("Diagnostics…", "Data", ShowDiagnostics),
+            new SettingsAction("Clear memory…", "Data", ClearMemory),
+        };
+    }
+
+    private async void SendTestPush()
+    {
+        if (!Aegis.Core.Notify.PhonePush.Configured) { MessageBox.Show("Set up your Pushover keys first.", "AEGIS"); return; }
+        var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Test from AEGIS — phone notifications are working. 📲", "AEGIS");
+        MessageBox.Show(ok ? "Sent! Check your phone." : "Couldn't reach Pushover — check the keys and your connection.", "AEGIS");
+    }
+
+    private IReadOnlyList<SettingsOption> DisplayOptions(string? current, string autoLabel, Action<string?> choose)
+    {
+        var list = new List<SettingsOption> { new(autoLabel, current is null, () => choose(null)) };
+        foreach (var mon in Monitors.All())
+        { var d = mon.DeviceName; list.Add(new SettingsOption(mon.Label, current == mon.DeviceName, () => choose(d))); }
+        return list;
+    }
+
+    /// <summary>Wake word on/off. Menu-free so Settings and the quick-controls flyout can drive it; the first
+    /// enable downloads ~3.7MB of local openWakeWord models, reported in a tray balloon instead of a menu label.</summary>
+    public async void SetWakeWord(bool on)
+    {
+        if (_services is null) return;
+        if (!on)
+        {
+            _services.Controller.DisableWakeWord();
             _settings.WakeWordEnabled = false;
             _settings.Save();
             return;
@@ -1153,61 +1080,34 @@ public partial class App : Application
         // openWakeWord: fully local, no key. First enable downloads ~3.7MB of ONNX models.
         if (!Aegis.Core.Activation.OpenWakeWordModels.Exist)
         {
-            item.IsEnabled = false;
-            item.Header = "Wake word (downloading models…)";
+            _trayIcon?.ShowBalloonTip("AEGIS", "Downloading wake-word models (one time, ~3.7MB)…", BalloonIcon.Info);
             try { await Aegis.Core.Activation.OpenWakeWordModels.DownloadAsync(); }
             catch (Exception ex)
             {
-                item.IsChecked = false;
-                item.IsEnabled = true;
-                item.Header = "Wake word (\"Hey Jarvis\")";
                 MessageBox.Show($"Couldn't download wake-word models: {ex.Message}", "AEGIS",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            item.IsEnabled = true;
-            item.Header = "Wake word (\"Hey Jarvis\")";
         }
 
         try
         {
-            _services!.Controller.EnableWakeWord();
+            _services.Controller.EnableWakeWord();
             _settings.WakeWordEnabled = true;
             _settings.Save();
         }
         catch (Exception ex)
         {
-            item.IsChecked = false;
             MessageBox.Show($"Wake word failed to start: {ex.Message}", "AEGIS",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
-    private void PopulateMicMenu(WpfMenuItem micMenu)
+    /// <summary>Do-not-disturb on/off (stops proactive interruptions; the wake word still works).</summary>
+    public void SetDnd(bool on)
     {
-        micMenu.Items.Clear();
-
-        var defaultItem = new WpfMenuItem
-        {
-            Header = "System default (communications)",
-            IsCheckable = true,
-            IsChecked = _settings.MicDeviceId is null,
-        };
-        defaultItem.Click += (_, _) => SelectMic(null);
-        micMenu.Items.Add(defaultItem);
-
-        foreach (var (id, name) in MicCapture.ListDevices())
-        {
-            var item = new WpfMenuItem
-            {
-                Header = name,
-                IsCheckable = true,
-                IsChecked = _settings.MicDeviceId == id,
-            };
-            var deviceId = id;
-            item.Click += (_, _) => SelectMic(deviceId);
-            micMenu.Items.Add(item);
-        }
+        if (_services is null) return;
+        _services.Controller.IsDnd = on;
     }
 
     private void SelectMic(string? deviceId)
@@ -1215,33 +1115,6 @@ public partial class App : Application
         _settings.MicDeviceId = deviceId;
         _settings.Save();
         _services!.Mic.SetDevice(deviceId);
-    }
-
-    private void PopulateCockpitDisplayMenu(WpfMenuItem displayMenu)
-    {
-        displayMenu.Items.Clear();
-
-        var primary = new WpfMenuItem
-        {
-            Header = "Primary display",
-            IsCheckable = true,
-            IsChecked = _settings.CockpitMonitor is null,
-        };
-        primary.Click += (_, _) => SelectCockpitMonitor(null);
-        displayMenu.Items.Add(primary);
-
-        foreach (var mon in Monitors.All())
-        {
-            var item = new WpfMenuItem
-            {
-                Header = mon.Label,
-                IsCheckable = true,
-                IsChecked = _settings.CockpitMonitor == mon.DeviceName,
-            };
-            var device = mon.DeviceName;
-            item.Click += (_, _) => SelectCockpitMonitor(device);
-            displayMenu.Items.Add(item);
-        }
     }
 
     private void SelectCockpitMonitor(string? deviceName)
@@ -1334,11 +1207,11 @@ public partial class App : Application
         // "Load unpacked". The native host is already registered at startup.
         var folder = NativeHostInstaller.ExtensionFolder;
         var result = MessageBox.Show(
-            "Browser hands need a one-time Chrome step:\n\n" +
-            "1. Open chrome://extensions\n" +
-            "2. Enable Developer mode (top-right)\n" +
+            "Browser hands need a one-time step in your browser:\n\n" +
+            "1. Open  edge://extensions  (or chrome://extensions if you use Chrome)\n" +
+            "2. Enable Developer mode (left side in Edge, top-right in Chrome)\n" +
             "3. Click 'Load unpacked' and pick the folder I'm about to open.\n\n" +
-            "The native host is already registered. Open the extension folder now?",
+            "The native host is registered for both Edge and Chrome. Open the extension folder now?",
             "AEGIS — Browser hands", MessageBoxButton.YesNo, MessageBoxImage.Information);
         if (result == MessageBoxResult.Yes && Directory.Exists(folder))
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
@@ -1426,14 +1299,16 @@ public partial class App : Application
         }
     }
 
-    private async void ToggleLanAccess(WpfMenuItem item)
+    /// <summary>Also serve the phone remote on the home Wi-Fi (for a tablet that can't run Tailscale).
+    /// The bearer token is still required; off = Tailscale-only.</summary>
+    public async void SetLanAccess(bool on)
     {
-        _settings.AllowLanAccess = item.IsChecked;
+        _settings.AllowLanAccess = on;
         _settings.Save();
         if (_remoteServer is not null) { try { await _remoteServer.DisposeAsync(); } catch { } _remoteServer = null; }
         StartListener(); // re-binds with the new setting
         var lan = LocalLanIp();
-        var msg = item.IsChecked
+        var msg = on
             ? (lan is null ? $"Home-network access ON — open http://<PC Wi-Fi IP>:{_settings.RemotePort} on a device on your Wi-Fi."
                            : $"Home-network access ON — open http://{lan}:{_settings.RemotePort} on any device on your Wi-Fi (scan the QR to pair).")
             : "Home-network access OFF — remote is Tailscale-only again.";
@@ -1463,9 +1338,11 @@ public partial class App : Application
         return null;
     }
 
-    private void TogglePremiumVoice(WpfMenuItem item)
+    /// <summary>Premium (ElevenLabs) voice on/off — asks for the API key the first time and stays off if you
+    /// cancel, so the caller re-reads the setting rather than trusting the click.</summary>
+    public async void SetPremiumVoice(bool on)
     {
-        if (!item.IsChecked)
+        if (!on)
         {
             _services!.SetPremiumVoice(false, null, _settings.ElevenLabsVoiceId);
             _settings.UsePremiumVoice = false;
@@ -1478,20 +1355,54 @@ public partial class App : Application
         {
             var dialog = new KeyWindow(
                 "ElevenLabs API key",
-                "From elevenlabs.io → Profile. Enables the premium streaming voice. Stored DPAPI-encrypted. " +
-                $"Voice ID '{_settings.ElevenLabsVoiceId}' (edit settings.json to change the voice).");
+                "From elevenlabs.io → Profile → API Keys. Enables the premium streaming voice. Stored " +
+                $"DPAPI-encrypted, only sent to ElevenLabs. Voice ID '{_settings.ElevenLabsVoiceId}' (edit settings.json to change it).");
             if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.ApiKey))
-            {
-                item.IsChecked = false;
-                return;
-            }
-            key = dialog.ApiKey;
-            SecretStore.Set("elevenlabs_api_key", key);
+                return; // cancelled — leave it off; the caller re-reads UsePremiumVoice
+            key = dialog.ApiKey.Trim();
         }
 
+        // Validate BEFORE enabling, so a bad/expired key or an out-of-credits account gives a clear reason
+        // instead of silent no-audio (the old bug). On failure, clear the saved key so the next toggle re-asks.
+        var (ok, message) = await ValidateElevenLabsAsync(key);
+        if (!ok)
+        {
+            SecretStore.Set("elevenlabs_api_key", ""); // drop the bad key → re-prompt next time
+            _settings.UsePremiumVoice = false; _settings.Save();
+            MessageBox.Show($"Couldn't turn on the ElevenLabs voice:\n\n{message}\n\n" +
+                "The key wasn't kept — toggle it again to try another. Staying on the built-in voice for now.",
+                "AEGIS — Premium voice", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        SecretStore.Set("elevenlabs_api_key", key);
         _services!.SetPremiumVoice(true, key, _settings.ElevenLabsVoiceId);
         _settings.UsePremiumVoice = true;
         _settings.Save();
+        try { await _services.Tts.SpeakAsync(OneLine("Premium voice is on."), System.Threading.CancellationToken.None); } catch { }
+    }
+
+    // Check the key against ElevenLabs (and its remaining character quota) before we rely on it for speech.
+    private static async Task<(bool ok, string message)> ValidateElevenLabsAsync(string key)
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            http.DefaultRequestHeaders.Add("xi-api-key", key);
+            using var resp = await http.GetAsync("https://api.elevenlabs.io/v1/user/subscription");
+            if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                return (false, "The API key was rejected (401). Make sure you copied the whole key from elevenlabs.io → Profile → API Keys.");
+            if (!resp.IsSuccessStatusCode)
+                return (false, $"ElevenLabs returned an error ({(int)resp.StatusCode}).");
+            var body = await resp.Content.ReadAsStringAsync();
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            long Get(string p) => doc.RootElement.TryGetProperty(p, out var v) && v.TryGetInt64(out var n) ? n : -1;
+            var used = Get("character_count"); var limit = Get("character_limit");
+            if (limit >= 0 && used >= 0 && used >= limit)
+                return (false, $"Your ElevenLabs character quota is used up for this period ({used:N0}/{limit:N0}). Upgrade the plan or wait for the reset.");
+            return (true, limit >= 0 ? $"Key valid — {used:N0}/{limit:N0} characters used this period." : "Key valid.");
+        }
+        catch (Exception ex) { return (false, "Couldn't reach ElevenLabs: " + ex.Message); }
     }
 
     // Reliability: quick backup into the rolling backups folder.
@@ -1671,7 +1582,6 @@ public partial class App : Application
     {
         _settings.HudVisible = on;
         _settings.Save();
-        if (_overlayMenuItem is not null) _overlayMenuItem.IsChecked = on;
         _cockpitWindow?.SetOverlayChecked(on);
         SyncOverlay();
     }
@@ -1682,26 +1592,71 @@ public partial class App : Application
     {
         _settings.StatusOverlayVisible = on;
         _settings.Save();
-        if (_statusOverlayMenuItem is not null) _statusOverlayMenuItem.IsChecked = on;
         try { if (on) _statusOverlay?.Show(); else _statusOverlay?.Hide(); }
         catch (InvalidOperationException) { /* window mid-close — safe no-op */ }
     }
 
     // Wave B: open/close the hand-control preview window. The window itself holds the "Drive cursor" toggle,
     // so opening it just starts the camera + tracking; the OS cursor isn't touched until you flip that on.
-    private void ToggleHandControl(WpfMenuItem item)
+    /// <summary>Hand control (webcam cursor) on/off — opens/closes its preview window.</summary>
+    public void SetHandControl(bool on)
     {
-        if (_gestureWindow is null)
+        if (on == (_gestureWindow is not null)) return;
+        if (on)
         {
-            _gestureWindow = new GestureCaptureWindow();
-            _gestureWindow.Closed += (_, _) => { _gestureWindow = null; item.IsChecked = false; };
+            _gestureWindow = new GestureCaptureWindow(_settings);
+            _gestureWindow.Closed += (_, _) => _gestureWindow = null;
             _gestureWindow.Show();
-            item.IsChecked = true;
         }
-        else
-        {
-            _gestureWindow.Close(); // Closed handler nulls it and unchecks
-        }
+        else _gestureWindow!.Close(); // the Closed handler nulls it
+    }
+
+    // Wave B wall mode: show/hide the ambient projector HUD fullscreen on the chosen display. Persisted so it
+    // comes back on the projector after a restart.
+    /// <summary>Wall mode (the projector HUD) on/off; persisted so it comes back after a restart.</summary>
+    public void SetWallMode(bool on)
+    {
+        if (on) ShowWall(); else HideWall();
+        _settings.WallModeEnabled = _wallWindow is not null;
+        _settings.Save();
+    }
+
+    private void ShowWall()
+    {
+        if (_wallWindow is not null || _services is null) return;
+        _wallWindow = new WallModeWindow(_services.Cockpit, _services.Memory, _services.Controller);
+        _wallWindow.Closed += (_, _) => _wallWindow = null;
+        _wallWindow.Show();
+        Monitors.FillWindow(_wallWindow, ResolveWallMonitor()); // DPI-proof fullscreen on the projector
+    }
+
+    private void HideWall()
+    {
+        var w = _wallWindow; _wallWindow = null;
+        try { w?.Close(); } catch { }
+    }
+
+    // The projector display: the saved one (by hardware id first — display slots shuffle when a projector is
+    // replugged), else the first non-primary monitor, else the primary (single-screen dev/testing).
+    private static Monitors.Info ResolveWallMonitor()
+    {
+        var all = Monitors.All();
+        if (_wallMonitorId is not null && all.FirstOrDefault(m => m.Id == _wallMonitorId) is { } byId) return byId;
+        if (_wallMonitorOverride is not null && all.FirstOrDefault(m => m.DeviceName == _wallMonitorOverride) is { } saved)
+            return saved;
+        return all.FirstOrDefault(m => !m.IsPrimary) ?? Monitors.Resolve(null);
+    }
+
+    private static string? _wallMonitorOverride; // mirrors _settings.WallMonitor for the static resolver
+    private static string? _wallMonitorId;       // ...and _settings.WallMonitorId (preferred; survives replugging)
+    private void SelectWallMonitor(Monitors.Info? monitor)
+    {
+        _settings.WallMonitor = monitor?.DeviceName;
+        _settings.WallMonitorId = monitor?.Id;
+        _wallMonitorOverride = _settings.WallMonitor;
+        _wallMonitorId = _settings.WallMonitorId;
+        _settings.Save();
+        if (_wallWindow is not null) Monitors.FillWindow(_wallWindow, ResolveWallMonitor()); // move it now
     }
 
     // The overlay and the home base are different surfaces: show the HUD only while the

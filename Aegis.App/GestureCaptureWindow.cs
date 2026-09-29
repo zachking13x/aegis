@@ -24,15 +24,22 @@ namespace Aegis.App;
 public sealed class GestureCaptureWindow : Window
 {
     private readonly WebView2 _web = new();
-    // Pinch is the default click: air-tap's forward-poke depth is unreliable from a single webcam, and curling
-    // fingers to "point" makes MediaPipe drop the hand. Pinch keeps the hand open and needs no depth.
-    private readonly GestureInterpreter _interp = new() { Mode = ClickMode.Pinch };
+    // Dwell (hover-still → click) is the default now: pinch's thumb–index ratio shifts with camera distance/angle
+    // so no fixed threshold held for Zach, but dwell needs no finger gesture at all — just hold the cursor still.
+    // Pinch (grab + drag) and air-tap are still selectable via the Click button.
+    private readonly GestureInterpreter _interp = new() { Mode = ClickMode.Dwell };
     private readonly Button _cursorBtn;
     private readonly Button _modeBtn;
+    private readonly Settings _settings;
     private bool _driveCursor;
+    private bool _pressed; // left button currently held down (pinch drag) — tracked so we release it exactly once
 
-    public GestureCaptureWindow()
+    public GestureCaptureWindow(Settings settings)
     {
+        _settings = settings;
+        // Apply any saved per-hand calibration so pinch + reach are already right for this user.
+        if (settings.HandCalibrationLeft is { } l) _interp.SetCalibration("Left", l);
+        if (settings.HandCalibrationRight is { } r) _interp.SetCalibration("Right", r);
         Title = "AEGIS — Hand control (beta)";
         Width = 560; Height = 480;
         Background = Brushes.Black;
@@ -61,12 +68,13 @@ public sealed class GestureCaptureWindow : Window
         Content = grid;
 
         Loaded += async (_, _) => await InitAsync();
-        Closed += (_, _) => { try { _web.Dispose(); } catch { } };
+        Closed += (_, _) => { ReleaseHeld(); try { _web.Dispose(); } catch { } };
     }
 
     private void SetDrive(bool on)
     {
         _driveCursor = on;
+        if (!on) ReleaseHeld(); // never leave the button held when you stop driving
         _cursorBtn.Content = on ? "Drive cursor: ON" : "Drive cursor: OFF";
     }
 
@@ -98,8 +106,21 @@ public sealed class GestureCaptureWindow : Window
         try
         {
             _web.DefaultBackgroundColor = System.Drawing.Color.Black;
+            // Keep the hand-tracking loop running at FULL SPEED when AEGIS is in the background / covered by the
+            // app you're actually controlling. Chromium otherwise throttles timers, backgrounds the renderer, and
+            // pauses "occluded" windows — which stalled pinch/tracking everywhere except on the AEGIS window itself.
+            var opts = new CoreWebView2EnvironmentOptions
+            {
+                AdditionalBrowserArguments =
+                    "--disable-background-timer-throttling --disable-renderer-backgrounding " +
+                    "--disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion",
+            };
+            // Its OWN user-data folder: WebView2 requires every environment sharing a folder to pass IDENTICAL
+            // options, and the cockpit's orb uses "webview2" with no args — sharing it here threw 0x8007139F.
             var env = await CoreWebView2Environment.CreateAsync(
-                userDataFolder: Path.Combine(Aegis.Core.AegisPaths.DataDir, "webview2"));
+                browserExecutableFolder: null,
+                userDataFolder: Path.Combine(Aegis.Core.AegisPaths.DataDir, "webview2-gesture"),
+                options: opts);
             await _web.EnsureCoreWebView2Async(env);
 
             var core = _web.CoreWebView2;
@@ -136,7 +157,9 @@ public sealed class GestureCaptureWindow : Window
             if (string.IsNullOrEmpty(json)) return;
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (root.GetProperty("type").GetString() != "hand") return;
+            var type = root.GetProperty("type").GetString();
+            if (type == "calibration") { ApplyCalibration(root); return; }
+            if (type != "hand") { ReleaseHeld(); return; } // nohand / calibrating → drop any drag, don't drive
 
             var t = root.GetProperty("t").GetDouble();
             var arr = root.GetProperty("lm");
@@ -145,12 +168,43 @@ public sealed class GestureCaptureWindow : Window
                 lm.Add(new HandPoint(p.GetProperty("x").GetDouble(), p.GetProperty("y").GetDouble(),
                     p.GetProperty("z").GetDouble()));
 
-            if (_interp.Feed(lm, t) is { } f && _driveCursor)
-            {
-                GestureInput.MoveCursorNormalized(f.X, f.Y);
-                if (f.Click) GestureInput.LeftClick();
-            }
+            // Select the calibration for whichever hand is in view (falls back to the default fit).
+            if (root.TryGetProperty("hand", out var h) && h.ValueKind == JsonValueKind.String) _interp.UseHand(h.GetString());
+
+            var f = _interp.Feed(lm, t);
+            if (!_driveCursor || f is not { } g) { ReleaseHeld(); return; }
+
+            GestureInput.MoveCursorNormalized(g.X, g.Y); // move BEFORE press so the button lands at the aim point
+            if (g.Pressed && !_pressed) { _pressed = true; GestureInput.LeftDown(); }      // pinch closed → grab
+            else if (!g.Pressed && _pressed) { _pressed = false; GestureInput.LeftUp(); }  // hand opened → drop
+            if (g.Click) GestureInput.LeftClick(); // one-shot (air-tap / dwell modes)
         }
         catch { /* a malformed frame just gets dropped; the next one arrives in ~16ms */ }
+    }
+
+    // Release a held drag exactly once — on hand loss, when driving is turned off, or when the window closes —
+    // so a pinch that vanishes can never leave the left button stuck down.
+    private void ReleaseHeld()
+    {
+        if (!_pressed) return;
+        _pressed = false;
+        GestureInput.LeftUp();
+    }
+
+    // The calibration page finished measuring a hand: compute the fit, apply it live, and persist it per hand.
+    private void ApplyCalibration(JsonElement root)
+    {
+        try
+        {
+            var hand = root.GetProperty("hand").GetString() ?? "Right";
+            double D(string k) => root.GetProperty(k).GetDouble();
+            var cal = GestureCalibration.FromSamples(
+                D("pinchRatio"), D("openRatio"), D("xMin"), D("xMax"), D("yMin"), D("yMax"));
+            _interp.SetCalibration(hand, cal);
+            if (hand.Equals("Left", StringComparison.OrdinalIgnoreCase)) _settings.HandCalibrationLeft = cal;
+            else _settings.HandCalibrationRight = cal;
+            _settings.Save();
+        }
+        catch { /* a bad calibration payload just leaves the previous fit in place */ }
     }
 }

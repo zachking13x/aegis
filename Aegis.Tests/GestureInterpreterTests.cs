@@ -36,11 +36,27 @@ public class GestureInterpreterTests
     [Fact]
     public void Cursor_follows_the_index_fingertip()
     {
+        // Absolute mapping: the centre of the active region maps to the centre of the screen.
         var g = new GestureInterpreter();
         GestureFrame f = default;
-        for (var i = 0; i < 40; i++) f = g.Feed(Hand(0.30, 0.70), i * Fps)!.Value; // let the filter settle
-        Assert.InRange(f.X, 0.28, 0.32);
-        Assert.InRange(f.Y, 0.68, 0.72);
+        for (var i = 0; i < 40; i++) f = g.Feed(Hand(0.50, 0.50), i * Fps)!.Value; // let the filter settle
+        Assert.InRange(f.X, 0.48, 0.52);
+        Assert.InRange(f.Y, 0.48, 0.52);
+    }
+
+    [Fact]
+    public void Every_screen_edge_is_reachable_within_the_active_region()
+    {
+        // The default active region is the middle of the frame; its bounds must map to the full 0..1 screen so a
+        // 32" screen's every edge is reachable without the hand leaving the well-tracked centre (the fix for
+        // "can't track all the way across"). Feed the active-region corners and confirm the cursor hits 0 and 1.
+        var g = new GestureInterpreter();
+        g.SetActiveRegion(0.20, 0.80, 0.20, 0.80);
+        GestureFrame lo = default, hi = default;
+        for (var i = 0; i < 60; i++) lo = g.Feed(Hand(0.20, 0.20), i * Fps)!.Value;   // top-left corner of the band
+        for (var i = 0; i < 60; i++) hi = g.Feed(Hand(0.80, 0.80), (60 + i) * Fps)!.Value; // bottom-right corner
+        Assert.True(lo.X <= 0.02 && lo.Y <= 0.02, $"expected top-left ~0,0 got {lo.X:0.00},{lo.Y:0.00}");
+        Assert.True(hi.X >= 0.98 && hi.Y >= 0.98, $"expected bottom-right ~1,1 got {hi.X:0.00},{hi.Y:0.00}");
     }
 
     [Fact]
@@ -74,30 +90,67 @@ public class GestureInterpreterTests
     }
 
     [Fact]
-    public void Pinch_mode_clicks_on_the_pinch_down_edge()
+    public void Pinch_holds_the_button_down_while_pinched()
     {
         var g = new GestureInterpreter { Mode = ClickMode.Pinch };
         var t = 0.0;
-        // open hand: thumb far from index (dist 0.4 / hand-scale 0.3 = ratio 1.33, well above the release 0.85)
-        Assert.False(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.9), t)!.Value.Click); t += Fps;
-        // thumb meets index (ratio ~0.07 < 0.6) → pinch down → click
-        Assert.True(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.52), t)!.Value.Click); t += Fps;
-        // still pinched → latched, no repeat
-        Assert.False(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.52), t)!.Value.Click);
+        // open hand: thumb far from index (ratio 1.33, above release 0.85) → not held
+        Assert.False(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.9), t)!.Value.Pressed); t += Fps;
+        // thumb meets index (ratio ~0.07 < 0.53) → button DOWN on the first frame (responsive, no debounce)
+        Assert.True(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.52), t)!.Value.Pressed); t += Fps;
+        // still pinched → STILL held (that's what lets a pinch-and-move drag)
+        Assert.True(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.52), t)!.Value.Pressed); t += Fps;
+        // hand reopens → released
+        Assert.False(g.Feed(Hand(0.5, 0.5, 0, thumbX: 0.5, thumbY: 0.9), t)!.Value.Pressed);
     }
 
     [Fact]
-    public void Pinch_freezes_the_cursor_at_the_aim_point()
+    public void Pinch_in_place_holds_the_grab_anchor_for_a_precise_click()
     {
         var g = new GestureInterpreter { Mode = ClickMode.Pinch };
         var t = 0.0;
-        // aim: settle the cursor on a target at 0.30,0.30 with an open hand
-        for (var i = 0; i < 40; i++) { g.Feed(Hand(0.30, 0.30, 0, thumbX: 0.5, thumbY: 0.9), t); t += Fps; }
-        // now pinch — and let the fingertip drift toward 0.50,0.50 as the pinch happens (what real hands do)
-        var f = g.Feed(Hand(0.50, 0.50, 0, thumbX: 0.5, thumbY: 0.52), t)!.Value;
-        Assert.True(f.Click);
-        Assert.InRange(f.X, 0.28, 0.36); // clicked where he aimed, NOT dragged to 0.50 by the pinch
-        Assert.InRange(f.Y, 0.28, 0.36);
+        // aim: settle with the fingertip centred (maps to cursor centre 0.5), open hand
+        for (var i = 0; i < 40; i++) { g.Feed(Hand(0.50, 0.50, 0, thumbX: 0.5, thumbY: 0.9), t); t += Fps; }
+        // pinch with only a tiny fingertip drift (under the drag threshold) → held AND frozen at the aim point
+        var f = g.Feed(Hand(0.51, 0.51, 0, thumbX: 0.51, thumbY: 0.53), t)!.Value;
+        Assert.True(f.Pressed);
+        Assert.InRange(f.X, 0.48, 0.52); // grab anchor stays put (a click lands where he aimed), not dragged off
+        Assert.InRange(f.Y, 0.48, 0.52);
+    }
+
+    [Fact]
+    public void Pinch_then_move_drags_the_cursor_across()
+    {
+        var g = new GestureInterpreter { Mode = ClickMode.Pinch };
+        var t = 0.0;
+        for (var i = 0; i < 40; i++) { g.Feed(Hand(0.50, 0.50, 0, thumbX: 0.5, thumbY: 0.9), t); t += Fps; } // aim centre
+        g.Feed(Hand(0.50, 0.50, 0, thumbX: 0.50, thumbY: 0.52), t); t += Fps;                                 // pinch (grab)
+        GestureFrame f = default;
+        for (var i = 0; i < 40; i++) { f = g.Feed(Hand(0.75, 0.50, 0, thumbX: 0.75, thumbY: 0.52), t)!.Value; t += Fps; } // move right, still pinched
+        Assert.True(f.Pressed);           // button stays held through the move → it's a drag, not a click
+        Assert.True(f.X > 0.6);           // and the cursor followed the hand across (window/tab would follow)
+    }
+
+    [Fact]
+    public void Calibration_from_samples_puts_thresholds_between_pinch_and_open()
+    {
+        var c = GestureCalibration.FromSamples(pinchRatio: 0.30, openRatio: 0.90, xMin: 0.20, xMax: 0.80, yMin: 0.25, yMax: 0.75);
+        Assert.True(c.PinchDown > 0.30 && c.PinchDown < c.PinchRelease && c.PinchRelease < 0.90);
+        Assert.True(c.RegionX0 >= 0.20 && c.RegionX1 <= 0.80 && c.RegionX0 < c.RegionX1); // swept box, inset
+    }
+
+    [Fact]
+    public void UseHand_applies_that_hands_reach_calibration()
+    {
+        // A hand calibrated with a narrow reach band: the fingertip only needs to reach that band's edge to hit
+        // the screen edge. (Pinch thresholds are fixed for now; calibration tunes reach.)
+        var g = new GestureInterpreter { Mode = ClickMode.Pinch };
+        g.SetCalibration("Right", new GestureCalibration(0.60, 0.85, 0.30, 0.70, 0.30, 0.70));
+        g.UseHand("Right");
+        GestureFrame f = default;
+        var t = 0.0;
+        for (var i = 0; i < 40; i++) { f = g.Feed(Hand(0.70, 0.70), t)!.Value; t += Fps; } // band edge → screen edge
+        Assert.True(f.X > 0.98 && f.Y > 0.98, $"expected ~1,1 got {f.X:0.00},{f.Y:0.00}");
     }
 
     [Fact]
@@ -108,6 +161,20 @@ public class GestureInterpreterTests
         for (var t = 0.0; t <= 1.0 && !clicked; t += Fps)
             clicked |= g.Feed(Hand(0.5, 0.5), t)!.Value.Click;
         Assert.True(clicked); // held still ~0.8s → auto-click
+    }
+
+    [Fact]
+    public void Dwell_hold_past_click_grabs_then_moving_drags_then_still_drops()
+    {
+        var g = new GestureInterpreter { Mode = ClickMode.Dwell };
+        var t = 0.0;
+        GestureFrame f = default;
+        for (; t < 1.7; t += Fps) f = g.Feed(Hand(0.5, 0.5), t)!.Value; // hold past the grab time (~1.5s)
+        Assert.True(f.Pressed);                                          // button now HELD (grab)
+        for (var i = 0; i < 30; i++) { f = g.Feed(Hand(0.75, 0.5), t)!.Value; t += Fps; } // move → drag
+        Assert.True(f.Pressed && f.X > 0.6);                            // still held, cursor followed
+        for (var i = 0; i < 70; i++) { f = g.Feed(Hand(0.75, 0.5), t)!.Value; t += Fps; } // hold still → drop
+        Assert.False(f.Pressed);                                        // released
     }
 
     [Fact]

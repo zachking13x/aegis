@@ -26,7 +26,7 @@
                 <views:ChatView x:Name="ChatPanel" Visibility="Collapsed" />
                 <views:DiagnosticsView x:Name="DiagPanel" Visibility="Collapsed" />
                 <views:VoiceView x:Name="VoicePanel" Visibility="Collapsed" />
-                <views:ThemeView x:Name="ThemePanel" Visibility="Collapsed" />
+                <views:SettingsView x:Name="SettingsPanel" Visibility="Collapsed" />
                 <views:ScheduleView x:Name="SchedulePanel" Visibility="Collapsed" />
                 <views:KnowledgeView x:Name="KnowledgePanel" Visibility="Collapsed" />
                 <views:FilesView x:Name="FilesPanel" Visibility="Collapsed" />

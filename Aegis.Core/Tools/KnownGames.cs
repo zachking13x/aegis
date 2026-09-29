@@ -33,24 +33,38 @@ public static class KnownGames
         ["bg3"] = "steam://rungameid/1086940",
         ["cyberpunk 2077"] = "steam://rungameid/1091500",
         ["cyberpunk"] = "steam://rungameid/1091500",
+        ["destiny 2"] = $"{Epic}592c359fb0e0413fb46dee2d24448eb4{EpicTail}",
+        ["destiny"] = $"{Epic}592c359fb0e0413fb46dee2d24448eb4{EpicTail}",
     };
 
-    /// <summary>Resolve a spoken game name to its launch URI. Exact, then fuzzy.</summary>
+    // Hardcoded aliases + every game actually installed via Epic/Steam (scanned once, cached). So "open X" works
+    // for the whole library, not just the curated names. Hardcoded entries win (keep short aliases like "cs2").
+    private static IReadOnlyDictionary<string, string>? _all;
+    private static IReadOnlyDictionary<string, string> All()
+    {
+        if (_all is not null) return _all;
+        var d = new Dictionary<string, string>(Map, StringComparer.OrdinalIgnoreCase);
+        try { foreach (var (name, uri) in InstalledGames.Scan()) d.TryAdd(FuzzyMatcher.Normalize(name), uri); } catch { }
+        return _all = d;
+    }
+
+    /// <summary>Resolve a spoken game name to its launch URI. Exact, then fuzzy, over hardcoded + installed games.</summary>
     public static bool TryResolve(string query, out string name, out string uri)
     {
+        var all = All();
         var normalized = FuzzyMatcher.Normalize(query);
-        if (Map.TryGetValue(normalized, out var direct))
+        if (all.TryGetValue(normalized, out var direct))
         {
             name = Title(normalized);
             uri = direct;
             return true;
         }
 
-        var result = FuzzyMatcher.Resolve(normalized, Map.Keys);
+        var result = FuzzyMatcher.Resolve(normalized, all.Keys);
         if (result.Winner is not null)
         {
             name = Title(result.Winner.Name);
-            uri = Map[result.Winner.Name];
+            uri = all[result.Winner.Name];
             return true;
         }
 

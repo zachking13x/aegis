@@ -198,6 +198,37 @@
         </Setter>
     </Style>
 
+    <!-- on/off switch: a pill track with a knob that slides + lights up when on -->
+    <Style x:Key="DeckSwitch" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Track" Width="46" Height="26" CornerRadius="13" Background="#15271C" BorderBrush="#25402F" BorderThickness="1">
+                        <Ellipse x:Name="Knob" Width="18" Height="18" Fill="#7D9384" HorizontalAlignment="Left" Margin="3,0,0,0" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="#14432A" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="#45D483" />
+                            <Setter TargetName="Knob" Property="Fill" Value="#6FE39A" />
+                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                            <Setter TargetName="Knob" Property="Margin" Value="0,0,3,0" />
+                            <Setter TargetName="Knob" Property="Effect">
+                                <Setter.Value><DropShadowEffect Color="#45D483" BlurRadius="10" ShadowDepth="0" Opacity="0.8" /></Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="BorderBrush" Value="#45D483" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Track" Property="Opacity" Value="0.4" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- slider: thin track, green fill, round thumb -->
     <Style x:Key="DeckSliderThumb" TargetType="Thumb">
         <Setter Property="Template">

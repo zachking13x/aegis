@@ -24,6 +24,11 @@ public sealed class Settings
     public bool UsePremiumVoice { get; set; }               // TASK-29: ElevenLabs, OFF by default (D5)
     public string ElevenLabsVoiceId { get; set; } = "21m00Tcm4TlvDq8ikWAM"; // Rachel (default public voice)
     public string? CockpitMonitor { get; set; }             // fullscreen-per-monitor override (Screen.DeviceName); null = primary
+    public string? WallMonitor { get; set; }                // Wave B wall mode: the projector's display slot (\.DISPLAYn); null = first non-primary
+    public string? WallMonitorId { get; set; }              // ...and its hardware id, which survives replugging (preferred)
+    public bool WallModeEnabled { get; set; }               // restore the projector wall HUD on startup
+    public Aegis.Core.Gestures.GestureCalibration? HandCalibrationLeft { get; set; }  // per-hand hand-control fit
+    public Aegis.Core.Gestures.GestureCalibration? HandCalibrationRight { get; set; }
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"
 
     // Brain backend is Claude only — the local Ollama backend was removed. (Legacy Ollama* settings keys, if

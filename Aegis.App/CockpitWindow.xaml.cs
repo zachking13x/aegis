@@ -19,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Theme, Weather }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Settings, Weather }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -111,7 +111,8 @@ public partial class CockpitWindow : Window
         ChatPanel.Bind(services.Controller, services.Usage, services.Diagnostics, services.Conversation);
         DiagPanel.Bind(services.Diagnostics, services.Memory, services.Usage);
         VoicePanel.Bind(services.Tts, services.Controller, services.Mic, settings, saveSettings);
-        ThemePanel.Bind(() => services.Theme.Active.Id, app.SetTheme); // TASK-THEME0 picker
+        // Settings renders App.GetSettingsControls() (the tray menu's controls, data-driven) + the theme picker
+        SettingsPanel.Bind(app.GetSettingsControls, () => services.Theme.Active.Id, app.SetTheme);
         SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
         KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what AEGIS knows" trust view
         FilesPanel.Bind(services.FileIndex);                            // file search + recent files
@@ -126,9 +127,9 @@ public partial class CockpitWindow : Window
             onFiles: () => ShowView(View.Files),
             onKnowledge: () => ShowView(View.Knowledge),
             onVoice: () => ShowView(View.Voice),
-            onSettings: () => ShowView(View.Theme),
+            onSettings: () => ShowView(View.Settings),
             minimize: () => WindowState = WindowState.Minimized,
-            maximizeToggle: () => Monitors.FillWindow(this, Monitors.ContainingWindow(this)),
+            maximizeToggle: () => Monitors.FillWindowWorkArea(this), // fill the screen but leave the taskbar visible
             close: Hide,
             drag: DragDeck);
         OverlayToggle.Visibility = System.Windows.Visibility.Collapsed; // HUD orb retired — hide its toggle
@@ -156,11 +157,14 @@ public partial class CockpitWindow : Window
         AddNav(View.Voice, "♪", "VOICE");
         AddNav(View.Schedule, "▦", "SCHED");
         AddNav(View.Knowledge, "◐", "KNOWS");
-        AddNav(View.Theme, "◑", "THEME");
+        AddNav(View.Settings, "◑", "SETTINGS");
     }
 
     /// <summary>Bring the cockpit's Schedule tab up (used by "show my schedule").</summary>
     public void ShowSchedule() => ShowView(View.Schedule);
+
+    /// <summary>Bring the Settings tab up (the tray menu and voice both use this).</summary>
+    public void ShowSettings() => ShowView(View.Settings);
 
     /// <summary>Bring the "what AEGIS knows about you" tab up.</summary>
     public void ShowKnowledge() => ShowView(View.Knowledge);
@@ -206,13 +210,14 @@ public partial class CockpitWindow : Window
         KnowledgePanel.Visibility = view == View.Knowledge ? Visibility.Visible : Visibility.Collapsed;
         FilesPanel.Visibility = view == View.Files ? Visibility.Visible : Visibility.Collapsed;
         WeatherPanel.Visibility = view == View.Weather ? Visibility.Visible : Visibility.Collapsed;
-        ThemePanel.Visibility = view == View.Theme ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = view == View.Settings ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
         if (view == View.Schedule) SchedulePanel.Refresh(); // always show the latest events
         if (view == View.Knowledge) KnowledgePanel.Refresh(); // always reflect what's stored right now
         if (view == View.Files) FilesPanel.Refresh();
         if (view == View.Weather) _ = WeatherPanel.RefreshAsync();
+        if (view == View.Settings) SettingsPanel.Refresh(); // states/choices are read fresh every time it opens
         if (view == View.Chat) ChatPanel.FocusInput();
 
         // The Command Deck is the always-present home backdrop; refresh it when returning home and keep its
@@ -222,7 +227,7 @@ public partial class CockpitWindow : Window
         DeckPanel.SetActiveNav(view switch
         {
             View.Chat => "chat", View.Schedule => "calendar", View.Knowledge => "knowledge",
-            View.Files => "files", View.Voice => "voice", View.Theme => "settings", _ => "home",
+            View.Files => "files", View.Voice => "voice", View.Settings => "settings", _ => "home",
         });
 
         // nav highlight

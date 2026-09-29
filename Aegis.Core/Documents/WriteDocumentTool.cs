@@ -129,8 +129,16 @@ public sealed class WriteDocumentTool(ConfirmationGate gate, Aegis.Core.Memory.M
         return TryOpen(path) ? $"Wrote it to {path} and opened it." : $"Wrote it to {path}.";
     }
 
+    // Never fling real apps onto the desktop from the TEST SUITE — the WriteDocument tests used to actually open
+    // Excel (.xlsx) and Notepad (.md/.txt) on Zach's screen every build. True when the xUnit host is loaded (i.e.
+    // `dotnet test`) or an explicit env override is set; false in the real app, so documents still open normally.
+    private static readonly bool SuppressOpen =
+        AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name?.StartsWith("xunit", StringComparison.OrdinalIgnoreCase) == true)
+        || Environment.GetEnvironmentVariable("AEGIS_NO_AUTO_OPEN") == "1";
+
     private static bool TryOpen(string path)
     {
+        if (SuppressOpen) return false;
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); return true; }
         catch { return false; }
     }
@@ -185,6 +193,7 @@ public sealed class WriteDocumentTool(ConfirmationGate gate, Aegis.Core.Memory.M
 
     private static bool TryOpenCompose(string to, string subject, string body)
     {
+        if (SuppressOpen) return false; // don't pop a mail-compose window during tests
         try
         {
             var uri = $"mailto:{Uri.EscapeDataString(to)}?subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body)}";
