@@ -34,6 +34,7 @@ public partial class App : Application
     private UpdateWatcher? _updateWatcher;
     private StageWindow? _stageWindow;
     private bool _stageDrive;
+    private HologramWindow? _hologram;
     private ProactiveWatcher? _proactiveWatcher;
     private DayRhythm? _dayRhythm;
     private string? _remoteToken;
@@ -206,6 +207,9 @@ public partial class App : Application
         _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
         _services.ContentPanelRequested = kind => Dispatcher.Invoke(() => ContentPanel(kind));
         _services.WindowActionRequested = a => Dispatcher.Invoke(() => WindowActionUnderRing(a));
+        _services.ShowHologramRequested = () => Dispatcher.Invoke(() => ShowHologram());
+        _services.ShowHologramModelRequested = (glbUrl, label) => Dispatcher.Invoke(() => ShowHologramModel(glbUrl, label));
+        _services.ClearHologramRequested = () => Dispatcher.Invoke(CloseHologram);
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
             ShowMainWindow();
@@ -971,6 +975,44 @@ public partial class App : Application
     private void WindowActionUnderRing(string action)
     {
         if (_stageWindow is not null && _stageDrive) _stageWindow.ActOnWindowUnderRing(action);
+    }
+
+    // Airglass: a floating hologram over the desktop — the geodesic core, or a real 3D model (glb) of a subject.
+    private void ShowHologram(string? modelPath = null, string? label = null)
+    {
+        CloseHologram(); // replace any existing
+        _hologram = new HologramWindow(modelPath, label);
+        _hologram.Closed += (_, _) => _hologram = null;
+        _hologram.Show();
+    }
+
+    // Download a glb model (from Poly Pizza) into the stage assets so it loads same-origin, then show it.
+    private async void ShowHologramModel(string glbUrl, string label)
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "stage", "holo");
+            System.IO.Directory.CreateDirectory(dir);
+            foreach (var f in System.IO.Directory.GetFiles(dir)) try { System.IO.File.Delete(f); } catch { }
+            var name = "m" + Guid.NewGuid().ToString("N") + ".glb";
+            using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) })
+            {
+                var bytes = await http.GetByteArrayAsync(glbUrl);
+                await System.IO.File.WriteAllBytesAsync(System.IO.Path.Combine(dir, name), bytes);
+            }
+            Dispatcher.Invoke(() => ShowHologram("holo/" + name, label));
+        }
+        catch
+        {
+            Dispatcher.Invoke(() => ShowHologram(null, label)); // couldn't fetch the model → geodesic fallback
+        }
+    }
+    private void CloseHologram()
+    {
+        // Close EVERY hologram window (robust to an orphaned one), not just the tracked reference.
+        foreach (var w in Application.Current.Windows.OfType<HologramWindow>().ToList())
+            try { w.Close(); } catch { }
+        _hologram = null;
     }
 
     // Quick content panel — fetch the content directly (no brain round-trip) and summon it.

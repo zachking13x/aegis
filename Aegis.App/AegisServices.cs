@@ -67,6 +67,9 @@ public sealed class AegisServices : IDisposable
     public Action? ClearPanelsRequested { get; set; }    // dismiss all summoned panels
     public Action<string>? ContentPanelRequested { get; set; } // quick content panel by kind ("day", …)
     public Action<string>? WindowActionRequested { get; set; }  // "close/max/min this" — the window under the ring
+    public Action? ShowHologramRequested { get; set; }          // Airglass: floating 3D hologram over the desktop
+    public Action<string, string>? ShowHologramModelRequested { get; set; } // hologram of a 3D model (glb url, label)
+    public Action? ClearHologramRequested { get; set; }
 
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
@@ -249,6 +252,8 @@ public sealed class AegisServices : IDisposable
         tools.Register(new PlayMediaTool(ScreenSession)); // music playback → benign, NO approval (bounded autonomous session)
         tools.Register(new OpenStageTool(() => ShowStageRequested?.Invoke())); // "open barehands" → the Stage window
         tools.Register(new SummonPanelTool((title, content) => SummonPanelContentRequested?.Invoke(title, content))); // put info on a glass panel
+        tools.Register(new HologramTool((glbUrl, label) => ShowHologramModelRequested?.Invoke(glbUrl, label))); // "hologram of a dinosaur" → real 3D model
+        tools.Register(new DismissHologramTool(() => ClearHologramRequested?.Invoke())); // "close the hologram" → dismiss it
         tools.Register(new FindFileTool(FileIndex));            // TASK-SEARCH1 (safe — open, non-destructive)
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new SettingsTool(() => SettingsControls?.Invoke() ?? [], Confirm)); // work its own switches by voice
@@ -304,7 +309,9 @@ public sealed class AegisServices : IDisposable
             summonPanel: () => SummonPanelRequested?.Invoke(),
             clearPanels: () => ClearPanelsRequested?.Invoke(),
             contentPanel: kind => ContentPanelRequested?.Invoke(kind),
-            windowAction: a => WindowActionRequested?.Invoke(a));
+            windowAction: a => WindowActionRequested?.Invoke(a),
+            showHologram: () => ShowHologramRequested?.Invoke(),
+            clearHologram: () => ClearHologramRequested?.Invoke());
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

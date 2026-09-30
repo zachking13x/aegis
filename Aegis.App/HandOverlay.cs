@@ -91,10 +91,10 @@ public sealed class HandOverlay : Window
             });
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0x6E, 0x0E, 0x2A, 0x1C)), // frosted placeholder; Claude Design polishes
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, accent.R, accent.G, accent.B)),
+            Background = new SolidColorBrush(Color.FromArgb(0x33, 0x0C, 0x22, 0x18)), // more see-through; Claude Design polishes
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, accent.R, accent.G, accent.B)),
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12),
-            Effect = new DropShadowEffect { Color = accent, BlurRadius = 28, ShadowDepth = 0, Opacity = 0.4 },
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.35 },
             IsHitTestVisible = false, Child = stack,
         };
         var p = new Panel { El = border, Cx = 0.5, Cy = 0.42, H = string.IsNullOrWhiteSpace(body) ? 0.14 : 0.26 };

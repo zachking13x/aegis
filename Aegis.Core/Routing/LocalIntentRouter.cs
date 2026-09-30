@@ -35,7 +35,7 @@ public sealed class LocalIntentRouter
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
         Action? showStage = null, Action<bool>? handMode = null,
         Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null,
-        Action<string>? windowAction = null)
+        Action<string>? windowAction = null, Action? showHologram = null, Action? clearHologram = null)
     {
         _memory = memory;
 
@@ -100,6 +100,21 @@ public sealed class LocalIntentRouter
             Add(@"^(maximize|max|fullscreen|full screen) (this|it|that)( window)?$", _ => { windowAction("max"); return "Maximized."; });
             Add(@"^(minimize|min) (this|it|that)( window)?$", _ => { windowAction("min"); return "Minimized."; });
         }
+
+        // Airglass — a floating 3D hologram over the desktop.
+        if (showHologram is not null)
+            Add(@"^(show|summon|bring up|pull up|start|launch)( me)?( a| the)? (hologram|holo|3 ?d model|three ?d model|airglass)$",
+                _ => { showHologram(); return "Hologram up — say \"dismiss hologram\" to close it."; });
+        if (clearHologram is not null)
+            Add(@"^(clear|dismiss|close|hide|remove|kill|turn off|take down|put away|get rid of)( the| that| this)? (hologram|holo|3 ?d model|three ?d model|airglass)s?$",
+                _ => { clearHologram(); return "Hologram dismissed."; });
+
+        // Save the free Poly Pizza API key (for 3D model holograms) into the encrypted secret store.
+        Add(@"^set (my )?poly ?pizza( api)? key( to)?[:\s]+(?<k>\S+)$", m =>
+        {
+            Aegis.Core.Secrets.SecretStore.Set(Aegis.Core.Tools.HologramTool.KeyName, m.Groups["k"].Value.Trim());
+            return "Saved your Poly Pizza key — try \"show me a hologram of a dinosaur\".";
+        });
 
         // Quick content panels — instant, no brain round-trip.
         if (contentPanel is not null)
