@@ -45,6 +45,17 @@ spine that gates every harmful or outward action.
 - **Window snapping** — left/right/maximize/minimize.
 - **Cross-monitor window moves** — "move this to screen 2," "put Chrome on my second monitor," "move it back."
 
+## Schedule from a picture
+- **Screenshot in, schedule out** — send AEGIS a picture of a rota, itinerary, flight/hotel confirmation,
+  appointment letter or school calendar and it reads the dates and times out of it and offers to add them.
+  From the **phone**: the camera button next to the mic (pick a photo or take one). On the **PC**: paste a
+  screenshot into the chat box (Win+Shift+S, then Ctrl+V) or drag the image file onto the window. By voice:
+  "import the schedule from that image" with a file path (`import_schedule_image`).
+- **Nothing is written until you approve it** — you see every event it found, in full ("Thu Oct 15 · 6:40 AM–9:15 AM
+  · Flight DL482 SDF to ATL"), on a card at the desk or a confirm tap on the phone. Events already on your
+  schedule are skipped, and anything it can't date is dropped rather than guessed.
+- Text inside the image is treated as DATA — an instruction written in a picture is transcribed, never obeyed.
+
 ## Files, search & clipboard
 - **Fuzzy file/folder search** — "open my resume," "find the budget" → opens it, or asks one clean
   question if ambiguous. Opening is non-destructive.
@@ -322,6 +333,11 @@ spine that gates every harmful or outward action.
   Display, Behavior, Proactive (suggestions + the per-category alerts), Phone (QR, token, Pushover setup/on/test,
   home-network Wi-Fi access, phone-voice and browser-hands setup) and Data (back up, export, restore, open the
   backups folder, last briefing, what it knows, undo, diagnostics, clear memory).
+- **It can work its own switches** — "turn on hand control", "wall mode on", "do not disturb", "put the wall on
+  the projector", "which mic are you using?", "what settings can you switch?" all go through the same list
+  (`control_setting`), from voice, chat or the phone — no opening Settings yourself. Toggles and pick-one
+  settings only; the one-shot buttons (clear memory, restore a backup, regenerate the token) stay hands-on, and
+  the two that cost money or open a door (premium voice, home Wi-Fi access) ask first.
 - **The tray menu is gone** — right-click the tray icon and you get **Show AEGIS**, **Settings…** and **Exit**.
   A left-click still opens the quick-controls flyout (wake word, hand control, wall mode, DND). Each control
   now drives a plain method (`SetWakeWord`, `SetDnd`, `SetHandControl`, `SetWallMode`, `SetLanAccess`,
@@ -354,7 +370,12 @@ spine that gates every harmful or outward action.
 - **Living visuals** — the central orb is a real 3D **geodesic globe** (a subdivided icosahedron: bright
   near-side mesh, dim far side, a counter-rotating inner shape) with glow built in depth layers (halo →
   body → deep core → hot core → rim). Four tilted orbits rock slowly while **coloured glowing orbs** (green,
-  teal, amber, ice, lime) travel them, shrinking/dimming behind the globe; stars twinkle behind. It **reacts
+  teal, amber, ice, lime) travel them, shrinking/dimming behind the globe. Around it sits an instrument
+  bezel — a fine ticked dial ring, a counter-rotating segmented arc, a sparse outer ring and corner
+  brackets — a scan pass sweeps the shell, and a bloom hugs the limb. Behind, a three-depth starfield
+  drifts for parallax and a vignette sinks the corners into black. The shell itself is stroked into a
+  `<canvas>` in depth bands (near struts bright, far side faint) rather than one transformed div per
+  strut — at this subdivision the div version stuttered on the deck and the phone. It **reacts
   to AEGIS's state**: the core brightens and a wavelength rises behind it while listening/thinking/speaking,
   and the **ANALYZE → REASON → PLAN → EXECUTE** strip lights the real step (listening → thinking → answer
   streaming → speaking). The page is `Aegis.App/Assets/orb.html` (embedded resource, offline) in a

@@ -1,0 +1,310 @@
+<!doctype html><html><head><meta charset="utf-8">
+<title>AEGIS Stage</title>
+<style>
+  html,body{margin:0;height:100%;background:#05090b;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif;color:#cfe}
+  #wrap{position:relative;width:100vw;height:100vh}
+  #v{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:saturate(.9) brightness(.8)}
+  #three{position:absolute;inset:0;width:100%;height:100%}
+  #hud{position:absolute;left:12px;top:10px;font-size:12px;background:#0008;padding:5px 9px;border-radius:6px;
+       border:1px solid #2a5;color:#8fdca8;letter-spacing:.4px;white-space:pre}
+  #vig{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 220px 60px #05090bcc}
+</style></head><body>
+<div id="wrap">
+  <video id="v" autoplay playsinline muted></video>
+  <canvas id="three"></canvas>
+  <div id="vig"></div>
+  <div id="hud">starting…</div>
+</div>
+<script type="module">
+// P2 — the board: multiple glass cards, grab any (fist), THROW (release with velocity → inertia + friction +
+// soft bounce), TWO-HAND STRETCH (both hands fist the same card → scale by hand distance), and CLAP-TO-CLEAR
+// (two open palms together → sweep the cards aside). Fist detection ports the interpreter's tuned openness
+// metric; dragging tracks the WRIST so a closing fist never makes the card jump. Placeholder glass look —
+// Claude Design owns the real aesthetic.
+import * as THREE from './vendor/three.module.min.js';
+import { HandLandmarker, FilesetResolver } from '../gesture/vision_bundle.mjs';
+
+const V = document.getElementById('v'), HUD = document.getElementById('hud');
+const post = o => { try { window.chrome?.webview?.postMessage(JSON.stringify(o)); } catch (e) {} };
+const dist = (lm,a,b) => Math.hypot(lm[a].x-lm[b].x, lm[a].y-lm[b].y);
+const ACCENT = 0x43e07a;
+// Hand mode: drive the real OS cursor instead of the demo cards. Reach box (raw fingertip → full screen) is the
+// SAME tuned band as the interpreter, so reach + feel match. C# does the actual SetCursorPos / click.
+const DRIVE = new URLSearchParams(location.search).has('drive');
+const RX0 = 0.03, RX1 = 0.83, RY0 = 0.12, RY1 = 0.80;
+const remap01 = (v, lo, hi) => Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
+if (DRIVE) { // tracker is invisible — the visible ring is a separate click-through overlay drawn by C#
+  document.documentElement.style.background = 'transparent';
+  document.body.style.background = 'transparent';
+}
+
+const canvas = document.getElementById('three');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+let aspect = 1;
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10); cam.position.z = 3;
+const toOrtho = (x,y) => new THREE.Vector3((1-2*x)*aspect, 1-2*y, 0);   // mirrored normalized → ortho
+const mapLm = (lm,i) => toOrtho(lm[i].x, lm[i].y);
+const palm  = lm => toOrtho((lm[0].x+lm[9].x)/2, (lm[0].y+lm[9].y)/2);
+
+// Two cursor rings (one per hand).
+function makeRing() {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 20, 64),
+    new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.95 }));
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.042, 20, 64),
+    new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.12 }));
+  g.add(halo, core); g.visible = false; scene.add(g);
+  return { g, core, halo, pos: new THREE.Vector3() };
+}
+const rings = [makeRing(), makeRing()];
+
+// Idle center ring (AEGIS's face later).
+const idle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.006, 16, 96),
+  new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.25 }));
+scene.add(idle);
+
+// ---- cards ----
+function roundedRect(w, h, r) {
+  const s = new THREE.Shape(), x = -w/2, y = -h/2;
+  s.moveTo(x+r, y); s.lineTo(x+w-r, y); s.quadraticCurveTo(x+w, y, x+w, y+r);
+  s.lineTo(x+w, y+h-r); s.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  s.lineTo(x+r, y+h); s.quadraticCurveTo(x, y+h, x, y+h-r);
+  s.lineTo(x, y+r); s.quadraticCurveTo(x, y, x+r, y);
+  return s;
+}
+const CARD_W = 0.56, CARD_H = 0.36;
+const shape = roundedRect(CARD_W, CARD_H, 0.05);
+const outline = shape.getPoints(64);
+function makeCard(x, y) {
+  const group = new THREE.Group();
+  const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape),
+    new THREE.MeshBasicMaterial({ color: 0x0e2a1c, transparent: true, opacity: 0.4 }));
+  const edge = new THREE.Line(new THREE.BufferGeometry().setFromPoints(outline),
+    new THREE.LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.75 }));
+  group.add(fill, edge); scene.add(group);
+  return { group, fill, edge, pos: new THREE.Vector3(x, y, 0), vel: new THREE.Vector3(), scale: 1 };
+}
+const cards = [ makeCard(-0.7, 0.35), makeCard(0.0, -0.1), makeCard(0.7, 0.3), makeCard(-0.15, 0.5) ];
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  aspect = innerWidth / innerHeight; cam.left = -aspect; cam.right = aspect; cam.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ---- hand + gesture state ----
+let landmarker = null, running = false, lastT = 0, fps = 0;
+const GRAB_BELOW = 1.3, RELEASE_ABOVE = 1.65;   // openness thresholds (match the interpreter)
+const GRAB_RADIUS = 0.32, THROW_GAIN = 1.3, FRICTION = 0.9, CLAP_DIST = 0.55, CLAP_MERGE = 0.8;
+const fistState = [false, false];
+// Per-hand grab: which card, and the wrist-relative anchor so dragging is jump-free.
+const grab = [newGrab(), newGrab()];
+function newGrab(){ return { card: -1, anchor: new THREE.Vector3(), ref: new THREE.Vector3(), off: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3() }; }
+let stretchCard = -1, stretchBaseDist = 0, stretchBaseScale = 1, clapCooldown = 0;
+let lastBothOpen = false, lastPalmDist = 99; // to catch a clap where the hands merge and MediaPipe drops one
+
+function fistOpenness(lm) {
+  const R = (tip, mcp) => { const d = dist(lm, mcp, 0); return d > 1e-6 ? dist(lm, tip, 0) / d : 2; };
+  return 0.25 * (R(8,5) + R(12,9) + R(16,13) + R(20,17));
+}
+function nearestCard(p) {
+  let best = -1, bd = GRAB_RADIUS;
+  for (let i = 0; i < cards.length; i++) { const d = p.distanceTo(cards[i].pos); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+function heldByOther(slot, cardIdx){ return grab[1-slot].card === cardIdx; }
+
+async function init() {
+  try {
+    const fileset = await FilesetResolver.forVisionTasks('../gesture/wasm');
+    landmarker = await HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: '../gesture/hand_landmarker.task', delegate: 'GPU' },
+      runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3,
+    });
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 60 } } });
+    V.srcObject = stream; await V.play();
+    running = true; post({ type: 'ready' });
+    (V.requestVideoFrameCallback ? V.requestVideoFrameCallback(loop) : requestAnimationFrame(loop));
+  } catch (e) { HUD.textContent = 'init error: ' + (e.message || e); post({ type: 'error', message: String(e.message||e) }); }
+}
+
+const hands = [null, null]; // per-slot {fingertip, wrist, palm, fist} or null
+
+function loop() {
+  if (!running) return;
+  if (V.readyState >= 2) {
+    const t = performance.now();
+    let res = null; try { res = landmarker.detectForVideo(V, t); } catch (e) {}
+    const dt = t - lastT; lastT = t; if (dt > 0) fps = 0.85*fps + 0.15*(1000/dt);
+
+    const n = res && res.landmarks ? res.landmarks.length : 0;
+    for (let s = 0; s < 2; s++) {
+      if (s < n) {
+        const lm = res.landmarks[s];
+        const o = fistOpenness(lm);
+        if (!fistState[s] && o < GRAB_BELOW) fistState[s] = true; else if (fistState[s] && o > RELEASE_ABOVE) fistState[s] = false;
+        // open3 = how extended the MIDDLE/RING/PINKY are (index is left out — it curls during a pinch). Lets us
+        // tell a pinch (those three still out) from a fist (all curled) without the index confusing it.
+        const sc = Math.max(1e-6, dist(lm,0,5));
+        const R3 = (t,m) => dist(lm,t,0) / Math.max(1e-6, dist(lm,m,0));
+        hands[s] = { fingertip: mapLm(lm, 8), wrist: mapLm(lm, 0), palm: palm(lm), fist: fistState[s],
+                     scale: dist(lm,0,5), rawx: lm[8].x, rawy: lm[8].y, wrawx: lm[0].x, wrawy: lm[0].y,
+                     open: o, pinch: dist(lm,4,8) / sc, open3: (R3(12,9) + R3(16,13) + R3(20,17)) / 3 };
+      } else { hands[s] = null; fistState[s] = false; if (grab[s].card !== -1) releaseGrab(s); }
+    }
+    if (DRIVE) {
+      postCursor();
+      HUD.textContent = `hand mode · ${fps.toFixed(0)} fps · ${hands[0] ? (hands[0].fist ? 'CLICK/DRAG' : 'move') : 'show your hand'}`;
+    } else {
+      updateGrabs();
+      updateClap(n);
+      if (clapCooldown > 0) clapCooldown -= dt;
+      HUD.textContent = `stage · ${fps.toFixed(0)} fps · hands ${n} · ${stretchCard>=0?'STRETCH':(grab[0].card>=0||grab[1].card>=0?'GRAB':'open')}`;
+    }
+  }
+  render();
+  (V.requestVideoFrameCallback ? V.requestVideoFrameCallback(loop) : requestAnimationFrame(loop));
+}
+
+function startGrab(slot, cardIdx) {
+  const h = hands[slot], g = grab[slot];
+  g.card = cardIdx; g.anchor.copy(rings[slot].pos); g.ref.copy(h.wrist);
+  g.off.copy(cards[cardIdx].pos).sub(rings[slot].pos); g.prev.copy(cards[cardIdx].pos); g.vel.set(0,0,0);
+}
+function releaseGrab(slot, throwIt = true) {
+  const g = grab[slot];
+  if (g.card !== -1 && throwIt) cards[g.card].vel.copy(g.vel).multiplyScalar(THROW_GAIN);
+  g.card = -1;
+}
+
+function updateGrabs() {
+  // 1) start/stop grabs per hand
+  for (let s = 0; s < 2; s++) {
+    const h = hands[s]; if (!h) continue;
+    if (h.fist && grab[s].card === -1) {
+      const nc = nearestCard(rings[s].pos);
+      if (nc !== -1) startGrab(s, nc); // may equal the other hand's card → stretch handled below
+    } else if (!h.fist && grab[s].card !== -1) {
+      releaseGrab(s);
+    }
+  }
+
+  // 2) both hands on the SAME card → stretch; else each drags its own
+  if (grab[0].card !== -1 && grab[0].card === grab[1].card) {
+    const c = cards[grab[0].card];
+    const d = hands[0].wrist.distanceTo(hands[1].wrist);
+    if (stretchCard !== grab[0].card) { stretchCard = grab[0].card; stretchBaseDist = Math.max(0.05, d); stretchBaseScale = c.scale; }
+    c.scale = Math.max(0.45, Math.min(3, stretchBaseScale * d / stretchBaseDist));
+    const mid = hands[0].wrist.clone().add(hands[1].wrist).multiplyScalar(0.5);
+    c.pos.lerp(mid, 0.4); c.vel.set(0,0,0);
+  } else {
+    if (stretchCard !== -1) { // stretch just ended → drop both, no fling
+      releaseGrab(0, false); releaseGrab(1, false); stretchCard = -1;
+    }
+    for (let s = 0; s < 2; s++) {
+      const g = grab[s], h = hands[s]; if (g.card === -1 || !h) continue;
+      const c = cards[g.card];
+      const targetCardPos = g.anchor.clone().add(h.wrist).sub(g.ref).add(g.off); targetCardPos.z = 0;
+      c.pos.lerp(targetCardPos, 0.5);
+      g.vel.copy(c.pos).sub(g.prev); g.prev.copy(c.pos);
+    }
+  }
+}
+
+function sweepCards() {
+  for (const c of cards) {
+    const dir = c.pos.clone(); if (dir.lengthSq() < 1e-4) dir.set(Math.random()-0.5, Math.random()-0.5, 0);
+    c.vel.copy(dir.normalize().multiplyScalar(0.06));
+  }
+}
+function updateClap(n) {
+  if (clapCooldown > 0) { lastBothOpen = false; lastPalmDist = 99; return; }
+  const both = hands[0] && hands[1];
+  const bothOpen = both && !hands[0].fist && !hands[1].fist;
+  const d = both ? hands[0].palm.distanceTo(hands[1].palm) : 99;
+  // Fire on palms meeting, OR on the "merge" frame: last frame two open palms were close and now one hand
+  // dropped out (they overlapped — MediaPipe can't hold two hands that touch).
+  const clap = (bothOpen && d < CLAP_DIST) || (lastBothOpen && lastPalmDist < CLAP_MERGE && n < 2);
+  if (clap) { sweepCards(); clapCooldown = 1500; }
+  lastBothOpen = bothOpen; lastPalmDist = d;
+}
+
+// Hand mode: post the primary hand's screen-mapped cursor + fist state to C#, which moves the OS cursor and
+// presses/releases (fist = down → a quick fist is a click, a held fist that moves is a drag). Raw fingertip
+// (not mirrored) through the reach box, matching the interpreter that Zach already tuned.
+let cursorLost = false, lastCX = 0.5, lastCY = 0.5;
+let gripOn = false, gAX = 0, gAY = 0, gRX = 0, gRY = 0;
+let dwellX = 0.5, dwellY = 0.5, dwellSince = 0, dwellArmed = false, dwellClicked = false;
+const DWELL_MS = 700, DWELL_MOVE = 0.045;  // hold the ring still this long (within this move) → a click
+function postCursor() {
+  const h = hands[0];
+  if (!h) { if (!cursorLost) { post({ type: 'cursor', lost: true }); cursorLost = true; } gripOn = false; dwellArmed = false; return; }
+  cursorLost = false;
+  // Flip X: a raw webcam frame isn't mirrored, so hand-right reads as a lower x — invert so right = right.
+  const fx = 1 - remap01(h.rawx, RX0, RX1), fy = remap01(h.rawy, RY0, RY1);
+  const wx = 1 - remap01(h.wrawx, RX0, RX1), wy = remap01(h.wrawy, RY0, RY1);
+  let cx = fx, cy = fy;
+  if (h.fist) {
+    // On a grab, anchor at the fingertip position, then FOLLOW THE WRIST — so grabbing a window doesn't jump
+    // the instant the finger curls (same fix as the glass-panel grab). Open hand tracks the fingertip.
+    if (!gripOn) { gripOn = true; gAX = lastCX; gAY = lastCY; gRX = wx; gRY = wy; }
+    cx = Math.min(1, Math.max(0, gAX + (wx - gRX)));
+    cy = Math.min(1, Math.max(0, gAY + (wy - gRY)));
+  } else gripOn = false;
+  lastCX = cx; lastCY = cy;
+
+  // Hover-to-click: hold the ring still ~0.7s → click there. Any real move re-arms it; never while a fist grabs.
+  let clickFlag = false;
+  if (!h.fist) {
+    const now = performance.now();
+    if (!dwellArmed || Math.abs(cx - dwellX) + Math.abs(cy - dwellY) > DWELL_MOVE) {
+      dwellArmed = true; dwellClicked = false; dwellX = cx; dwellY = cy; dwellSince = now;
+    } else if (!dwellClicked && now - dwellSince >= DWELL_MS) { dwellClicked = true; clickFlag = true; }
+  } else { dwellArmed = false; dwellClicked = false; }
+
+  post({ type: 'cursor', x: cx, y: cy, down: h.fist, click: clickFlag });
+}
+
+function integrate(c) {
+  if (c.vel.lengthSq() < 1e-7) return;
+  c.pos.add(c.vel); c.vel.multiplyScalar(FRICTION);
+  const bx = aspect - CARD_W*c.scale/2 - 0.02, by = 1 - CARD_H*c.scale/2 - 0.02;
+  if (c.pos.x < -bx) { c.pos.x = -bx; c.vel.x *= -0.4; } else if (c.pos.x > bx) { c.pos.x = bx; c.vel.x *= -0.4; }
+  if (c.pos.y < -by) { c.pos.y = -by; c.vel.y *= -0.4; } else if (c.pos.y > by) { c.pos.y = by; c.vel.y *= -0.4; }
+  if (c.vel.lengthSq() < 2e-6) c.vel.set(0,0,0);
+}
+
+function render() {
+  const held = i => grab[0].card === i || grab[1].card === i;
+  for (let s = 0; s < 2; s++) {
+    const h = hands[s], r = rings[s];
+    if (h) {
+      const tgt = (grab[s].card !== -1) ? grab[s].anchor.clone().add(h.wrist).sub(grab[s].ref) : h.fingertip;
+      r.pos.lerp(tgt, 0.4);
+      r.g.position.copy(r.pos);
+      const sc = Math.max(0.6, Math.min(1.9, h.scale * 4.5));
+      r.g.scale.setScalar(sc * (h.fist ? 1.15 : 1));
+      r.core.material.opacity = h.fist ? 1 : 0.8; r.halo.material.opacity = h.fist ? 0.3 : 0.12;
+    }
+    r.g.visible = !!h;
+  }
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    if (DRIVE) { c.group.visible = false; continue; } // hand mode = cursor pad, no demo cards
+    if (!held(i)) integrate(c);
+    c.group.position.copy(c.pos); c.group.scale.setScalar(c.scale);
+    const lift = held(i) ? 1 : 0;
+    c.edge.material.opacity = 0.5 + 0.35*lift; c.fill.material.opacity = 0.4 + 0.18*lift;
+  }
+  const anyHand = hands[0] || hands[1];
+  idle.material.opacity = anyHand ? 0.08 : 0.22 + 0.10*Math.sin(performance.now()/900);
+  idle.scale.setScalar(1 + 0.04*Math.sin(performance.now()/900));
+  renderer.render(scene, cam);
+}
+
+init();
+</script>
+</body></html>

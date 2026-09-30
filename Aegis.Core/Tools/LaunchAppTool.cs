@@ -35,6 +35,8 @@ public sealed class LaunchAppTool(AppResolver resolver) : ITool
         "Launch an installed application by name. Call this when the user asks to open, start, or " +
         "launch a program. The 'app' argument must be one of the installed apps in the INSTALLED APPS " +
         "list in your system context — pick the closest name from that list; never invent one. " +
+        "For a WEBSITE or online service (YouTube, Netflix, Gmail, a store, any site) use open_url instead — " +
+        "though if you do call this with a site name, it will open the site in the browser rather than fail. " +
         "If the result lists multiple matches, ask the user which one. If it lists closest matches, " +
         "offer those as 'did you mean'.";
 

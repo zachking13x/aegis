@@ -190,6 +190,8 @@
     </div>
     <div class="composer">
       <button class="round mic" id="mic" type="button" aria-label="Talk to AEGIS" onclick="toggleMic()"></button>
+      <button class="round" id="pic" type="button" aria-label="Send a picture of a schedule" onclick="pickImage()"></button>
+      <input id="picfile" type="file" accept="image/*" hidden>
       <label><input id="in" placeholder="Tell AEGIS…" aria-label="Tell AEGIS" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></label>
       <button class="send" id="sendbtn" type="button" aria-label="Send" onclick="send()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04130A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </div>
@@ -212,6 +214,7 @@ const ICON = {
   mic: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6FE39A" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
   rec: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="#FF8A8A"/></svg>',
   spkOn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6FE39A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>',
+  cam: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6FE39A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.2l1.2-2h7.2l1.2 2h2.2A1.5 1.5 0 0 1 20 8.5v9A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.5" r="3.4"/></svg>',
   spkOff: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93A89A" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
   logo: '<svg width="12" height="11" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 L22.5 20 H1.5 Z"/></svg>',
   check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#45D483" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
@@ -361,6 +364,39 @@ function toggleMic() {
   rec.onend = () => { recing = false; setMicLive(false); if ($('in').value.trim()) send(); };
   try { rec.start(); } catch (e) { recing = false; setMicLive(false); }
 }
+
+// ---- a picture of a schedule (rota, itinerary, booking) → events, after you approve them ----
+$('pic').innerHTML = ICON.cam;
+function pickImage() { $('picfile').click(); }
+$('picfile').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  $('picfile').value = ''; // so picking the same file twice still fires
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) { addNote("That picture is over 5 MB — a screenshot rather than a full-size photo works best."); return; }
+  addYou('📷 ' + (file.name || 'picture') + ' — read this into my schedule');
+  const busy = el('div', 'note', 'Reading the picture…');
+  logEl.append(busy); scrollDown();
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+    const r = await fetch('/image', { method: 'POST', headers: { 'Content-Type': 'application/json', ...authH }, body: JSON.stringify({ data, name: file.name }) });
+    busy.remove();
+    if (r.status === 401) { addNote('AEGIS may have just restarted — give it a few seconds and try again.'); return; }
+    const d = await r.json();
+    if (d.error) { addNote("That didn't go through: " + d.error); return; }
+    lastText = d.text; // a Confirm tap re-runs this same turn
+    addAegis(d.reply, d.receipts);
+    speak(d.reply);
+    if (d.confirm_required) showConfirm(d.confirm_payload);
+  } catch (err) {
+    busy.remove();
+    addNote('Network error sending the picture — is the PC on the tailnet?');
+  }
+});
 
 // ---- pocket cockpit: poll /status (read-only) while the page is visible ----
 function setVital(id, value, unit, sub, frac, warn) {

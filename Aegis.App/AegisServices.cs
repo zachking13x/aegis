@@ -39,6 +39,7 @@ public sealed class AegisServices : IDisposable
     public Aegis.Core.Roku.RokuService Roku { get; } = new();      // Roku TV control over the LAN (ECP)
     public CockpitMetrics Cockpit { get; }
     public ConfirmationGate Confirm { get; }
+    public Aegis.Core.Tools.WingetUpdates Winget { get; } = new(); // shared: update tools + the background UpdateWatcher
     public DiagnosticsStore Diagnostics { get; }
     public Aegis.Core.Reminders.ReminderStore Reminders { get; }
     public Aegis.Core.Timers.TimerStore Timers { get; }            // TASK-LIFE4 timers + alarms
@@ -59,9 +60,14 @@ public sealed class AegisServices : IDisposable
 
     /// <summary>Set by the App; "show my schedule" pops the cockpit's Schedule tab.</summary>
     public Action? ShowScheduleRequested { get; set; }
+    public Action? ShowStageRequested { get; set; }   // open the barehands Stage (hand-controlled glass board)
+    public Action<bool>? HandModeRequested { get; set; } // hand mode on/off — barehands engine drives the OS cursor
 
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
+
+    /// <summary>App.GetSettingsControls — AEGIS's own switches, so it can work them itself (control_setting).</summary>
+    public Func<IReadOnlyList<SettingsControl>>? SettingsControls { get; set; }
 
     // TASK-HAND1: phone hand-off. The last desk reply is queued for the phone (picked up on its next
     // /status poll, which it already does). PendingHandoff is surfaced via BuildStatus; RecordPhonePoll
@@ -161,7 +167,7 @@ public sealed class AegisServices : IDisposable
         var window = new WindowTool();
         var power = new PowerTool(Confirm);           // destructive → gated (desktop + remote)
         var openUrl = new OpenUrlTool(Memory);
-        var winget = new WingetUpdates();
+        var winget = Winget;
         var stats = new SystemStatsTool(Hardware);
 
         Browser = new BrowserBridge();
@@ -177,6 +183,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(window);
         tools.Register(power);
         tools.Register(stats);
+        tools.Register(new Aegis.Core.Schedule.ImportItineraryTool(ActiveVision, Memory, Confirm)); // a picture of a rota/itinerary → schedule (gated)
         tools.Register(new DiskUsageTool());           // "what's eating my disk" → largest folders, not just % free
         tools.Register(new CloseAppTool(Confirm));     // force path → gated
         tools.Register(new RestartAppTool(Resolver));
@@ -234,8 +241,11 @@ public sealed class AegisServices : IDisposable
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
             new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
+        tools.Register(new PlayMediaTool(ScreenSession)); // music playback → benign, NO approval (bounded autonomous session)
+        tools.Register(new OpenStageTool(() => ShowStageRequested?.Invoke())); // "open barehands" → the Stage window
         tools.Register(new FindFileTool(FileIndex));            // TASK-SEARCH1 (safe — open, non-destructive)
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
+        tools.Register(new SettingsTool(() => SettingsControls?.Invoke() ?? [], Confirm)); // work its own switches by voice
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
@@ -282,7 +292,9 @@ public sealed class AegisServices : IDisposable
             showSchedule: () => ShowScheduleRequested?.Invoke(),
             showKnowledge: () => ShowKnowledgeRequested?.Invoke(),
             reminders: Reminders,
-            bedtime: BedtimeSleep);
+            bedtime: BedtimeSleep,
+            showStage: () => ShowStageRequested?.Invoke(),
+            handMode: on => HandModeRequested?.Invoke(on));
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

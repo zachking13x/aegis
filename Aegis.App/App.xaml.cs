@@ -31,6 +31,9 @@ public partial class App : Application
     private ReminderService? _reminderService;
     private TimerService? _timerService;
     private BriefingScheduler? _briefingScheduler;
+    private UpdateWatcher? _updateWatcher;
+    private StageWindow? _stageWindow;
+    private bool _stageDrive;
     private ProactiveWatcher? _proactiveWatcher;
     private DayRhythm? _dayRhythm;
     private string? _remoteToken;
@@ -196,6 +199,8 @@ public partial class App : Application
         // TASK-THEME0: "switch to <theme> theme" by voice.
         _services.ThemeChangeRequested = SetThemeByName;
         // "show my schedule" — bring the cockpit up on its Schedule tab.
+        _services.ShowStageRequested = () => Dispatcher.Invoke(() => ShowStage(true));
+        _services.HandModeRequested = on => Dispatcher.Invoke(() => HandMode(on));
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
             ShowMainWindow();
@@ -208,6 +213,7 @@ public partial class App : Application
             _cockpitWindow?.ShowKnowledge();
         });
 
+        _services.SettingsControls = GetSettingsControls; // so "turn on hand control" works by voice, not just in Settings
         _services.Cockpit.Start(); // TASK-M1: keep vitals live for the dashboard AND the phone /status
 
         // Wave B wall mode: bring the projector HUD back if it was on. (Metrics are live from Cockpit.Start above.)
@@ -266,6 +272,10 @@ public partial class App : Application
             m => _ = _services.Tts.SpeakAsync(OneLine(m), System.Threading.CancellationToken.None),
             (title, msg) => { _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info); PushToPhone(msg, title); });
         _proactiveWatcher.Start();
+
+        // Watch for app + Windows updates → phone push + a subtle desktop popup that asks if/when to install.
+        _updateWatcher = new UpdateWatcher(_services, _settings, _settings.Save, Dispatcher);
+        _updateWatcher.Start();
 
         // Background jobs: when one finishes, ping Zach — tray card + phone push, and speak it if he's free.
         _services.BackgroundTasks.Completed += job => Dispatcher.Invoke(() =>
@@ -917,6 +927,28 @@ public partial class App : Application
 
     // One-click quick-controls flyout: the most-used toggles without the right-click menu. Mirrors + drives the
     // same tray menu items so state stays consistent everywhere.
+    // Open the Stage. drive=false → the barehands demo board; drive=true → HAND MODE (corner hand-pad that
+    // moves the real OS cursor). One camera window at a time; reopen if the mode changes.
+    private void ShowStage(bool drive)
+    {
+        if (_stageWindow is { IsVisible: true } && _stageDrive == drive) { try { _stageWindow.Activate(); } catch { } return; }
+        _stageWindow?.Close();
+        _stageDrive = drive;
+        _stageWindow = new StageWindow(drive);
+        _stageWindow.Closed += (_, _) => _stageWindow = null;
+        _stageWindow.Show();
+        if (!drive) { try { _stageWindow.Activate(); } catch { } } // hand-pad stays non-activating so clicks land elsewhere
+    }
+
+    // "activate hand mode" → open barehands full-screen. Hand mode and barehands are one and the same now: the
+    // full glass interface (grab/throw/stretch/clap the panels), NOT an OS-cursor driver — so it never injects
+    // stray clicks on the real desktop (a passer-by can at most nudge a glass panel).
+    private void HandMode(bool on)
+    {
+        if (on) ShowStage(drive: true); // barehands controlling your real windows (grab + move via SetWindowPos)
+        else { try { _stageWindow?.Close(); } catch { } _stageWindow = null; }
+    }
+
     private void ShowControls()
     {
         if (_services is null) return;

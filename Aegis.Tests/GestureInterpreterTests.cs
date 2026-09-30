@@ -22,6 +22,24 @@ public class GestureInterpreterTests
         pts[5] = new HandPoint(0.5, mcpY, 0);     // index knuckle (hand-scale reference)
         pts[4] = new HandPoint(thumbX, thumbY, 0);// thumb tip
         pts[8] = new HandPoint(ix, iy, iz);       // index fingertip → cursor
+        // Fingers EXTENDED (tips far from the wrist, knuckles mid) so this reads as an open hand for the
+        // openness/fist metric — otherwise the filler landmarks would look balled up.
+        pts[9] = pts[13] = pts[17] = new HandPoint(0.5, mcpY, 0);        // middle/ring/pinky knuckles
+        pts[12] = pts[16] = pts[20] = new HandPoint(0.5, mcpY - 0.30, 0);// their tips, extended out past the knuckles
+        return pts;
+    }
+
+    // A closed fist centred at x=wx: every finger's tip (8/12/16/20) is folded back CLOSER to the wrist than its
+    // PIP joint (6/10/14/18), which is how UpdateFist recognises a grab. Translate the whole hand by changing wx.
+    private static List<HandPoint> FistHand(double wx = 0.5, double wristY = 0.9)
+    {
+        var pts = new List<HandPoint>();
+        for (var i = 0; i < 21; i++) pts.Add(new HandPoint(wx, 0.5, 0));
+        pts[0] = new HandPoint(wx, wristY, 0);                                    // wrist
+        pts[5] = pts[9] = pts[13] = pts[17] = new HandPoint(wx, wristY - 0.30, 0);  // knuckles (MCPs)
+        pts[6] = pts[10] = pts[14] = pts[18] = new HandPoint(wx, wristY - 0.30, 0); // PIPs — away from the wrist
+        pts[8] = pts[12] = pts[16] = pts[20] = new HandPoint(wx, wristY - 0.06, 0); // tips — folded back near the wrist
+        pts[4] = new HandPoint(wx + 0.15, wristY - 0.05, 0);                      // thumb out to the side (ignored)
         return pts;
     }
 
@@ -38,6 +56,7 @@ public class GestureInterpreterTests
     {
         // Absolute mapping: the centre of the active region maps to the centre of the screen.
         var g = new GestureInterpreter();
+        g.SetActiveRegion(0.2, 0.8, 0.2, 0.8); // symmetric band → its centre (0.5) maps to screen centre (0.5)
         GestureFrame f = default;
         for (var i = 0; i < 40; i++) f = g.Feed(Hand(0.50, 0.50), i * Fps)!.Value; // let the filter settle
         Assert.InRange(f.X, 0.48, 0.52);
@@ -108,6 +127,7 @@ public class GestureInterpreterTests
     public void Pinch_in_place_holds_the_grab_anchor_for_a_precise_click()
     {
         var g = new GestureInterpreter { Mode = ClickMode.Pinch };
+        g.SetActiveRegion(0.2, 0.8, 0.2, 0.8); // symmetric band so a centred fingertip aims at screen centre
         var t = 0.0;
         // aim: settle with the fingertip centred (maps to cursor centre 0.5), open hand
         for (var i = 0; i < 40; i++) { g.Feed(Hand(0.50, 0.50, 0, thumbX: 0.5, thumbY: 0.9), t); t += Fps; }
@@ -164,23 +184,48 @@ public class GestureInterpreterTests
     }
 
     [Fact]
-    public void Dwell_hold_past_click_grabs_then_moving_drags_then_still_drops()
+    public void Fist_grabs_and_opening_the_hand_drops()
     {
         var g = new GestureInterpreter { Mode = ClickMode.Dwell };
         var t = 0.0;
         GestureFrame f = default;
-        for (; t < 1.7; t += Fps) f = g.Feed(Hand(0.5, 0.5), t)!.Value; // hold past the grab time (~1.5s)
-        Assert.True(f.Pressed);                                          // button now HELD (grab)
-        for (var i = 0; i < 30; i++) { f = g.Feed(Hand(0.75, 0.5), t)!.Value; t += Fps; } // move → drag
-        Assert.True(f.Pressed && f.X > 0.6);                            // still held, cursor followed
-        for (var i = 0; i < 70; i++) { f = g.Feed(Hand(0.75, 0.5), t)!.Value; t += Fps; } // hold still → drop
-        Assert.False(f.Pressed);                                        // released
+        for (var i = 0; i < 20; i++) { f = g.Feed(Hand(0.5, 0.5), t)!.Value; t += Fps; } // open hand → not held
+        Assert.False(f.Pressed);
+        f = g.Feed(FistHand(0.5), t)!.Value; t += Fps; Assert.True(f.Pressed);            // fist → grab (button down)
+        f = g.Feed(FistHand(0.5), t)!.Value; t += Fps; Assert.True(f.Pressed);            // still fisted → still held
+        f = g.Feed(Hand(0.5, 0.5), t)!.Value;                                             // open the hand → DROP
+        Assert.False(f.Pressed);
+    }
+
+    [Fact]
+    public void Fist_then_move_drags_the_cursor_and_keeps_the_button_down()
+    {
+        var g = new GestureInterpreter { Mode = ClickMode.Dwell };
+        var t = 0.0;
+        for (var i = 0; i < 20; i++) { g.Feed(Hand(0.5, 0.5), t); t += Fps; } // aim centre with an open hand
+        g.Feed(FistHand(0.5), t); t += Fps;                                    // fist → grab at centre
+        GestureFrame f = default;
+        for (var i = 0; i < 20; i++) { f = g.Feed(FistHand(0.75), t)!.Value; t += Fps; } // move the fist right → drag
+        Assert.True(f.Pressed);  // button stays held through the move → it's a drag, not a click
+        Assert.True(f.X > 0.6);  // cursor followed the fist across (the window/tab follows)
+    }
+
+    [Fact]
+    public void Holding_a_fist_does_not_also_dwell_click()
+    {
+        // The grab must not accidentally fire the hover-click while you're gripping.
+        var g = new GestureInterpreter { Mode = ClickMode.Dwell };
+        var t = 0.0;
+        var clicked = false;
+        for (var i = 0; i < 120; i++) { clicked |= g.Feed(FistHand(0.5), t)!.Value.Click; t += Fps; } // ~2s fisted
+        Assert.False(clicked);
     }
 
     [Fact]
     public void Gesture_lock_suppresses_clicks_but_keeps_tracking()
     {
         var g = new GestureInterpreter { Locked = true };
+        g.SetActiveRegion(0.2, 0.8, 0.2, 0.8); // symmetric band so 0.5 maps to 0.5 and a move left reads < 0.5
         var t = 0.0;
         g.Feed(Hand(0.5, 0.5, 0.0), t); t += Fps; // establishes cursor at 0.5
         var f = g.Feed(Hand(0.4, 0.6, -0.10), t)!.Value; // a real poke, but locked

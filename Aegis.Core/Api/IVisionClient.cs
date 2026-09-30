@@ -6,5 +6,5 @@ namespace Aegis.Core.Api;
 /// </summary>
 public interface IVisionClient
 {
-    Task<string> DescribeAsync(byte[] jpeg, string prompt, CancellationToken ct = default);
+    Task<string> DescribeAsync(byte[] image, string prompt, string mediaType = "image/jpeg", CancellationToken ct = default);
 }

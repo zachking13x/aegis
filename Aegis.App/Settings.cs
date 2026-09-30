@@ -63,6 +63,10 @@ public sealed class Settings
     public string LastAfternoonReport { get; set; } = "";
     public string LastEveningReport { get; set; } = "";
     public bool BriefingCardCollapsed { get; set; }         // remembers if the cockpit summary card is collapsed
+
+    // Update watch: check apps (winget) + Windows updates, nudge phone + a subtle desktop popup, apply on OK.
+    public bool UpdateWatchEnabled { get; set; } = true;
+    public string LastUpdateSignature { get; set; } = "";   // dedup: only nudge once per distinct update set
     public int ScreenReadDailyCap { get; set; } = 25;       // TASK-VIS1 cost guard: max on-demand screen-reads/day
     public string ThemeId { get; set; } = "cyberpunk";      // TASK-THEME0 active theme (persists across restart)
     public bool DeckThemeMigrated { get; set; }             // one-time switch of the old default to the green Command Deck theme

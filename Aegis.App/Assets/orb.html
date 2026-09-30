@@ -7,8 +7,6 @@
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Bahnschrift,'Segoe UI',sans-serif}
 #stage{position:absolute;inset:0}
 .layer{position:absolute;left:0;top:0;pointer-events:none}
-@keyframes gy{from{transform:rotateY(0deg)}to{transform:rotateY(360deg)}}
-@keyframes gyr{from{transform:rotateY(0deg) rotateX(20deg)}to{transform:rotateY(-360deg) rotateX(20deg)}}
 @keyframes rock{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
 @keyframes travel{0%{offset-distance:0%;opacity:1;transform:scale(1)}46%{opacity:1;transform:scale(1.1)}56%{opacity:.4;transform:scale(.7)}94%{opacity:.4;transform:scale(.7)}100%{offset-distance:100%;opacity:1;transform:scale(1)}}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -17,21 +15,16 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 @keyframes flare{0%,100%{transform:scale(.85);opacity:.85}50%{transform:scale(1.12);opacity:1}}
 @keyframes tw{0%,100%{opacity:.12}50%{opacity:1}}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
-.p3{position:absolute;left:0;top:0;transform-style:preserve-3d}
-.gy{animation:gy 46s linear infinite}
-.gyr{animation:gyr 30s linear infinite}
-.e{position:absolute;left:0;top:0;height:1.2px;transform-origin:0 0}
-.ef{background:#a6f7c4;box-shadow:0 0 5px rgba(111,227,154,.9);backface-visibility:hidden}
-.eb{background:rgba(111,227,154,.16)}
-.v{position:absolute;left:0;top:0;width:5px;height:5px;border-radius:3px;transform-origin:0 0}
-.vf{background:#eafff0;box-shadow:0 0 8px 2px rgba(111,227,154,.9);backface-visibility:hidden}
-.vb{background:rgba(143,240,180,.28)}
 .rk{position:absolute;left:0;top:0;animation:rock ease-in-out infinite alternate;pointer-events:none}
 .tr{position:absolute;left:0;top:0;offset-rotate:0deg;animation-name:travel;animation-timing-function:linear;animation-iteration-count:infinite}
 .spin{transform-box:view-box;animation:spin linear infinite}
 .spinr{transform-box:view-box;animation:spinr linear infinite}
 .breathe{transform-box:fill-box;transform-origin:center;animation:breathe 6s ease-in-out infinite}
 .flare{transform-box:fill-box;transform-origin:center;animation:flare 4.2s ease-in-out infinite}
+@keyframes sweep{0%{transform:translateY(-120%)}100%{transform:translateY(120%)}}
+@keyframes drift{from{transform:translateX(0)}to{transform:translateX(-40px)}}
+.sweep{animation:sweep 9s ease-in-out infinite}
+.drift{animation:drift linear infinite alternate}
 .tw{animation:tw ease-in-out infinite}
 /* energy (listening/thinking/speaking) lifts the core + halo; eased so state changes glide */
 #hot,#deep,#haloWrap{transition:opacity .8s ease,transform .8s ease;transform-origin:var(--cx) var(--cy)}
@@ -56,12 +49,11 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 const COMPACT = location.search.includes('compact');
 if (COMPACT) document.documentElement.classList.add('compact');
 const stage = document.getElementById('stage');
-const r1 = (n) => Math.round(n * 10) / 10, r3 = (n) => Math.round(n * 1000) / 1000;
+const r1 = (n) => Math.round(n * 10) / 10;
 
-// ---------- geodesic sphere (icosahedron subdivided once: 42 vertices, 120 edges) ----------
+// ---------- geodesic sphere (icosahedron subdivided twice: 92 vertices, 270 edges) ----------
 const norm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
-const sub = (a, b) => a.map((c, i) => c - b[i]), add = (a, b) => a.map((c, i) => c + b[i]), mul = (a, k) => a.map((c) => c * k);
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const add = (a, b) => a.map((c, i) => c + b[i]), mul = (a, k) => a.map((c) => c * k);
 function icosphere(freq) {
   const t = (1 + Math.sqrt(5)) / 2;
   const verts = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]].map(norm);
@@ -75,17 +67,52 @@ function icosphere(freq) {
   faces.forEach(([a, b, c]) => [[a, b], [b, c], [c, a]].forEach(([x, y]) => edges.add(x < y ? x + '-' + y : y + '-' + x)));
   return { verts, edges: [...edges].map((k) => k.split('-').map(Number)) };
 }
-const m3 = (c1, c2, c3, tr) => 'matrix3d(' + [...c1, 0, ...c2, 0, ...c3, 0, ...tr, 1].map(r3).join(',') + ')';
-// Each edge is a thin div whose plane faces OUTWARD, so backface-visibility hides it on the far side.
-const edgeDivs = (g, R, cls) => g.edges.map(([i, j]) => {
-  const A = mul(g.verts[i], R), B = mul(g.verts[j], R), d = norm(sub(B, A)), tv = norm(cross(norm(add(A, B)), d));
-  return `<div class="e ${cls}" style="width:${r1(Math.hypot(...sub(B, A)))}px;transform:${m3(d, tv, cross(d, tv), A)}"></div>`;
-}).join('');
-const vertDivs = (g, R, cls) => g.verts.map((p) => {
-  const v = norm(p), u = norm(Math.abs(v[1]) > .9 ? cross(v, [1, 0, 0]) : cross([0, 1, 0], v)), w = cross(v, u);
-  return `<div class="v ${cls}" style="transform:${m3(u, w, v, sub(sub(mul(v, R), mul(u, 2.5)), mul(w, 2.5)))}"></div>`;
-}).join('');
-const OUTER = icosphere(2), INNER = icosphere(1);
+const OUTER = icosphere(3), INNER = icosphere(1);
+
+// ---------- mesh rendering ----------
+// The shell is drawn into <canvas>, not one transformed div per strut: at this subdivision that
+// was ~1,300 shadowed elements the compositor re-rendered every frame, and the spin stuttered.
+// Rotation matrices follow the CSS convention the layers used before (x right, y DOWN, z at viewer).
+const rotX = (a, p) => { const c = Math.cos(a), s = Math.sin(a); return [p[0], c * p[1] - s * p[2], s * p[1] + c * p[2]]; };
+const rotY = (a, p) => { const c = Math.cos(a), s = Math.sin(a); return [c * p[0] + s * p[2], p[1], c * p[2] - s * p[0]]; };
+const rotZ = (a, p) => { const c = Math.cos(a), s = Math.sin(a); return [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]]; };
+const RAD = Math.PI / 180;
+// The old stack tilted the whole scene with rotateX(-16deg) rotateZ(-12deg).
+const tilt = (p) => rotX(-16 * RAD, rotZ(-12 * RAD, p));
+
+const MESH_PAD = 1.35;  // canvas half-size in radii: perspective pushes the near face out ~1.16
+
+// Projects a unit vertex onto its canvas, matching the CSS perspective that used to do it.
+function project(g, R, spin, pre, P) {
+  const half = R * MESH_PAD, out = new Array(g.verts.length);
+  for (let i = 0; i < g.verts.length; i++) {
+    let p = g.verts[i];
+    if (pre) p = pre(p);
+    p = tilt(rotY(spin, p));
+    const k = P / (P - p[2] * R);
+    out[i] = [half + p[0] * R * k, half + p[1] * R * k, p[2]];
+  }
+  return out;
+}
+// Struts are stroked in depth bands (one path each) so the shell keeps the near/far falloff the
+// per-element glow used to give, without paying for a draw call per strut.
+function strokeEdges(ctx, g, pts, lo, hi, width, style) {
+  ctx.beginPath();
+  for (const [i, j] of g.edges) {
+    const z = (pts[i][2] + pts[j][2]) / 2;
+    if (z <= lo || z > hi) continue;
+    ctx.moveTo(pts[i][0], pts[i][1]);
+    ctx.lineTo(pts[j][0], pts[j][1]);
+  }
+  ctx.lineWidth = width; ctx.strokeStyle = style; ctx.stroke();
+}
+function drawVerts(ctx, pts, lo, hi, r, style) {
+  ctx.fillStyle = style;
+  for (const p of pts) {
+    if (p[2] <= lo || p[2] > hi) continue;
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 6.2832); ctx.fill();
+  }
+}
 
 // Glowing orbs riding the orbits: [base, highlight, deep, glow rgb]
 const HUES = {
@@ -119,21 +146,80 @@ function build() {
   const rk = (o, inner) => `<div class="rk" style="width:${W}px;height:${H}px;transform-origin:${CX}px ${CY}px;animation-duration:${o.rock}s">${inner}</div>`;
   const dash = (o) => o.dash ? ` stroke-dasharray="${o.dash}"` : '';
 
-  // stars: deterministic scatter, kept off the globe
-  let stars = '', seed = 7;
+  // stars: deterministic scatter over three depths, kept off the globe
+  let seed = 7;
   const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const nStars = Math.round(W * H / 9000);
-  for (let i = 0; i < nStars; i++) {
-    const x = r1(20 + rnd() * (W - 40)), y = r1(20 + rnd() * (H - 40)), rr = r1(.8 + rnd() * 1.4), du = r1(3 + rnd() * 5), de = r1(-rnd() * 6);
-    if (Math.hypot(x - CX, y - CY) < R + 20) continue;
-    stars += `<circle class="tw" cx="${x}" cy="${y}" r="${rr}" fill="#6fe39a" style="animation-duration:${du}s;animation-delay:${de}s"></circle>`;
+  // three depths: far stars are small, dim and drift slowly; near ones are brighter and travel further
+  const depths = [
+    { n: Math.round(W * H / 5200), r: [.5, .9], op: .45, drift: 150, tint: '#4f8f6c' },
+    { n: Math.round(W * H / 11000), r: [.8, 1.5], op: .8, drift: 95, tint: '#6fe39a' },
+    { n: Math.round(W * H / 26000), r: [1.2, 2.1], op: 1, drift: 60, tint: '#b8ffd2' },
+  ];
+  let stars = '';
+  for (const L of depths) {
+    let g = '';
+    for (let i = 0; i < L.n; i++) {
+      const x = r1(-50 + rnd() * (W + 100)), y = r1(10 + rnd() * (H - 20));
+      const rr = r1(L.r[0] + rnd() * (L.r[1] - L.r[0])), du = r1(3 + rnd() * 6), de = r1(-rnd() * 8);
+      if (Math.hypot(x - CX, y - CY) < R + 16) continue;
+      g += `<circle class="tw" cx="${x}" cy="${y}" r="${rr}" fill="${L.tint}" fill-opacity="${L.op}" style="animation-duration:${du}s;animation-delay:${de}s"></circle>`;
+    }
+    stars += `<g class="drift" style="animation-duration:${L.drift}s">${g}</g>`;
+  }
+  // a few bright cross-stars for sparkle, kept clear of the globe
+  for (let i = 0; i < 6; i++) {
+    const x = r1(40 + rnd() * (W - 80)), y = r1(30 + rnd() * (H - 60)), s = r1(2.5 + rnd() * 2);
+    if (Math.hypot(x - CX, y - CY) < R * 1.9) continue;
+    stars += `<path class="tw" d="M${r1(x - s)} ${y}H${r1(x + s)}M${x} ${r1(y - s)}V${r1(y + s)}" stroke="#d9ffe7" stroke-opacity=".75" stroke-width=".9" style="animation-duration:${r1(4 + rnd() * 4)}s"></path>`;
   }
 
-  const stage3d = (inner) => `<div class="layer" style="left:${CX}px;top:${CY}px;width:0;height:0;perspective:${R * 7.5}px"><div class="p3" style="transform:rotateX(-16deg) rotateZ(-12deg)">${inner}</div></div>`;
+  // instrument bezel: fine tick rings, counter-rotating segment arcs and corner brackets outside the globe
+  const tickRing = (radius, count, len, op, dur, rev) => {
+    let d = '';
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2, long = i % 10 === 0;
+      const r0 = radius, rr = radius + (long ? len * 2.4 : len);
+      d += `M${r1(Math.cos(a) * r0)} ${r1(Math.sin(a) * r0)}L${r1(Math.cos(a) * rr)} ${r1(Math.sin(a) * rr)}`;
+    }
+    return `<g class="${rev ? 'spinr' : 'spin'}" style="animation-duration:${dur}s;transform-origin:${CX}px ${CY}px">
+      <circle cx="${CX}" cy="${CY}" r="${r1(radius)}" stroke="#45d483" stroke-opacity="${op * .4}" stroke-width=".7"></circle>
+      <path transform="translate(${CX} ${CY})" d="${d}" stroke="#6fe39a" stroke-opacity="${op}" stroke-width=".9"></path></g>`;
+  };
+  const bracket = (radius, deg) => {
+    const a = deg * Math.PI / 180, ax = Math.cos(a), ay = Math.sin(a);
+    const px = CX + ax * radius, py = CY + ay * radius, s = R * 0.15;
+    return `<path d="M${r1(px - ay * s)} ${r1(py + ax * s)}L${r1(px)} ${r1(py)}L${r1(px + ay * s)} ${r1(py - ax * s)}" stroke="#45d483" stroke-opacity=".45" stroke-width="1.2"></path>`;
+  };
+  const bezel = svg(`${tickRing(R * 1.36, 120, R * .035, .3, 170, false)}
+    <g class="spinr" style="animation-duration:38s;transform-origin:${CX}px ${CY}px"><circle cx="${CX}" cy="${CY}" r="${r1(R * 1.62)}" stroke="#45d483" stroke-opacity=".3" stroke-width="1.2" stroke-dasharray="${r1(R * 1.2)} ${r1(R * .5)} ${r1(R * .35)} ${r1(R * .9)}" stroke-linecap="round"></circle></g>
+    <g class="spin" style="animation-duration:74s;transform-origin:${CX}px ${CY}px"><circle cx="${CX}" cy="${CY}" r="${r1(R * 2.26)}" stroke="#2a6b45" stroke-opacity=".6" stroke-width="1" stroke-dasharray="${r1(R * .3)} ${r1(R * 1.6)}"></circle></g>
+    ${[45, 135, 225, 315].map((d) => bracket(Math.min(R * 2.45, Math.min(W, H) * .44), d)).join('')}`);
+
+  // a scan pass crossing the globe, clipped to its disc
+  const scan = `<div class="layer" style="left:${r1(CX - R)}px;top:${r1(CY - R)}px;width:${r1(R * 2)}px;height:${r1(R * 2)}px;border-radius:50%;overflow:hidden;mix-blend-mode:screen"><div class="sweep" style="position:absolute;left:0;width:100%;height:13%;background:linear-gradient(180deg,rgba(143,240,180,0),rgba(143,240,180,.4),rgba(143,240,180,0))"></div></div>`;
+
+  // a ticked equator band hugging the shell, like a dial
+  const band = svg(`<g class="spin" style="animation-duration:140s;transform-origin:${CX}px ${CY}px"><ellipse cx="${CX}" cy="${CY}" rx="${r1(R * 1.06)}" ry="${r1(R * .3)}" transform="rotate(-12 ${CX} ${CY})" stroke="#8ff0b4" stroke-opacity=".32" stroke-width="1" stroke-dasharray="3 7"></ellipse></g>`);
+
+  // vignette: darkens the far corners so the frame has depth
+  const vignette = `<div class="layer" style="width:${W}px;height:${H}px;background:radial-gradient(ellipse at ${CX}px ${CY}px, rgba(0,0,0,0) 42%, rgba(0,0,0,.5) 100%)"></div>`;
+
+  // a tight bloom hugging the shell, so the orb sits in its own light
+  const nearGlow = `<div class="layer" style="mix-blend-mode:screen;width:${W}px;height:${H}px">` + svg(`<defs>
+    <radialGradient id="ng"><stop offset=".55" stop-color="#45d483" stop-opacity="0"></stop><stop offset=".69" stop-color="#8ff0b4" stop-opacity=".40"></stop><stop offset=".80" stop-color="#45d483" stop-opacity=".18"></stop><stop offset="1" stop-color="#2fb86a" stop-opacity="0"></stop></radialGradient></defs>
+    <circle class="breathe" cx="${CX}" cy="${CY}" r="${r1(R * 1.45)}" fill="url(#ng)" style="animation-duration:9s"></circle>`) + '</div>';
+
+  const DPR = Math.min(devicePixelRatio || 1, 2);
+  const meshCanvas = (id, radius) => {
+    const side = radius * MESH_PAD * 2;
+    return `<canvas id="${id}" class="layer" width="${Math.round(side * DPR)}" height="${Math.round(side * DPR)}"
+      style="left:${r1(CX - side / 2)}px;top:${r1(CY - side / 2)}px;width:${r1(side)}px;height:${r1(side)}px"></canvas>`;
+  };
 
   // Glow is built in DEPTH: halo → body → back mesh → deep core → inner mesh → hot core → front mesh → rim.
   stage.innerHTML = [
     svg((COMPACT ? '' : `<path d="M${CX} 0V${H}M0 ${CY}H${W}" stroke="#16301f"></path>`) + stars),
+    bezel,
     ...orbits.map((o) => rk(o, svg(`<path d="${o.full}" stroke="${o.stroke}" stroke-opacity="${o.op * .55}" stroke-width="${o.w}"${dash(o)}></path>`))),
     `<div id="haloWrap" class="layer" style="width:${W}px;height:${H}px">` + svg(`
       <defs><radialGradient id="halo"><stop offset="0" stop-color="#45d483" stop-opacity=".34"></stop><stop offset=".5" stop-color="#2fb86a" stop-opacity=".1"></stop><stop offset="1" stop-color="#45d483" stop-opacity="0"></stop></radialGradient></defs>
@@ -145,21 +231,67 @@ function build() {
       <circle class="spin" r="${R * 1.19}" stroke="#45d483" stroke-opacity=".35" stroke-dasharray="1.5 9" style="animation-duration:90s"></circle>
       <circle class="spinr" r="${R * 1.29}" stroke="#8ff0b4" stroke-opacity=".5" stroke-width="1.4" stroke-dasharray="46 250 18 380" stroke-linecap="round" style="animation-duration:16s"></circle>
       <circle r="${R}" fill="url(#body)"></circle><circle r="${R}" fill="url(#shade)"></circle></g>`),
-    stage3d(`<div class="p3 gy">${edgeDivs(OUTER, R, 'eb')}${vertDivs(OUTER, R, 'vb')}</div>`),
+    nearGlow,
+    meshCanvas('meshBack', R),
     `<div id="deep" class="layer" style="mix-blend-mode:screen">` + svg(`<defs><radialGradient id="dg"><stop offset="0" stop-color="#8ff0b4" stop-opacity=".75"></stop><stop offset=".45" stop-color="#2fb86a" stop-opacity=".35"></stop><stop offset="1" stop-color="#2fb86a" stop-opacity="0"></stop></radialGradient></defs>
       <circle class="breathe" cx="${CX}" cy="${CY}" r="${R * .9}" fill="url(#dg)" style="animation-duration:7s"></circle>`) + '</div>',
-    stage3d(`<div class="p3 gyr" style="opacity:.55">${edgeDivs(INNER, R * .46, 'eb')}${edgeDivs(INNER, R * .46, 'ef')}</div>`),
+    meshCanvas('meshInner', R * .46),
     `<div id="hot" class="layer" style="mix-blend-mode:screen;width:${W}px;height:${H}px">` + svg(`<defs><radialGradient id="hg"><stop offset="0" stop-color="#fff"></stop><stop offset=".18" stop-color="#e6fff0" stop-opacity=".95"></stop><stop offset=".45" stop-color="#8ff0b4" stop-opacity=".45"></stop><stop offset="1" stop-color="#45d483" stop-opacity="0"></stop></radialGradient></defs>
       <circle class="flare" cx="${CX}" cy="${CY}" r="${R * .42}" fill="url(#hg)"></circle>`) + '</div>',
-    stage3d(`<div class="p3 gy">${edgeDivs(OUTER, R, 'ef')}${vertDivs(OUTER, R, 'vf')}</div>`),
+    meshCanvas('meshFront', R),
     svg(`<defs><radialGradient id="fr"><stop offset=".8" stop-color="#6fe39a" stop-opacity="0"></stop><stop offset=".96" stop-color="#8ff0b4" stop-opacity=".4"></stop><stop offset="1" stop-color="#b8ffd2" stop-opacity="0"></stop></radialGradient>
       <radialGradient id="sp"><stop offset="0" stop-color="#f2fff6" stop-opacity=".3"></stop><stop offset="1" stop-color="#f2fff6" stop-opacity="0"></stop></radialGradient></defs>
       <g transform="translate(${CX} ${CY})"><circle r="${R * 1.04}" fill="url(#fr)"></circle><circle r="${R}" stroke="#a6f7c4" stroke-opacity=".45"></circle>
       <ellipse cx="${-R * .35}" cy="${-R * .42}" rx="${R * .42}" ry="${R * .25}" transform="rotate(-30 ${-R * .35} ${-R * .42})" fill="url(#sp)"></ellipse></g>`),
     ...orbits.map((o) => rk(o, svg(`<path d="${o.front}" stroke="${o.stroke}" stroke-opacity="${o.op}" stroke-width="${o.w + .3}"${dash(o)}></path>`))),
+    band,
+    scan,
     ...orbits.map((o) => rk(o, o.nodes.map(([html, ph]) => `<div class="tr" style="offset-path:path('${o.full}');animation-duration:${o.speed}s;animation-delay:${r1(-ph * o.speed)}s">${html}</div>`).join(''))),
+    vignette,
   ].join('');
   geom = { W, H, CX, CY, R };
+  startMesh(R, DPR);
+}
+
+// ---------- the shell's spin, drawn on canvas ----------
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let meshRaf = 0;
+function startMesh(R, dpr) {
+  cancelAnimationFrame(meshRaf);
+  const grab = (id) => { const c = document.getElementById(id); const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return { c, x }; };
+  const back = grab('meshBack'), front = grab('meshFront'), inner = grab('meshInner');
+  const oSide = R * MESH_PAD * 2, iSide = R * .46 * MESH_PAD * 2;
+  const frame = (now) => {
+    const spin = REDUCED ? 0 : (now / 46000) * 6.2832;          // outer shell: one turn per 46s
+    const iSpin = REDUCED ? 0 : (now / -30000) * 6.2832;        // inner shape counter-rotates in 30s
+    const P = R * 7.5;   // one camera for both shells, as the shared CSS perspective was
+    const op = project(OUTER, R, spin, null, P), ip = project(INNER, R * .46, iSpin, (p) => rotX(20 * RAD, p), P);
+
+    back.x.clearRect(0, 0, oSide, oSide);
+    strokeEdges(back.x, OUTER, op, -1.1, -.45, 1.1, 'rgba(111,227,154,.10)');   // deepest far side
+    strokeEdges(back.x, OUTER, op, -.45, 0, 1.2, 'rgba(111,227,154,.19)');
+    drawVerts(back.x, op, -1.1, 0, 1.8, 'rgba(143,240,180,.24)');
+
+    inner.x.clearRect(0, 0, iSide, iSide);
+    inner.x.globalAlpha = .55;
+    strokeEdges(inner.x, INNER, ip, -1.1, 0, 1.2, 'rgba(111,227,154,.16)');
+    strokeEdges(inner.x, INNER, ip, 0, 1.1, 2.6, 'rgba(111,227,154,.28)');
+    strokeEdges(inner.x, INNER, ip, 0, 1.1, 1.2, '#a6f7c4');
+    inner.x.globalAlpha = 1;
+
+    front.x.clearRect(0, 0, oSide, oSide);
+    strokeEdges(front.x, OUTER, op, 0, .5, 2.6, 'rgba(111,227,154,.10)');       // limb: present, not shouting
+    strokeEdges(front.x, OUTER, op, 0, .5, 1, 'rgba(166,247,196,.5)');
+    strokeEdges(front.x, OUTER, op, .5, 1.1, 4.5, 'rgba(111,227,154,.20)');     // facing us: the glow the
+    strokeEdges(front.x, OUTER, op, .5, 1.1, 2.2, 'rgba(143,240,180,.34)');     // box-shadow used to give
+    strokeEdges(front.x, OUTER, op, .5, 1.1, 1.1, '#c8ffdd');
+    drawVerts(front.x, op, 0, .5, 1.4, 'rgba(200,255,221,.45)');
+    drawVerts(front.x, op, .5, 1.1, 4, 'rgba(111,227,154,.28)');
+    drawVerts(front.x, op, .5, 1.1, 1.7, '#eafff0');
+
+    if (!REDUCED) meshRaf = requestAnimationFrame(frame);
+  };
+  meshRaf = requestAnimationFrame(frame);
 }
 
 // ---------- energy wavelength behind the orb (only while listening/thinking/speaking) ----------

@@ -52,6 +52,13 @@ public partial class ChatView : UserControl
     public ChatView()
     {
         InitializeComponent();
+        // A screenshot of a rota/itinerary can be pasted or dropped straight in: it's saved locally and handed
+        // to the same turn a typed command would run, so the events come back for approval before anything is
+        // written to the schedule.
+        InputBox.PreviewKeyDown += OnInputPreviewKey;
+        AllowDrop = true;
+        Drop += OnDropFiles;
+        DragOver += (_, e) => { e.Effects = HasImage(e.Data) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
         foreach (var tb in new[] { TitleText, StateText, TodayTitle, VoiceTitle, TryTitle }) tb.Text = Track(tb.Text);
         DateText.Text = Track($"// {DateTime.Now:dddd · MMM d}".ToUpperInvariant());
         foreach (var s in Suggestions) SuggestionList.Children.Add(SuggestionButton(s));
@@ -71,6 +78,7 @@ public partial class ChatView : UserControl
         controller.UserText += t => Dispatcher.InvokeAsync(() =>
         {
             // remote (phone) turns are tagged with a 📱 prefix by the controller
+            if (t == _echoOnce) { _echoOnce = null; return; } // an image import already showed its own line
             if (t.StartsWith("📱 ")) AddUser(t[3..], "PHONE"); else AddUser(t, "TYPED");
         });
         controller.Heard += t => Dispatcher.InvokeAsync(() => AddUser(t, "VOICE"));
@@ -244,7 +252,63 @@ public partial class ChatView : UserControl
 
     // ================= input =================
 
-    private void OnInputKeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) Submit(InputBox.Text); }
+    private void OnInputKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) Submit(InputBox.Text);
+    }
+
+    // Ctrl+V with a picture on the clipboard (Win+Shift+S, then paste) imports it; a text paste is left alone.
+    // Handled on the PREVIEW pass because the TextBox's own paste command runs before a bubbling KeyDown would.
+    private void OnInputPreviewKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.V || (Keyboard.Modifiers & ModifierKeys.Control) == 0 || !Clipboard.ContainsImage()) return;
+        e.Handled = true;
+        try { ImportImage(SaveClipboardImage()); }
+        catch (Exception ex) { AddNote($"Couldn't read that picture: {ex.Message}", Amber); }
+    }
+
+    private static bool HasImage(IDataObject data) =>
+        data.GetDataPresent(DataFormats.Bitmap) ||
+        (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } f
+         && Aegis.Core.Schedule.ImportItineraryTool.MediaType(f[0]) is not null);
+
+    private void OnDropFiles(object sender, DragEventArgs e)
+    {
+        try
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } files
+                && Aegis.Core.Schedule.ImportItineraryTool.MediaType(files[0]) is not null)
+            { ImportImage(files[0]); return; }
+            if (e.Data.GetDataPresent(DataFormats.Bitmap)) ImportImage(SaveClipboardImage(e.Data));
+        }
+        catch (Exception ex) { AddNote($"Couldn't read that picture: {ex.Message}", Amber); }
+    }
+
+    /// <summary>Save a clipboard/dropped bitmap into AegisData/uploads as a PNG and return its path.</summary>
+    private static string SaveClipboardImage(IDataObject? data = null)
+    {
+        var source = (data is null ? Clipboard.GetImage() : data.GetData(DataFormats.Bitmap) as System.Windows.Media.Imaging.BitmapSource)
+            ?? throw new InvalidOperationException("no picture on the clipboard");
+        var dir = System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "uploads");
+        System.IO.Directory.CreateDirectory(dir);
+        var path = System.IO.Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}-paste.png");
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
+        using var file = System.IO.File.Create(path);
+        encoder.Save(file);
+        return path;
+    }
+
+    /// <summary>Hand the saved image to the brain — it reads it, then asks before writing anything.</summary>
+    private string? _echoOnce; // the instruction we send for an image — shown as the picture line instead
+
+    private void ImportImage(string path)
+    {
+        if (_controller is null) return;
+        AddUser($"📷 {System.IO.Path.GetFileName(path)} — read this into my schedule", "TYPED");
+        _echoOnce = $"Import the schedule from the image at {path}";
+        Submit(_echoOnce);
+    }
     private void OnSendClick(object sender, RoutedEventArgs e) => Submit(InputBox.Text);
     private void OnStopClick(object sender, RoutedEventArgs e) => _controller?.CancelAll();
     private void OnInputChanged(object sender, TextChangedEventArgs e) =>

@@ -47,6 +47,16 @@ public sealed class ConfirmationGate(
 
     private static ApprovalToken Mint(ActionPayload payload) => new(payload.Hash());
 
+    /// <summary>Approve an action the user confirmed DIRECTLY in AEGIS's own first-party UI — e.g. tapping
+    /// "Update now" on the update popup. That click is the same trust as the desktop confirmation card, so this
+    /// logs the approval and mints a token without popping a second card. Only ever call this from a genuine
+    /// user click in AEGIS's own window — never from the model, a remote request, or observed content.</summary>
+    public ApprovalToken ApproveFromUi(ActionPayload payload)
+    {
+        memory.LogAction($"confirm:{payload.Kind}", payload.Hash(), ok: true);
+        return Mint(payload);
+    }
+
     /// <summary>
     /// Gate a no-editable-body destructive action. Returns whether to proceed and, if
     /// not, the message to relay (remote ⇒ awaiting the confirm tap; desktop ⇒ the user
@@ -57,8 +67,13 @@ public sealed class ConfirmationGate(
     {
         var outcome = await ConfirmAsync(payload, ct);
         if (outcome.Approved) return (true, "", outcome.Token);
+        // The remote confirm tap re-sends the SAME turn with confirmed=true, so the model has to call this tool
+        // again for the action to happen. Spell that out — left to its own judgement it may decide the action is
+        // "already queued" and just chat, and the tap silently does nothing.
         return RemoteGuard.IsRemote
-            ? (false, $"CONFIRM_REQUIRED: {payload.Title}. Review the details and tap Confirm.", null)
+            ? (false, $"CONFIRM_REQUIRED: {payload.Title}. Nothing has happened yet. Tell the user to review the " +
+                      "card and tap Confirm. When this same request comes back after they confirm, CALL THIS TOOL " +
+                      "AGAIN with identical input — that second call is what performs the action.", null)
             : (false, $"Cancelled — did not {payload.Title.ToLowerInvariant()}.", null);
     }
 }

@@ -177,8 +177,8 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
         return result;
     }
 
-    /// <summary>IVisionClient: describe a screenshot via Claude's vision.</summary>
-    public async Task<string> DescribeAsync(byte[] jpeg, string prompt, CancellationToken ct = default)
+    /// <summary>IVisionClient: describe an image (screen capture JPEG, or an uploaded PNG) via Claude's vision.</summary>
+    public async Task<string> DescribeAsync(byte[] image, string prompt, string mediaType = "image/jpeg", CancellationToken ct = default)
     {
         var body = new
         {
@@ -194,7 +194,7 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
                     role = "user",
                     content = new object[]
                     {
-                        new { type = "image", source = new { type = "base64", media_type = "image/jpeg", data = Convert.ToBase64String(jpeg) } },
+                        new { type = "image", source = new { type = "base64", media_type = mediaType, data = Convert.ToBase64String(image) } },
                         new { type = "text", text = prompt },
                     },
                 },

@@ -10,8 +10,11 @@ public sealed record GestureCalibration(
     double PinchDown, double PinchRelease,
     double RegionX0, double RegionX1, double RegionY0, double RegionY1)
 {
-    /// <summary>Sensible starting point before anyone calibrates.</summary>
-    public static readonly GestureCalibration Default = new(0.50, 0.65, 0.15, 0.85, 0.14, 0.84);
+    /// <summary>Default reach box, set from a real recorded session of Zach sweeping his comfortable "screen
+    /// width": his fingertip reaches x≈0.03–0.83, y≈0.12–0.80 in frame, so THAT band maps to the whole screen
+    /// (the old 0.15–0.85/0.14–0.84 demanded he reach x≈0.92 on the right, which he can't — the right edge was
+    /// unreachable). (Pinch fields kept but unused for reach; the interpreter's UseHand applies the region only.)</summary>
+    public static readonly GestureCalibration Default = new(0.50, 0.65, 0.03, 0.83, 0.12, 0.80);
 
     /// <summary>Compute a fit from what the camera saw during calibration: the ratio while PINCHED, the ratio
     /// while OPEN, and the fingertip travel box. Down/release land inside the gap between pinched and open (with

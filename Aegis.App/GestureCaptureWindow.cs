@@ -30,16 +30,24 @@ public sealed class GestureCaptureWindow : Window
     private readonly GestureInterpreter _interp = new() { Mode = ClickMode.Dwell };
     private readonly Button _cursorBtn;
     private readonly Button _modeBtn;
+    private readonly Button _recBtn;
     private readonly Settings _settings;
     private bool _driveCursor;
     private bool _pressed; // left button currently held down (pinch drag) — tracked so we release it exactly once
 
+    // Diagnostic trace: when recording, every frame's raw fingertip + wrist + mapped cursor + frame timing is
+    // logged so movement problems (reach falling short, dropped frames, jumps) can be diagnosed from real data
+    // instead of guessed at. Buffered in memory, written to AegisData\gesture-trace.csv on stop.
+    private List<string>? _trace;
+    private double _tracePrevT = double.NaN;
+
     public GestureCaptureWindow(Settings settings)
     {
         _settings = settings;
-        // Apply any saved per-hand calibration so pinch + reach are already right for this user.
-        if (settings.HandCalibrationLeft is { } l) _interp.SetCalibration("Left", l);
-        if (settings.HandCalibrationRight is { } r) _interp.SetCalibration("Right", r);
+        // NOTE: saved per-hand reach calibrations are intentionally NOT loaded — the in-app calibrate flow produced
+        // a box whose right edge (x≈0.92) was past Zach's comfortable reach, so the right of the screen was
+        // unreachable. A single reach box measured from a real recorded session (GestureCalibration.Default) works
+        // better for both hands, so we use that. (The Calibrate button still applies a fresh fit live for a session.)
         Title = "AEGIS — Hand control (beta)";
         Width = 560; Height = 480;
         Background = Brushes.Black;
@@ -49,12 +57,15 @@ public sealed class GestureCaptureWindow : Window
         _cursorBtn.Click += (_, _) => SetDrive(!_driveCursor);
         _modeBtn = new Button { Padding = new Thickness(12, 8, 12, 8), FontSize = 14, Margin = new Thickness(8, 0, 0, 0) };
         _modeBtn.Click += (_, _) => CycleMode();
+        _recBtn = new Button { Padding = new Thickness(12, 8, 12, 8), FontSize = 14, Margin = new Thickness(8, 0, 0, 0), Content = "Record diag" };
+        _recBtn.Click += (_, _) => ToggleRecording();
         SetDrive(false);
         UpdateModeLabel();
 
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8) };
         bar.Children.Add(_cursorBtn);
         bar.Children.Add(_modeBtn);
+        bar.Children.Add(_recBtn);
 
         // Own rows, not overlaid: WebView2 is a separate-HWND (airspace) surface that draws ABOVE any WPF
         // element sharing its space, so the controls must sit in their own row beneath the camera view.
@@ -68,7 +79,7 @@ public sealed class GestureCaptureWindow : Window
         Content = grid;
 
         Loaded += async (_, _) => await InitAsync();
-        Closed += (_, _) => { ReleaseHeld(); try { _web.Dispose(); } catch { } };
+        Closed += (_, _) => { if (_trace is not null) StopRecording(); ReleaseHeld(); try { _web.Dispose(); } catch { } };
     }
 
     private void SetDrive(bool on)
@@ -95,7 +106,7 @@ public sealed class GestureCaptureWindow : Window
         var how = _interp.Mode switch
         {
             ClickMode.Pinch => "pinch thumb+index",
-            ClickMode.Dwell => "hold still ~0.8s",
+            ClickMode.Dwell => "hold still to click · fist to grab/drag/drop",
             _ => "poke forward",
         };
         _modeBtn.Content = $"Click: {_interp.Mode}  ({how})";
@@ -159,7 +170,12 @@ public sealed class GestureCaptureWindow : Window
             var root = doc.RootElement;
             var type = root.GetProperty("type").GetString();
             if (type == "calibration") { ApplyCalibration(root); return; }
-            if (type != "hand") { ReleaseHeld(); return; } // nohand / calibrating → drop any drag, don't drive
+            if (type != "hand") // nohand / calibrating → drop any drag, don't drive (but log the dropout when recording)
+            {
+                if (_trace is not null) Trace(root.TryGetProperty("t", out var nt) && nt.ValueKind == JsonValueKind.Number ? nt.GetDouble() : _tracePrevT, type ?? "?", null, null, null, null, null);
+                ReleaseHeld();
+                return;
+            }
 
             var t = root.GetProperty("t").GetDouble();
             var arr = root.GetProperty("lm");
@@ -169,9 +185,11 @@ public sealed class GestureCaptureWindow : Window
                     p.GetProperty("z").GetDouble()));
 
             // Select the calibration for whichever hand is in view (falls back to the default fit).
-            if (root.TryGetProperty("hand", out var h) && h.ValueKind == JsonValueKind.String) _interp.UseHand(h.GetString());
+            var handName = root.TryGetProperty("hand", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+            if (handName is not null) _interp.UseHand(handName);
 
             var f = _interp.Feed(lm, t);
+            if (_trace is not null) Trace(t, "hand", lm.Count > 8 ? lm[8] : null, lm.Count > 0 ? lm[0] : null, f, GestureInterpreter.FistOpenness(lm), handName);
             if (!_driveCursor || f is not { } g) { ReleaseHeld(); return; }
 
             GestureInput.MoveCursorNormalized(g.X, g.Y); // move BEFORE press so the button lands at the aim point
@@ -189,6 +207,56 @@ public sealed class GestureCaptureWindow : Window
         if (!_pressed) return;
         _pressed = false;
         GestureInput.LeftUp();
+    }
+
+    private void ToggleRecording()
+    {
+        if (_trace is null) StartRecording();
+        else StopRecording();
+    }
+
+    private void StartRecording()
+    {
+        _tracePrevT = double.NaN;
+        var (x0, x1, y0, y1) = _interp.ActiveRegion;
+        _trace = new List<string>(8192)
+        {
+            $"# AEGIS hand trace  mode={_interp.Mode}  region=x[{x0:0.###}..{x1:0.###}] y[{y0:0.###}..{y1:0.###}]  drive={_driveCursor}",
+            "t_s,dt_ms,event,rawTipX,rawTipY,rawTipZ,wristX,wristY,curX,curY,click,pressed,openness,hand",
+        };
+        _recBtn.Content = "Recording… (stop)";
+    }
+
+    private void StopRecording()
+    {
+        var rows = _trace; _trace = null;
+        _recBtn.Content = "Record diag";
+        if (rows is null) return;
+        try
+        {
+            Directory.CreateDirectory(Aegis.Core.AegisPaths.DataDir);
+            File.WriteAllLines(Path.Combine(Aegis.Core.AegisPaths.DataDir, "gesture-trace.csv"), rows);
+        }
+        catch { /* diagnostics are best-effort */ }
+    }
+
+    // One CSV row per frame while recording. Empty cells for a no-hand frame; dt_ms exposes frame gaps (the
+    // "stutter"), rawTip vs cur shows whether the hand reaches the mapped screen edges (the "can't cross" issue).
+    private void Trace(double t, string ev, HandPoint? tip, HandPoint? wrist, GestureFrame? g, double? openness, string? hand)
+    {
+        if (_trace is null || _trace.Count > 40000) return; // ~20 min cap; a session is far shorter
+        var dt = double.IsNaN(_tracePrevT) ? 0 : (t - _tracePrevT) * 1000.0;
+        _tracePrevT = t;
+        static string F(double v) => v.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        var tp = tip ?? default; var wr = wrist ?? default; var gg = g ?? default;
+        _trace.Add(string.Join(',',
+            F(t), F(dt), ev,
+            tip is null ? "" : F(tp.X), tip is null ? "" : F(tp.Y), tip is null ? "" : F(tp.Z),
+            wrist is null ? "" : F(wr.X), wrist is null ? "" : F(wr.Y),
+            g is null ? "" : F(gg.X), g is null ? "" : F(gg.Y),
+            g is null ? "" : (gg.Click ? "1" : "0"), g is null ? "" : (gg.Pressed ? "1" : "0"),
+            openness is null ? "" : F(openness.Value),
+            hand ?? ""));
     }
 
     // The calibration page finished measuring a hand: compute the fit, apply it live, and persist it per hand.

@@ -32,7 +32,8 @@ public sealed class LocalIntentRouter
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
-        Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null)
+        Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
+        Action? showStage = null, Action<bool>? handMode = null)
     {
         _memory = memory;
 
@@ -65,6 +66,22 @@ public sealed class LocalIntentRouter
         if (showSchedule is not null)
             Add(@"^(show|open|pull up|bring up|see|view)( me)?( my| the)? (schedule|calendar|week|agenda)$",
                 _ => { showSchedule(); return "Here's your schedule."; });
+
+        // "open barehands / the stage / glass board" — deterministic, so it opens the Stage window instead of
+        // being mistaken for an app or the barehands.com website.
+        if (showStage is not null)
+            Add(@"^(show|open|pull up|bring up|start|launch|fire up)( me)?( the)? (barehands|bare hands|stage|glass board|glass stage|glass wall)$",
+                _ => { showStage(); return "Barehands on — make a fist over a window to grab it, move your hand to slide it, open to drop. Say \"hand mode off\" to stop."; });
+
+        // "activate hand mode" → cursor control auto-on via the barehands engine (a corner hand-pad drives the
+        // real cursor); "hand mode off" turns it back off. Deterministic so it never mis-routes.
+        if (handMode is not null)
+        {
+            Add(@"^(activate|enable|turn on|start|begin)( the)? hand ?(mode|control|cursor|tracking)$",
+                _ => { handMode(true); return "Hand mode on — make a fist over any window to grab and move it, open to drop. Say \"hand mode off\" to stop."; });
+            Add(@"^(deactivate|disable|turn off|stop|end|exit|kill)( the)? hand ?(mode|control|cursor|tracking)$",
+                _ => { handMode(false); return "Hand mode off."; });
+        }
 
         // "open / show me my grocery list" — deterministic, zero-token: read it AND pop the KNOWS tab (lists
         // live IN the app, not as files). Handled here because the local model tends to RECITE a list it

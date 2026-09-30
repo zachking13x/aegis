@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aegis.Core;
@@ -157,6 +158,41 @@ public sealed class RemoteServer(ConversationController controller, string token
             });
         });
 
+        // TASK-IMG1: a picture of a schedule from the phone (screenshot of a rota, an itinerary, a booking).
+        // The image is saved locally and handed to the SAME brain turn a typed command would run, so the
+        // reply, the receipts and the confirm tap all behave exactly as they already do.
+        app.MapPost("/image", async (HttpContext ctx) =>
+        {
+            if (Gate(ctx) is { } denied) return denied;
+
+            ImageRequest? req;
+            try { req = await ctx.Request.ReadFromJsonAsync<ImageRequest>(); }
+            catch { return Results.BadRequest(new { error = "bad json" }); }
+            if (req is null || string.IsNullOrWhiteSpace(req.Data)) return Results.BadRequest(new { error = "no image" });
+
+            string path;
+            try { path = SaveUpload(req); }
+            catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
+
+            var text = $"Import the schedule from the image at {path}";
+            var before = CurrentSeq;
+            var result = await controller.RunRemoteTurnAsync(text, req.Confirm);
+            return Results.Json(new
+            {
+                text, // the page keeps this so a Confirm tap re-runs the same turn
+                reply = result.Reply,
+                receipts = ReceiptsAfter(before),
+                confirm_required = result.ConfirmRequired,
+                action = result.Action,
+                confirm_payload = result.Payload is null ? null : new
+                {
+                    title = result.Payload.Title,
+                    fields = result.Payload.Fields.Select(f => new { name = f.Name, value = f.Value }),
+                    body = result.Payload.Body,
+                },
+            });
+        });
+
         // Barge-in from the phone: cut off whatever AEGIS is saying on the PC. Auth'd like the rest.
         app.MapPost("/stop", (HttpContext ctx) =>
         {
@@ -205,4 +241,35 @@ public sealed class RemoteServer(ConversationController controller, string token
     }
 
     private sealed record CommandRequest(string Text, bool Confirm = false);
+
+    private sealed record ImageRequest(string Data, string? Name = null, bool Confirm = false);
+
+    private const int MaxImageBytes = 5 * 1024 * 1024; // matches the vision API's per-image ceiling
+
+    /// <summary>Write an uploaded image into AegisData/uploads under a name WE choose (never the client's), and
+    /// only for real image types — the phone can hand us bytes, not a path on this PC.</summary>
+    private static string SaveUpload(ImageRequest req)
+    {
+        var data = req.Data;
+        var comma = data.IndexOf(',');
+        if (data.StartsWith("data:", StringComparison.Ordinal) && comma > 0) data = data[(comma + 1)..]; // data: URL
+        var bytes = Convert.FromBase64String(data);
+        if (bytes.Length == 0) throw new InvalidOperationException("empty image");
+        if (bytes.Length > MaxImageBytes) throw new InvalidOperationException("image too big (over 5 MB)");
+
+        var ext = Sniff(bytes) ?? throw new InvalidOperationException("not a png/jpg/webp/gif image");
+        var dir = Path.Combine(Aegis.Core.AegisPaths.DataDir, "uploads");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss}-phone{ext}");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    /// <summary>The image type from its magic bytes — the extension a phone sends is a hint, not a fact.</summary>
+    private static string? Sniff(byte[] b) =>
+        b.Length > 12 && b[0] == 0x89 && b[1] == 0x50 ? ".png"
+        : b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 ? ".jpg"
+        : b.Length > 12 && b[0] == 0x52 && b[1] == 0x49 && b[8] == 0x57 && b[9] == 0x45 ? ".webp"
+        : b.Length > 6 && b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46 ? ".gif"
+        : null;
 }

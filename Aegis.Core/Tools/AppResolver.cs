@@ -91,12 +91,31 @@ public sealed class AppResolver
                 : Issue(hit.Name, () => StartShell(hit.LaunchSpec, ""));
         }
 
+        // No confident installed-app match. Before failing, treat it as a WEBSITE — "open youtube / netflix /
+        // gmail" means the site, not a missing app (the old dead-end that made Zach open Edge and type it
+        // himself). A known service opens its real URL; any other bare single-word name opens as name.com. This
+        // runs before the "did you mean" so flagship sites win over a stray fuzzy guess, but an app typo (which
+        // won't be in KnownSites and leaves fuzzy candidates) still gets the suggestion below.
+        if (KnownSites.TryResolve(query, out var siteName, out var siteUrl))
+        {
+            StartShell(siteUrl, "");
+            return (true, $"Opening {siteName} ({siteUrl}).", []);
+        }
+
         // Ambiguity: ask ONE clean question (ends with '?', so the F4 follow-up mic opens via the
         // router) — never dump a list and go silent.
         if (result.IsAmbiguous)
             return (false,
                 $"A few apps match '{query}': {string.Join(", ", result.Candidates.Select(c => c.Name))}. Which one?",
                 result.Candidates);
+
+        // Nothing installed and no close app suggestion → a bare single word is almost always a website; open it.
+        if (result.Candidates.Count == 0 && !query.Contains(' '))
+        {
+            var url = $"https://{query.ToLowerInvariant()}.com";
+            StartShell(url, "");
+            return (true, $"Opening {url}.", []);
+        }
 
         var message = result.Candidates.Count switch
         {
