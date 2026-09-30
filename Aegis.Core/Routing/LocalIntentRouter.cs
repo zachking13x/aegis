@@ -34,7 +34,7 @@ public sealed class LocalIntentRouter
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
         Action? showStage = null, Action<bool>? handMode = null,
-        Action? summonPanel = null, Action? clearPanels = null)
+        Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null)
     {
         _memory = memory;
 
@@ -91,6 +91,11 @@ public sealed class LocalIntentRouter
         if (clearPanels is not null)
             Add(@"^(clear|dismiss|close|hide|remove|get rid of)( the| all)? (panels|glass panels|cards)$",
                 _ => { clearPanels(); return "Cleared the panels."; });
+
+        // Quick content panels — instant, no brain round-trip.
+        if (contentPanel is not null)
+            Add(@"^(show|put|summon|bring up|pull up|give me)( me)?( my| the)? (day|today|briefing|rundown|schedule|agenda)( on)?( a)? panel$",
+                _ => { contentPanel("day"); return "Putting your day on a panel."; });
 
         // "open / show me my grocery list" — deterministic, zero-token: read it AND pop the KNOWS tab (lists
         // live IN the app, not as files). Handled here because the local model tends to RECITE a list it

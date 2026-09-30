@@ -204,6 +204,7 @@ public partial class App : Application
         _services.SummonPanelRequested = () => Dispatcher.Invoke(() => SummonPanel());
         _services.SummonPanelContentRequested = (title, body) => Dispatcher.Invoke(() => SummonPanel(title, body));
         _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
+        _services.ContentPanelRequested = kind => Dispatcher.Invoke(() => ContentPanel(kind));
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
             ShowMainWindow();
@@ -964,6 +965,21 @@ public partial class App : Application
     }
 
     private void ClearPanels() => _stageWindow?.ClearPanels();
+
+    // Quick content panel — fetch the content directly (no brain round-trip) and summon it.
+    private void ContentPanel(string kind)
+    {
+        if (_services is null) return;
+        switch (kind)
+        {
+            case "day":
+                var b = _services.Briefing.Compose("now");
+                var body = string.Join("\n\n", b.Sections.Select(s =>
+                    s.Title + "\n" + string.Join("\n", s.Lines)));
+                SummonPanel("Today", string.IsNullOrWhiteSpace(body) ? b.Spoken : body);
+                break;
+        }
+    }
 
     private void ShowControls()
     {

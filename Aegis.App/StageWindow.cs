@@ -126,6 +126,8 @@ public sealed class StageWindow : Window
                 else { _grabHwnd = 0; _overlay?.EndPanelGrab(); }
                 return;
             }
+            if (type == "resize" && _drive) { HandleResize(root); return; } // two-hand resize of the grabbed window
+            if (type == "clap" && _drive) { ShowDesktopToggle(); return; } // clap = minimize all / restore
             if (type == "ready") Log("stage ready" + (_drive ? " [hand mode — window control]" : " [demo]"));
             else if (type == "error") Log("stage error: " + (root.TryGetProperty("message", out var m) ? m.GetString() : "?"));
         }
@@ -162,6 +164,36 @@ public sealed class StageWindow : Window
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
         Log($"click at {x},{y}");
+    }
+
+    // Two-hand resize: scale the grabbed window by the change in hand distance, keeping its top-left fixed.
+    private bool _resizing;
+    private int _rzLeft, _rzTop, _rzBaseW, _rzBaseH;
+    private double _rzBaseD;
+    private void HandleResize(JsonElement root)
+    {
+        if (!(root.TryGetProperty("active", out var a) && a.ValueKind == JsonValueKind.True)) { _resizing = false; return; }
+        var panel = _overlay?.IsGrabbingPanel ?? false;
+        if (!panel && (_grabHwnd == 0 || !IsWindow(_grabHwnd))) { _resizing = false; return; } // need a grabbed panel or window
+        var d = root.GetProperty("d").GetDouble();
+        if (!_resizing)
+        {
+            _rzBaseD = Math.Max(0.03, d); _resizing = true;
+            if (panel) _overlay!.BeginPanelResize();
+            else { if (!GetWindowRect(_grabHwnd, out var r)) { _resizing = false; return; } _rzLeft = r.Left; _rzTop = r.Top; _rzBaseW = r.Right - r.Left; _rzBaseH = r.Bottom - r.Top; }
+            return;
+        }
+        var scale = Math.Clamp(d / _rzBaseD, 0.3, 4);
+        if (panel) _overlay?.ResizeHeldPanel(scale);
+        else SetWindowPos(_grabHwnd, 0, _rzLeft, _rzTop, (int)(_rzBaseW * scale), (int)(_rzBaseH * scale), SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // Clap → Win+D (show desktop; clap again restores). Minimizes your apps, not the transparent overlay.
+    private void ShowDesktopToggle()
+    {
+        keybd_event(VK_LWIN, 0, 0, 0); keybd_event(VK_D, 0, 0, 0);
+        keybd_event(VK_D, 0, KEYEVENTF_KEYUP, 0); keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, 0);
+        Log("clap → show desktop");
     }
 
     /// <summary>Summon a glass panel into the overlay (hand mode only). Nothing shows until this is called.</summary>
@@ -206,5 +238,7 @@ public sealed class StageWindow : Window
     [DllImport("user32.dll")] private static extern int SetWindowLong(nint hWnd, int index, int value);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, int data, nint extra);
-    private const uint MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4;
+    [DllImport("user32.dll")] private static extern void keybd_event(byte vk, byte scan, uint flags, nint extra);
+    private const uint MOUSEEVENTF_LEFTDOWN = 0x2, MOUSEEVENTF_LEFTUP = 0x4, KEYEVENTF_KEYUP = 0x2;
+    private const byte VK_LWIN = 0x5B, VK_D = 0x44;
 }

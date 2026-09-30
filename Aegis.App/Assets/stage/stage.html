@@ -97,7 +97,7 @@ addEventListener('resize', resize); resize();
 // ---- hand + gesture state ----
 let landmarker = null, running = false, lastT = 0, fps = 0;
 const GRAB_BELOW = 1.3, RELEASE_ABOVE = 1.65;   // openness thresholds (match the interpreter)
-const GRAB_RADIUS = 0.32, THROW_GAIN = 1.3, FRICTION = 0.9, CLAP_DIST = 0.55, CLAP_MERGE = 0.8;
+const GRAB_RADIUS = 0.32, THROW_GAIN = 1.3, FRICTION = 0.9, CLAP_DIST = 0.72, CLAP_MERGE = 1.05;
 const fistState = [false, false];
 // Per-hand grab: which card, and the wrist-relative anchor so dragging is jump-free.
 const grab = [newGrab(), newGrab()];
@@ -132,6 +132,7 @@ async function init() {
 }
 
 const hands = [null, null]; // per-slot {fingertip, wrist, palm, fist} or null
+let wasResize = false;      // hand-mode two-hand resize edge tracking
 
 function loop() {
   if (!running) return;
@@ -156,8 +157,17 @@ function loop() {
       } else { hands[s] = null; fistState[s] = false; if (grab[s].card !== -1) releaseGrab(s); }
     }
     if (DRIVE) {
-      postCursor();
-      HUD.textContent = `hand mode · ${fps.toFixed(0)} fps · ${hands[0] ? (hands[0].fist ? 'CLICK/DRAG' : 'move') : 'show your hand'}`;
+      const twoHandFist = hands[0] && hands[1] && hands[0].fist && hands[1].fist;
+      if (twoHandFist) {
+        const d = Math.hypot(hands[0].wrawx - hands[1].wrawx, hands[0].wrawy - hands[1].wrawy);
+        post({ type: 'resize', active: true, d });   // both fists → resize the grabbed window by hand distance
+      } else {
+        if (wasResize) post({ type: 'resize', active: false });
+        postCursor();
+        if (clapHappened(n)) post({ type: 'clap' }); // clap = show desktop / restore
+      }
+      wasResize = twoHandFist;
+      HUD.textContent = `hand mode · ${fps.toFixed(0)} fps · ${twoHandFist ? 'RESIZE' : (hands[0] ? (hands[0].fist ? 'CLICK/DRAG' : 'move') : 'show your hand')}`;
     } else {
       updateGrabs();
       updateClap(n);
@@ -220,6 +230,19 @@ function sweepCards() {
     c.vel.copy(dir.normalize().multiplyScalar(0.06));
   }
 }
+// Clap detector for hand mode (two open palms coming together, or merging as MediaPipe drops one). Returns true
+// once per clap. Reuses the same state/thresholds as the demo's updateClap.
+function clapHappened(n) {
+  if (clapCooldown > 0) { clapCooldown -= 20; lastBothOpen = false; lastPalmDist = 99; return false; }
+  const both = hands[0] && hands[1];
+  const bothOpen = both && !hands[0].fist && !hands[1].fist;
+  const d = both ? hands[0].palm.distanceTo(hands[1].palm) : 99;
+  const clap = (bothOpen && d < CLAP_DIST) || (lastBothOpen && lastPalmDist < CLAP_MERGE && n < 2);
+  lastBothOpen = bothOpen; lastPalmDist = d;
+  if (clap) { clapCooldown = 1500; return true; }
+  return false;
+}
+
 function updateClap(n) {
   if (clapCooldown > 0) { lastBothOpen = false; lastPalmDist = 99; return; }
   const both = hands[0] && hands[1];

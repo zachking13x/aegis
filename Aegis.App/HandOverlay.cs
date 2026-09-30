@@ -65,10 +65,11 @@ public sealed class HandOverlay : Window
     public void HideRing() => _ring.Visibility = Visibility.Collapsed;
 
     // ---- summon-able glass panels (nothing shows until summoned; live in this same overlay) ----
-    private sealed class Panel { public Border El = null!; public double Cx = 0.5, Cy = 0.45, W = 0.24, H = 0.2; }
+    private sealed class Panel { public Border El = null!; public double Cx = 0.5, Cy = 0.45, W = 0.24, H = 0.2, Vx, Vy; }
     private readonly List<Panel> _panels = new();
     private int _heldPanel = -1;
     private double _pgOffX, _pgOffY;
+    private const double ThrowSpeed = 0.028; // per-frame drag speed above which a release = a throw (dismiss)
 
     public int PanelCount => _panels.Count;
 
@@ -142,14 +143,47 @@ public sealed class HandOverlay : Window
     {
         if (_heldPanel < 0) return;
         var p = _panels[_heldPanel];
-        p.Cx = Math.Clamp(x01 + _pgOffX, 0, 1); p.Cy = Math.Clamp(y01 + _pgOffY, 0, 1);
-        Layout(p);
+        double ncx = Math.Clamp(x01 + _pgOffX, 0, 1), ncy = Math.Clamp(y01 + _pgOffY, 0, 1);
+        p.Vx = ncx - p.Cx; p.Vy = ncy - p.Cy;   // per-frame velocity, for throw-to-dismiss
+        p.Cx = ncx; p.Cy = ncy; Layout(p);
     }
 
     public void EndPanelGrab()
     {
-        if (_heldPanel >= 0) _panels[_heldPanel].El.Opacity = 1;
-        _heldPanel = -1;
+        if (_heldPanel < 0) return;
+        var p = _panels[_heldPanel];
+        p.El.Opacity = 1; _heldPanel = -1;
+        if (Math.Abs(p.Vx) + Math.Abs(p.Vy) > ThrowSpeed) FlingOff(p); // a fast flick throws it away
+    }
+
+    // Two-hand resize of the currently grabbed panel (same gesture as resizing a window).
+    private double _pgBaseW, _pgBaseH;
+    public bool BeginPanelResize()
+    {
+        if (_heldPanel < 0) return false;
+        _pgBaseW = _panels[_heldPanel].W; _pgBaseH = _panels[_heldPanel].H;
+        return true;
+    }
+    public void ResizeHeldPanel(double scale)
+    {
+        if (_heldPanel < 0) return;
+        var p = _panels[_heldPanel];
+        p.W = Math.Clamp(_pgBaseW * scale, 0.1, 0.8);
+        p.H = Math.Clamp(_pgBaseH * scale, 0.08, 0.85);
+        Layout(p);
+    }
+
+    // Throw-to-dismiss: coast in the release direction, fading, then remove when off-screen / faded out.
+    private void FlingOff(Panel p)
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            p.Cx += p.Vx * 1.6; p.Cy += p.Vy * 1.6; p.El.Opacity *= 0.88; Layout(p);
+            if (p.El.Opacity < 0.08 || p.Cx < -0.3 || p.Cx > 1.3 || p.Cy < -0.3 || p.Cy > 1.3)
+            { timer.Stop(); _panels.Remove(p); _canvas.Children.Remove(p.El); }
+        };
+        timer.Start();
     }
 
     private void MakeClickThrough()
