@@ -66,6 +66,7 @@ public sealed class AegisServices : IDisposable
     public Action<string, string>? SummonPanelContentRequested { get; set; } // summon a panel with title + content
     public Action? ClearPanelsRequested { get; set; }    // dismiss all summoned panels
     public Action<string>? ContentPanelRequested { get; set; } // quick content panel by kind ("day", …)
+    public Action<string>? WindowActionRequested { get; set; }  // "close/max/min this" — the window under the ring
 
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
@@ -302,7 +303,8 @@ public sealed class AegisServices : IDisposable
             handMode: on => HandModeRequested?.Invoke(on),
             summonPanel: () => SummonPanelRequested?.Invoke(),
             clearPanels: () => ClearPanelsRequested?.Invoke(),
-            contentPanel: kind => ContentPanelRequested?.Invoke(kind));
+            contentPanel: kind => ContentPanelRequested?.Invoke(kind),
+            windowAction: a => WindowActionRequested?.Invoke(a));
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

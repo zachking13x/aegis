@@ -205,6 +205,7 @@ public partial class App : Application
         _services.SummonPanelContentRequested = (title, body) => Dispatcher.Invoke(() => SummonPanel(title, body));
         _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
         _services.ContentPanelRequested = kind => Dispatcher.Invoke(() => ContentPanel(kind));
+        _services.WindowActionRequested = a => Dispatcher.Invoke(() => WindowActionUnderRing(a));
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
             ShowMainWindow();
@@ -965,6 +966,12 @@ public partial class App : Application
     }
 
     private void ClearPanels() => _stageWindow?.ClearPanels();
+
+    // Point + voice: act on the window the ring is over ("close/maximize/minimize this"). Only in hand mode.
+    private void WindowActionUnderRing(string action)
+    {
+        if (_stageWindow is not null && _stageDrive) _stageWindow.ActOnWindowUnderRing(action);
+    }
 
     // Quick content panel — fetch the content directly (no brain round-trip) and summon it.
     private void ContentPanel(string kind)

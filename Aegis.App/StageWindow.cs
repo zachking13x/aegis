@@ -24,9 +24,12 @@ public sealed class StageWindow : Window
     private readonly bool _drive;
     private HandOverlay? _overlay;
 
-    // Grabbed real window (hand mode). Fist = grab & move; pinch = click (separate gesture).
+    // Grabbed real window (hand mode). Fist = grab & move; dwell = click; flick-on-release = snap.
     private nint _grabHwnd;
     private int _grabWinX, _grabWinY, _grabHandX, _grabHandY;
+    private POINT _prevPt; private int _flickVX, _flickVY; private bool _hasPrev;
+    private POINT _lastPt; // where the ring is now — for "close/maximize/minimize THIS" (the window under it)
+    private const int SnapSpeed = 12; // loose release-gate (px); the real decision is aspect-normalized in SnapWindow
 
     public StageWindow(bool drive = false)
     {
@@ -113,6 +116,7 @@ public sealed class StageWindow : Window
                 _overlay?.SetCursor(x, y, down);
 
                 var pt = ScreenPoint(x, y);
+                _lastPt = pt; // remember where the ring is for "close/maximize/minimize this"
                 if (click && (_overlay?.PanelAt(x, y) ?? -1) < 0) ClickAt(pt.X, pt.Y); // hover-click a real window (not through a panel)
                 if (down)
                 {
@@ -123,7 +127,12 @@ public sealed class StageWindow : Window
                     if (_overlay?.IsGrabbingPanel ?? false) _overlay.DragPanel(x, y);
                     else if (_grabHwnd != 0) MoveGrabbed(pt);
                 }
-                else { _grabHwnd = 0; _overlay?.EndPanelGrab(); }
+                else // open hand: on the release edge, a fast flick snaps the window
+                {
+                    if (_grabHwnd != 0 && IsWindow(_grabHwnd) && Math.Abs(_flickVX) + Math.Abs(_flickVY) > SnapSpeed)
+                        SnapWindow(_grabHwnd, _flickVX, _flickVY);
+                    _grabHwnd = 0; _hasPrev = false; _overlay?.EndPanelGrab();
+                }
                 return;
             }
             if (type == "resize" && _drive) { HandleResize(root); return; } // two-hand resize of the grabbed window
@@ -145,15 +154,40 @@ public sealed class StageWindow : Window
         if (hwnd == self || hwnd == overlay) return;
         if (!GetWindowRect(hwnd, out var r)) return;
         _grabHwnd = hwnd; _grabWinX = r.Left; _grabWinY = r.Top; _grabHandX = pt.X; _grabHandY = pt.Y;
+        _prevPt = pt; _flickVX = _flickVY = 0; _hasPrev = true;
         Log($"grabbed window 0x{hwnd:X} at {r.Left},{r.Top}");
     }
 
     private void MoveGrabbed(POINT pt)
     {
         if (!IsWindow(_grabHwnd)) { _grabHwnd = 0; return; }
+        if (_hasPrev) { _flickVX = pt.X - _prevPt.X; _flickVY = pt.Y - _prevPt.Y; } // for flick-to-snap on release
+        _prevPt = pt; _hasPrev = true;
         var nx = _grabWinX + (pt.X - _grabHandX);
         var ny = _grabWinY + (pt.Y - _grabHandY);
         SetWindowPos(_grabHwnd, 0, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // Flick a grabbed window: left/right → snap that half, up → maximize, down → minimize.
+    private void SnapWindow(nint hwnd, int vx, int vy)
+    {
+        var wa = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new System.Drawing.Rectangle(0, 0, 1920, 1040);
+        // Compare the flick in SCREEN-PROPORTIONAL terms — a wide screen otherwise makes any sideways drift beat
+        // the vertical motion, so down-flicks were snapping left.
+        double nvx = (double)vx / Math.Max(1, wa.Width), nvy = (double)vy / Math.Max(1, wa.Height);
+        const double Min = 0.014; // fraction of the screen per frame to count as a flick
+        if (Math.Abs(nvx) >= Math.Abs(nvy))
+        {
+            if (Math.Abs(nvx) < Min) return;
+            if (vx < 0) SetWindowPos(hwnd, 0, wa.Left, wa.Top, wa.Width / 2, wa.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            else SetWindowPos(hwnd, 0, wa.Left + wa.Width / 2, wa.Top, wa.Width / 2, wa.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        else
+        {
+            if (Math.Abs(nvy) < Min) return;
+            ShowWindow(hwnd, vy < 0 ? SW_MAXIMIZE : SW_MINIMIZE);
+        }
+        Log($"snap window 0x{hwnd:X} nv={nvx:0.000},{nvy:0.000}");
     }
 
     // A quick fist-tap in place = a left click there (buttons, links, icons). Deliberate gesture, so it won't
@@ -200,6 +234,23 @@ public sealed class StageWindow : Window
     public void SummonPanel(string title, string? body = null) => _overlay?.SummonPanel(title, body);
     public void ClearPanels() => _overlay?.ClearPanels();
 
+    /// <summary>Act on the window the ring is currently over — "close/maximize/minimize this".</summary>
+    public void ActOnWindowUnderRing(string action)
+    {
+        var hwnd = GetAncestor(WindowFromPoint(_lastPt), GA_ROOT);
+        if (hwnd == 0 || hwnd == GetDesktopWindow() || hwnd == GetShellWindow() || !IsWindowVisible(hwnd)) return;
+        var self = new WindowInteropHelper(this).Handle;
+        var overlay = _overlay is not null ? new WindowInteropHelper(_overlay).Handle : 0;
+        if (hwnd == self || hwnd == overlay) return;
+        switch (action)
+        {
+            case "close": PostMessage(hwnd, WM_CLOSE, 0, 0); break;   // sends the normal close (apps can still prompt to save)
+            case "max": ShowWindow(hwnd, SW_MAXIMIZE); break;
+            case "min": ShowWindow(hwnd, SW_MINIMIZE); break;
+        }
+        Log($"window action '{action}' on 0x{hwnd:X}");
+    }
+
     private static POINT ScreenPoint(double nx, double ny)
     {
         var b = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
@@ -234,6 +285,10 @@ public sealed class StageWindow : Window
     [DllImport("user32.dll")] private static extern bool IsWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetDesktopWindow();
     [DllImport("user32.dll")] private static extern nint GetShellWindow();
+    [DllImport("user32.dll")] private static extern bool ShowWindow(nint hwnd, int cmd);
+    [DllImport("user32.dll")] private static extern nint PostMessage(nint hwnd, uint msg, nint w, nint l);
+    private const int SW_MAXIMIZE = 3, SW_MINIMIZE = 6;
+    private const uint WM_CLOSE = 0x0010;
     [DllImport("user32.dll")] private static extern int GetWindowLong(nint hWnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(nint hWnd, int index, int value);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);

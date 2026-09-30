@@ -34,7 +34,8 @@ public sealed class LocalIntentRouter
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
         Action? showStage = null, Action<bool>? handMode = null,
-        Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null)
+        Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null,
+        Action<string>? windowAction = null)
     {
         _memory = memory;
 
@@ -91,6 +92,14 @@ public sealed class LocalIntentRouter
         if (clearPanels is not null)
             Add(@"^(clear|dismiss|close|hide|remove|get rid of)( the| all)? (panels|glass panels|cards)$",
                 _ => { clearPanels(); return "Cleared the panels."; });
+
+        // Point + voice (hand mode): act on the window the ring is over.
+        if (windowAction is not null)
+        {
+            Add(@"^close (this|it|that)( window| app)?$", _ => { windowAction("close"); return "Closing it."; });
+            Add(@"^(maximize|max|fullscreen|full screen) (this|it|that)( window)?$", _ => { windowAction("max"); return "Maximized."; });
+            Add(@"^(minimize|min) (this|it|that)( window)?$", _ => { windowAction("min"); return "Minimized."; });
+        }
 
         // Quick content panels — instant, no brain round-trip.
         if (contentPanel is not null)
