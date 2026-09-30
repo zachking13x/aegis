@@ -50,13 +50,24 @@ public sealed class HologramWindow : Window
         try
         {
             _web.DefaultBackgroundColor = System.Drawing.Color.Transparent;
+            // A transparent WebView2 drops HARDWARE-composited layers (WebGL, video) — only 2D DOM paints through.
+            // The three.js canvas came out invisible (the caption text showed, the model didn't). Disabling GPU
+            // *compositing* (not the GPU itself) makes it composite the final frame in software, so the WebGL
+            // pixels + alpha reach the layered window. WebGL still runs on the GPU.
+            var options = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-gpu-compositing" };
             var env = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: Path.Combine(Aegis.Core.AegisPaths.DataDir, "webview2-holo"));
+                userDataFolder: Path.Combine(Aegis.Core.AegisPaths.DataDir, "webview2-holo"),
+                options: options);
             await _web.EnsureCoreWebView2Async(env);
             var core = _web.CoreWebView2;
             var s = core.Settings;
             s.AreDefaultContextMenusEnabled = false; s.IsStatusBarEnabled = false; s.IsZoomControlEnabled = false;
+            // DIAGNOSTIC: the page reports boot/imports/errors here so we can see why nothing renders.
+            core.WebMessageReceived += (_, e) =>
+            {
+                try { HoloLog(e.TryGetWebMessageAsString()); } catch { }
+            };
             core.SetVirtualHostNameToFolderMapping("aegis-stage",
                 Path.Combine(AppContext.BaseDirectory, "Assets"), CoreWebView2HostResourceAccessKind.Allow);
             var url = "https://aegis-stage/stage/hologram.html";
@@ -64,6 +75,12 @@ public sealed class HologramWindow : Window
                 url += "?model=" + Uri.EscapeDataString(_modelPath) + "&label=" + Uri.EscapeDataString(_label ?? "");
             core.Navigate(url);
         }
+        catch { }
+    }
+
+    private static void HoloLog(string msg)
+    {
+        try { File.AppendAllText(Path.Combine(Aegis.Core.AegisPaths.DataDir, "hologram.log"), $"{DateTime.Now:HH:mm:ss.fff} {msg}\n"); }
         catch { }
     }
 

@@ -7,11 +7,19 @@
        text-transform:uppercase;font-size:14px;text-shadow:0 0 10px #43e07a}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+<script>
+  // Catch errors (incl. module import failures) BEFORE the module runs, and report to C# for diagnosis.
+  window.__post = o => { try { window.chrome?.webview?.postMessage(JSON.stringify(o)); } catch (e) {} };
+  window.addEventListener('error', e => window.__post({ type: 'err', m: String(e.message || e), src: e.filename || '' }));
+  window.addEventListener('unhandledrejection', e => window.__post({ type: 'err', m: 'promise: ' + String(e.reason) }));
+</script>
 </head><body>
 <canvas id="c"></canvas><div id="cap"></div>
 <script type="module">
+window.__post({ type: 'boot' });
 import * as THREE from 'three';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
+window.__post({ type: 'imports-ok' });
 
 const ACCENT = 0x43e07a;
 const params = new URLSearchParams(location.search);
@@ -19,7 +27,9 @@ const model = params.get('model');          // relative glb path (same-origin), 
 document.getElementById('cap').textContent = params.get('label') || '';
 
 const canvas = document.getElementById('c');
-const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+// preserveDrawingBuffer + the env's --disable-gpu-compositing let the WebGL layer composite through the
+// transparent, click-through window (a plain transparent WebView2 drops hardware layers — only 2D DOM paints).
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 100); cam.position.set(0, 0, 4.5);
@@ -34,29 +44,50 @@ addEventListener('resize', resize); resize();
 
 // Make a loaded model read as a green HOLOGRAM: recolor every material translucent emerald, keep the geometry.
 function holographize(obj) {
+  let meshes = 0;
   obj.traverse(n => {
     if (n.isMesh) {
+      meshes++;
       n.material = new THREE.MeshStandardMaterial({
         color: ACCENT, emissive: 0x0e3a20, emissiveIntensity: 0.55,
         metalness: 0.1, roughness: 0.35, transparent: true, opacity: 0.8,
       });
     }
   });
+  return meshes;
 }
+// Outlier-robust fit: a plain bounding box breaks on models with a stray far vertex (the box blows up and the
+// real mesh scales down to a speck — exactly what happened). Sample actual vertices, CENTER on their median and
+// SCALE to a 90th-percentile radius, so a few outliers can't collapse the model.
 function fit(obj) {
-  const box = new THREE.Box3().setFromObject(obj);
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const s = 2.6 / Math.max(size.x, size.y, size.z || 1);
+  obj.updateWorldMatrix(true, true);
+  const xs = [], ys = [], zs = [], v = new THREE.Vector3();
+  obj.traverse(n => {
+    const p = n.isMesh && n.geometry?.attributes?.position;
+    if (!p) return;
+    const step = Math.max(1, Math.floor(p.count / 4000));   // cap samples per mesh
+    for (let i = 0; i < p.count; i += step) {
+      v.fromBufferAttribute(p, i).applyMatrix4(n.matrixWorld);
+      xs.push(v.x); ys.push(v.y); zs.push(v.z);
+    }
+  });
+  if (xs.length === 0) { return { sx: 0, sy: 0, sz: 0, scale: 1, pts: 0 }; }
+  const med = a => { const b = a.slice().sort((p, q) => p - q); return b[b.length >> 1]; };
+  const cx = med(xs), cy = med(ys), cz = med(zs);
+  const dist = xs.map((x, i) => Math.hypot(x - cx, ys[i] - cy, zs[i] - cz)).sort((a, b) => a - b);
+  const r = dist[Math.floor(dist.length * 0.9)] || dist[dist.length - 1] || 1;   // 90th-percentile radius
+  const s = 1.3 / r;                                                              // → ~2.6 across
+  obj.position.set(-cx * s, -cy * s, -cz * s);
   obj.scale.setScalar(s);
-  obj.position.sub(center.multiplyScalar(s));
+  return { r: +r.toFixed(2), scale: +s.toFixed(4), pts: xs.length };
 }
 
 if (model) {
+  window.__post({ type: 'loading', model });
   new GLTFLoader().load('./' + model,
-    gltf => { holographize(gltf.scene); fit(gltf.scene); spin.add(gltf.scene); },
+    gltf => { const meshes = holographize(gltf.scene); const info = fit(gltf.scene); spin.add(gltf.scene); window.__post({ type: 'model-ok', meshes, ...info }); },
     undefined,
-    () => { document.getElementById('cap').textContent = 'couldn’t load the model'; fallbackCore(); });
+    err => { document.getElementById('cap').textContent = 'couldn’t load the model'; window.__post({ type: 'err', m: 'model load failed: ' + String(err?.message || err) }); fallbackCore(); });
 } else {
   fallbackCore();
 }
@@ -66,6 +97,7 @@ function fallbackCore() {
   const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.9 }));
   const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.28, 1), new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.18 }));
   spin.add(core, shell);
+  window.__post({ type: 'geodesic-ok' });
 }
 
 (function loop(t) {

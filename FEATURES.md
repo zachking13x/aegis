@@ -320,6 +320,22 @@ spine that gates every harmful or outward action.
 - **Point at it** — because Hand control drives the real cursor, you can point at the wall to move it; richer
   point-and-say control on the wall comes next.
 
+## Barehands — control windows & holograms with your hands (beta)
+- **Hand mode** — a webcam tracks your hand over the real desktop through a transparent, click-through overlay
+  (a glowing ring follows your hand; the desktop stays clean, nothing is covered). Say **"activate hand mode"**
+  or hit **Hand control** (quick-controls or Settings). Make a **fist** to grab the window under the ring and
+  **move** it (wrist-tracked, no jump); open your hand to **drop** it. **Hover still ~0.7s** to click. **Two
+  fists** resize. **Flick** a grabbed window on release to **snap** it (left/right half, up = maximize, down =
+  minimize). **Clap** = show the desktop. Point and say **"close / maximize / minimize this"** to act on the
+  window under the ring.
+- **Summon-able glass panels** — panels are **summon-only**: nothing shows until you ask. **"summon a panel"**,
+  **"put my day on a panel"**, or the brain putting any content on one (schedule, weather, a note) drops a
+  frosted glass card you move with your hand and **throw** off-screen to dismiss. **"clear panels"** clears them.
+- **3D holograms (Airglass)** — **"show me a hologram of a dinosaur"** (or a car, a skull, anything) pulls a real
+  3D model from a free model library (Poly Pizza) and floats it over your desktop as a glowing green, slowly
+  spinning hologram — transparent and click-through, so it hovers in the room over whatever's on screen.
+  **"dismiss hologram"** closes it. Needs a free Poly Pizza key once: **"set poly pizza key <key>"**.
+
 ## Settings (in the cockpit)
 - **Everything in one themed screen** — the cockpit's **SETTINGS** tab renders AEGIS's whole control list:
   switches (wake word, barge-in, DND, daily rhythm, tone, start with Windows, overlays, hand control, wall mode…),
