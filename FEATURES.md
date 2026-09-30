@@ -342,6 +342,11 @@ spine that gates every harmful or outward action.
   below throwing a beam of light with motes drifting up through it. (The raster is keyed to world space, so a
   model authored at any scale still gets it.) **"dismiss hologram"** closes it. Needs a free Poly Pizza key
   once: **"set poly pizza key <key>"**.
+- **Grab the hologram and turn it** — in hand mode, make a **fist over the hologram** to grab it: it stops its
+  idle spin and **orbits with your hand** (move sideways to spin it, up/down to tip it). Bring in a **second fist**
+  and move your hands together/apart to **scale it** bigger or smaller. Open your hand to let go — it keeps the
+  angle and size you left it at and resumes its slow drift. Grabbing the hologram takes priority over the window
+  behind it (it's click-through), so you're always grabbing the model, not the desktop.
 - **Panic clear — `Ctrl+Alt+H`** — holograms and panels are transparent and click-through, so if one ever gets
   stuck on screen you can't click it away. This global hotkey force-clears **everything** barehands at once —
   every hologram, every glass panel, and the hand-mode ring/tracker — even an orphaned one. The **Kill** hotkey

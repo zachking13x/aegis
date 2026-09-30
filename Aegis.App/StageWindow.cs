@@ -31,6 +31,15 @@ public sealed class StageWindow : Window
     private POINT _lastPt; // where the ring is now — for "close/maximize/minimize THIS" (the window under it)
     private const int SnapSpeed = 12; // loose release-gate (px); the real decision is aspect-normalized in SnapWindow
 
+    // Hologram hand control (wired by App): a fist over the floating hologram orbits it; two fists scale it.
+    // The hologram is a separate click-through window, so grabbing it here takes priority over the window behind.
+    public Func<int, int, bool>? IsOverHologram;
+    public Action<bool>? HoloGrab;
+    public Action<double, double>? HoloRotate;
+    public Action<double>? HoloScaleTo;
+    private bool _holoGrab;
+    private double _holoScale = 1, _holoScaleBase = 1;
+
     public StageWindow(bool drive = false)
     {
         _drive = drive;
@@ -117,21 +126,26 @@ public sealed class StageWindow : Window
 
                 var pt = ScreenPoint(x, y);
                 _lastPt = pt; // remember where the ring is for "close/maximize/minimize this"
-                if (click && (_overlay?.PanelAt(x, y) ?? -1) < 0) ClickAt(pt.X, pt.Y); // hover-click a real window (not through a panel)
+                // hover-click a real window — but not through a panel, and not when over the hologram (you're orbiting it)
+                if (click && (_overlay?.PanelAt(x, y) ?? -1) < 0 && !(IsOverHologram?.Invoke(pt.X, pt.Y) ?? false)) ClickAt(pt.X, pt.Y);
                 if (down)
                 {
-                    if (!(_overlay?.IsGrabbingPanel ?? false) && _grabHwnd == 0)
+                    if (!(_overlay?.IsGrabbingPanel ?? false) && !_holoGrab && _grabHwnd == 0)
                     {
-                        if (!(_overlay?.BeginPanelGrab(x, y) ?? false)) TryGrab(pt); // a summoned panel wins; else grab the window
+                        if (_overlay?.BeginPanelGrab(x, y) ?? false) { }   // a summoned panel wins
+                        else if (BeginHoloGrab(pt)) { }                    // then the floating hologram (orbit it)
+                        else TryGrab(pt);                                  // else grab the real window
                     }
                     if (_overlay?.IsGrabbingPanel ?? false) _overlay.DragPanel(x, y);
+                    else if (_holoGrab) DragHolo(pt);
                     else if (_grabHwnd != 0) MoveGrabbed(pt);
                 }
                 else // open hand: on the release edge, a fast flick snaps the window
                 {
                     if (_grabHwnd != 0 && IsWindow(_grabHwnd) && Math.Abs(_flickVX) + Math.Abs(_flickVY) > SnapSpeed)
                         SnapWindow(_grabHwnd, _flickVX, _flickVY);
-                    _grabHwnd = 0; _hasPrev = false; _overlay?.EndPanelGrab();
+                    if (_holoGrab) { _holoGrab = false; HoloGrab?.Invoke(false); } // resume the idle spin
+                    _grabHwnd = 0; _hasPrev = false; _resizing = false; _overlay?.EndPanelGrab();
                 }
                 return;
             }
@@ -156,6 +170,22 @@ public sealed class StageWindow : Window
         _grabHwnd = hwnd; _grabWinX = r.Left; _grabWinY = r.Top; _grabHandX = pt.X; _grabHandY = pt.Y;
         _prevPt = pt; _flickVX = _flickVY = 0; _hasPrev = true;
         Log($"grabbed window 0x{hwnd:X} at {r.Left},{r.Top}");
+    }
+
+    // A fist over the floating hologram grabs IT (not the click-through window behind it) → orbit it with the hand.
+    private bool BeginHoloGrab(POINT pt)
+    {
+        if (!(IsOverHologram?.Invoke(pt.X, pt.Y) ?? false)) return false;
+        _holoGrab = true; _prevPt = pt; _hasPrev = true;
+        HoloGrab?.Invoke(true); // pause the idle spin while held
+        return true;
+    }
+
+    // Hand movement while holding the hologram → orbit: horizontal = yaw, vertical = pitch (~0.008 rad/px).
+    private void DragHolo(POINT pt)
+    {
+        if (_hasPrev) HoloRotate?.Invoke((pt.X - _prevPt.X) * 0.008, (pt.Y - _prevPt.Y) * 0.008);
+        _prevPt = pt; _hasPrev = true;
     }
 
     private void MoveGrabbed(POINT pt)
@@ -208,17 +238,19 @@ public sealed class StageWindow : Window
     {
         if (!(root.TryGetProperty("active", out var a) && a.ValueKind == JsonValueKind.True)) { _resizing = false; return; }
         var panel = _overlay?.IsGrabbingPanel ?? false;
-        if (!panel && (_grabHwnd == 0 || !IsWindow(_grabHwnd))) { _resizing = false; return; } // need a grabbed panel or window
+        if (!panel && !_holoGrab && (_grabHwnd == 0 || !IsWindow(_grabHwnd))) { _resizing = false; return; } // need a grabbed panel, hologram, or window
         var d = root.GetProperty("d").GetDouble();
         if (!_resizing)
         {
             _rzBaseD = Math.Max(0.03, d); _resizing = true;
             if (panel) _overlay!.BeginPanelResize();
+            else if (_holoGrab) _holoScaleBase = _holoScale;   // scale the hologram from its current size
             else { if (!GetWindowRect(_grabHwnd, out var r)) { _resizing = false; return; } _rzLeft = r.Left; _rzTop = r.Top; _rzBaseW = r.Right - r.Left; _rzBaseH = r.Bottom - r.Top; }
             return;
         }
         var scale = Math.Clamp(d / _rzBaseD, 0.3, 4);
         if (panel) _overlay?.ResizeHeldPanel(scale);
+        else if (_holoGrab) { _holoScale = Math.Clamp(_holoScaleBase * scale, 0.25, 4); HoloScaleTo?.Invoke(_holoScale); }
         else SetWindowPos(_grabHwnd, 0, _rzLeft, _rzTop, (int)(_rzBaseW * scale), (int)(_rzBaseH * scale), SWP_NOZORDER | SWP_NOACTIVATE);
     }
 

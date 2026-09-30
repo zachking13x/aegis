@@ -261,6 +261,15 @@ function fallbackCore() {
   window.__post({ type: 'geodesic-ok' });
 }
 
+// ---------- hand control (driven from the tracker via C#) ----------
+// Grab (fist) over the hologram → orbit it; two fists → scale it. Auto-spin pauses while grabbed, and the
+// user's orbit offset + scale persist after release. These are the only interactive surface; the visuals above
+// are untouched.
+let userYaw = 0, userPitch = 0, userScale = 1, holoGrabbed = false, autoYaw = 0, lastT = 0;
+window.holoGrab = on => { holoGrabbed = !!on; };
+window.holoRotate = (dyaw, dpitch) => { userYaw += dyaw; userPitch = Math.max(-1.3, Math.min(1.3, userPitch + dpitch)); };
+window.holoScaleTo = m => { userScale = Math.max(0.25, Math.min(4, m)); };
+
 // glitch bursts: a tear every few seconds, decaying over ~0.2s
 let glitchUntil = 0, nextGlitch = 2500;
 
@@ -270,8 +279,11 @@ let glitchUntil = 0, nextGlitch = 2500;
   U.uScan.value = -1.5 + ((s * 0.42) % 1) * 3.0;                      // band climbs the subject, then restarts
   if (t > nextGlitch) { glitchUntil = t + 160 + Math.random() * 120; nextGlitch = t + 2600 + Math.random() * 5200; }
   U.uGlitch.value = t < glitchUntil ? (0.35 + Math.random() * 0.65) : 0;
-  spin.rotation.y = t * 0.0005;
-  spin.rotation.x = Math.sin(t * 0.0003) * 0.15;
+  const dt = Math.min(50, t - lastT); lastT = t;                      // clamp: no giant jump on the first frame / after a stall
+  if (!holoGrabbed) autoYaw += dt * 0.0005;                           // idle spin; frozen while you hold it
+  spin.rotation.y = autoYaw + userYaw;
+  spin.rotation.x = (holoGrabbed ? 0 : Math.sin(t * 0.0003) * 0.15) + userPitch;
+  spin.scale.setScalar(userScale);
   renderer.render(scene, cam);
   requestAnimationFrame(loop);
 })(0);

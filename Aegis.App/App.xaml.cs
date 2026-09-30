@@ -945,6 +945,12 @@ public partial class App : Application
         _stageWindow?.Close();
         _stageDrive = drive;
         _stageWindow = new StageWindow(drive);
+        // Hand controls for the floating hologram: grab it to orbit, two fists to scale. Delegates read _hologram
+        // live, so they work whenever one is up (and no-op when it isn't).
+        _stageWindow.IsOverHologram = (px, py) => _hologram?.ContainsScreenPoint(px, py) ?? false;
+        _stageWindow.HoloGrab = on => _hologram?.SetGrab(on);
+        _stageWindow.HoloRotate = (yaw, pitch) => _hologram?.Rotate(yaw, pitch);
+        _stageWindow.HoloScaleTo = m => _hologram?.ScaleTo(m);
         _stageWindow.Closed += (_, _) => _stageWindow = null;
         _stageWindow.Show();
         if (!drive) { try { _stageWindow.Activate(); } catch { } } // hand-pad stays non-activating so clicks land elsewhere

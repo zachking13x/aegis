@@ -84,6 +84,22 @@ public sealed class HologramWindow : Window
         catch { }
     }
 
+    // ---- hand control (called from StageWindow's gesture pipeline, on the UI thread) ----
+    /// <summary>Is this screen point (physical px) inside the hologram window? Used to route a fist-grab to it.</summary>
+    public bool ContainsScreenPoint(int px, int py)
+    {
+        var h = new WindowInteropHelper(this).Handle;
+        if (h == 0 || !GetWindowRect(h, out var r)) return false;
+        return px >= r.Left && px < r.Right && py >= r.Top && py < r.Bottom;
+    }
+
+    public void SetGrab(bool on) => Exec($"window.holoGrab&&window.holoGrab({(on ? "true" : "false")})");
+    public void Rotate(double dyaw, double dpitch) => Exec($"window.holoRotate&&window.holoRotate({F(dyaw)},{F(dpitch)})");
+    public void ScaleTo(double mult) => Exec($"window.holoScaleTo&&window.holoScaleTo({F(mult)})");
+
+    private void Exec(string js) { try { _web.CoreWebView2?.ExecuteScriptAsync(js); } catch { } }
+    private static string F(double d) => d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+
     private void ApplyClickThrough()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
@@ -93,6 +109,8 @@ public sealed class HologramWindow : Window
 
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOOLWINDOW = 0x80;
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern int GetWindowLong(nint hWnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowLong(nint hWnd, int index, int value);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hWnd, out RECT r);
 }
