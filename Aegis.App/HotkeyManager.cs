@@ -7,7 +7,7 @@ namespace Aegis.App;
 /// TASK-30/32: global hotkeys via RegisterHotKey (FocusLens pattern).
 /// PTT = Ctrl+CapsLock, hold-to-talk — WM_HOTKEY fires the press, a poll on
 /// GetAsyncKeyState detects release (RegisterHotKey has no key-up event).
-/// Kill = Ctrl+Shift+CapsLock.
+/// Kill = Ctrl+Shift+CapsLock. Panic-clear (holograms/panels/hand overlay) = Ctrl+Alt+H.
 /// </summary>
 public sealed class HotkeyManager : IDisposable
 {
@@ -16,18 +16,21 @@ public sealed class HotkeyManager : IDisposable
     public event Action? KillPressed;
     public event Action? CockpitPressed;
     public event Action? OverlayPressed;   // TASK-M2: flick the game overlay on/off
+    public event Action? PanicClearPressed; // Ctrl+Alt+H — force-clear stuck holograms/panels/hand overlay
 
     private const int WM_HOTKEY = 0x0312;
     private const int PttId = 1;
     private const int KillId = 2;
     private const int CockpitId = 3;
     private const int OverlayId = 4;
+    private const int PanicId = 5;
     private const uint MOD_CONTROL = 0x2;
     private const uint MOD_ALT = 0x1;
     private const uint MOD_SHIFT = 0x4;
     private const uint MOD_NOREPEAT = 0x4000;
     private const uint VK_CAPITAL = 0x14;
     private const uint VK_O = 0x4F;
+    private const uint VK_H = 0x48;
 
     private readonly HwndSource _source;
     private bool _holding;
@@ -46,6 +49,7 @@ public sealed class HotkeyManager : IDisposable
         RegisterHotKey(_source.Handle, KillId, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_CAPITAL);
         RegisterHotKey(_source.Handle, CockpitId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_CAPITAL);
         RegisterHotKey(_source.Handle, OverlayId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_O); // Ctrl+Alt+O
+        RegisterHotKey(_source.Handle, PanicId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_H);   // Ctrl+Alt+H
     }
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
@@ -72,6 +76,10 @@ public sealed class HotkeyManager : IDisposable
                 OverlayPressed?.Invoke();
                 handled = true;
                 break;
+            case PanicId:
+                PanicClearPressed?.Invoke();
+                handled = true;
+                break;
         }
         return 0;
     }
@@ -91,6 +99,7 @@ public sealed class HotkeyManager : IDisposable
         UnregisterHotKey(_source.Handle, KillId);
         UnregisterHotKey(_source.Handle, CockpitId);
         UnregisterHotKey(_source.Handle, OverlayId);
+        UnregisterHotKey(_source.Handle, PanicId);
         _source.Dispose();
     }
 

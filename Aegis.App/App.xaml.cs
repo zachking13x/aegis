@@ -249,7 +249,8 @@ public partial class App : Application
         _hotkeys = new HotkeyManager();
         _hotkeys.PttPressed += () => _services.Controller.BeginPushToTalk();
         _hotkeys.PttReleased += () => _services.Controller.EndPushToTalk();
-        _hotkeys.KillPressed += () => _services.Controller.CancelAll();
+        _hotkeys.KillPressed += () => { _services.Controller.CancelAll(); Dispatcher.Invoke(KillOverlays); };
+        _hotkeys.PanicClearPressed += () => Dispatcher.Invoke(KillOverlays);
         _hotkeys.CockpitPressed += () => Dispatcher.Invoke(ToggleHomeBase);
         _hotkeys.OverlayPressed += () => Dispatcher.Invoke(() => SetOverlayEnabled(!_settings.HudVisible));
 
@@ -1013,6 +1014,20 @@ public partial class App : Application
         foreach (var w in Application.Current.Windows.OfType<HologramWindow>().ToList())
             try { w.Close(); } catch { }
         _hologram = null;
+    }
+
+    // Panic escape hatch (Ctrl+Alt+H, and folded into the Kill hotkey): force-clear EVERY barehands overlay —
+    // holograms, glass panels, and the hand-mode ring/tracker. They're transparent + click-through, so you can't
+    // click them away; this is the reliable local kill for anything stuck on screen. Enumerates windows so an
+    // orphaned one (lost reference) still dies.
+    private void KillOverlays()
+    {
+        foreach (var w in Application.Current.Windows.OfType<HologramWindow>().ToList())
+            try { w.Close(); } catch { }
+        _hologram = null;
+        foreach (var w in Application.Current.Windows.OfType<StageWindow>().ToList())
+            try { w.Close(); } catch { }   // the StageWindow hosts the ring overlay + all summoned panels
+        _stageWindow = null;
     }
 
     // Quick content panel — fetch the content directly (no brain round-trip) and summon it.

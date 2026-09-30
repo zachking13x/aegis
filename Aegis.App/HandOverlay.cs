@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 
@@ -32,7 +33,7 @@ public sealed class HandOverlay : Window
         IsHitTestVisible = false;
         Content = _canvas;
 
-        var accent = Color.FromRgb(0x43, 0xE0, 0x7A);
+        var accent = Accent;
         _ring = new Ellipse
         {
             Width = R * 2, Height = R * 2,
@@ -75,30 +76,125 @@ public sealed class HandOverlay : Window
 
     public void SummonPanel(string title, string? body = null)
     {
-        var accent = Color.FromRgb(0x43, 0xE0, 0x7A);
-        var stack = new System.Windows.Controls.StackPanel { Margin = new Thickness(15, 13, 15, 13) };
-        stack.Children.Add(new System.Windows.Controls.TextBlock
+        // Header: a lit dot + spaced-caps Bahnschrift, the same label voice as the Command Deck.
+        var head = new System.Windows.Controls.StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
+        head.Children.Add(new Ellipse
         {
-            Text = title, Foreground = new SolidColorBrush(accent), FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+            Width = 7, Height = 7, Fill = new SolidColorBrush(Accent), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 1, 9, 0),
+            Effect = new DropShadowEffect { Color = Accent, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.9 },
+        });
+        head.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = Views.DeckUi.Track(title.ToUpperInvariant()), Foreground = new SolidColorBrush(Color.FromRgb(0x8F, 0xF0, 0xB4)),
+            FontFamily = Views.DeckUi.LabelFont, FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        var stack = new System.Windows.Controls.StackPanel { Margin = new Thickness(19, 16, 19, 16) };
+        stack.Children.Add(head);
+        stack.Children.Add(new Rectangle    // hairline rule that fades out, like light running off the edge
+        {
+            Height = 1, Margin = new Thickness(0, 0, 0, 11),
+            Fill = Grad(0, 0, 1, 0, (Color.FromArgb(0x99, Accent.R, Accent.G, Accent.B), 0),
+                                    (Color.FromArgb(0x22, Accent.R, Accent.G, Accent.B), 0.55),
+                                    (Color.FromArgb(0x00, Accent.R, Accent.G, Accent.B), 1)),
         });
         if (!string.IsNullOrWhiteSpace(body))
             stack.Children.Add(new System.Windows.Controls.TextBlock
             {
                 Text = body, Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xF1, 0xE1)),
-                FontFamily = new FontFamily("Segoe UI"), FontSize = 13, TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 8, 0, 0), LineHeight = 19,
+                FontFamily = Views.DeckUi.SerifFont, FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 21,
             });
+
+        // Glass is faked: WPF can't blur the desktop behind a layered window, so the depth comes from a tinted
+        // gradient body, a lit top edge, a sheen down the first third and corner brackets catching the light.
+        var grid = new Grid();
+        grid.Children.Add(new Rectangle
+        {
+            RadiusX = 13, RadiusY = 13, Margin = new Thickness(1), IsHitTestVisible = false,
+            Fill = Grad(0, 0, 0.55, 1, (Color.FromArgb(0x1E, 0xB8, 0xFF, 0xD2), 0),
+                                       (Color.FromArgb(0x08, 0xB8, 0xFF, 0xD2), 0.34),
+                                       (Color.FromArgb(0x00, 0xB8, 0xFF, 0xD2), 0.62)),
+        });
+        foreach (var b in Brackets()) grid.Children.Add(b);
+        grid.Children.Add(stack);
+
         var border = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0x33, 0x0C, 0x22, 0x18)), // more see-through; Claude Design polishes
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x99, accent.R, accent.G, accent.B)),
-            BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12),
-            Effect = new DropShadowEffect { Color = accent, BlurRadius = 26, ShadowDepth = 0, Opacity = 0.35 },
-            IsHitTestVisible = false, Child = stack,
+            Background = Grad(0, 0, 0.6, 1, (Color.FromArgb(0xB3, 0x10, 0x2C, 0x1E), 0),
+                                            (Color.FromArgb(0x9E, 0x07, 0x16, 0x0F), 0.55),
+                                            (Color.FromArgb(0xAA, 0x03, 0x0A, 0x07), 1)),
+            BorderBrush = Grad(0, 0, 0.35, 1, (Color.FromArgb(0xCC, 0x8F, 0xF0, 0xB4), 0),
+                                              (Color.FromArgb(0x8C, Accent.R, Accent.G, Accent.B), 0.5),
+                                              (Color.FromArgb(0x3D, 0x1F, 0x6B, 0x45), 1)),
+            BorderThickness = new Thickness(1.2), CornerRadius = new CornerRadius(14),
+            Effect = new DropShadowEffect { Color = Accent, BlurRadius = 30, ShadowDepth = 0, Opacity = 0.32 },
+            IsHitTestVisible = false, Child = grid, RenderTransformOrigin = new Point(0.5, 0.5),
         };
-        var p = new Panel { El = border, Cx = 0.5, Cy = 0.42, H = string.IsNullOrWhiteSpace(body) ? 0.14 : 0.26 };
-        _panels.Add(p); _canvas.Children.Add(border); Layout(p);
+        // Cascade, so a second summon doesn't land dead-on the first and read as one smeared panel.
+        var n = _panels.Count % 4;
+        var p = new Panel { El = border, Cx = 0.5 + 0.028 * n, Cy = 0.36 + 0.075 * n };
+        p.H = MeasuredHeight(border, p.W);
+        _panels.Add(p); _canvas.Children.Add(border); Layout(p); Materialize(border);
+    }
+
+    private static readonly Color Accent = Color.FromRgb(0x43, 0xE0, 0x7A);
+
+    /// <summary>Normalized height that just fits the panel's content, so a one-line note isn't a big empty box.</summary>
+    private double MeasuredHeight(Border el, double w01)
+    {
+        var w = _canvas.ActualWidth > 0 ? _canvas.ActualWidth : ActualWidth;
+        var h = _canvas.ActualHeight > 0 ? _canvas.ActualHeight : ActualHeight;
+        if (w <= 0 || h <= 0) return 0.16;                       // overlay not laid out yet — a sane default
+        el.Measure(new Size(w01 * w, double.PositiveInfinity));
+        return Math.Clamp(el.DesiredSize.Height / h, 0.07, 0.55);
+    }
+
+    private static LinearGradientBrush Grad(double x1, double y1, double x2, double y2, params (Color c, double at)[] stops)
+    {
+        var b = new LinearGradientBrush { StartPoint = new Point(x1, y1), EndPoint = new Point(x2, y2) };
+        foreach (var (c, at) in stops) b.GradientStops.Add(new GradientStop(c, at));
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>Four corner brackets, so the panel reads as a framed pane of glass rather than a rounded box.</summary>
+    private static IEnumerable<Path> Brackets()
+    {
+        var geo = Geometry.Parse("M0,17 L0,6 Q0,0 6,0 L17,0");   // one rounded corner, traced
+        geo.Freeze();
+        var corners = new (HorizontalAlignment h, VerticalAlignment v, double sx, double sy)[]
+        {
+            (HorizontalAlignment.Left, VerticalAlignment.Top, 1, 1),
+            (HorizontalAlignment.Right, VerticalAlignment.Top, -1, 1),
+            (HorizontalAlignment.Left, VerticalAlignment.Bottom, 1, -1),
+            (HorizontalAlignment.Right, VerticalAlignment.Bottom, -1, -1),
+        };
+        foreach (var (h, v, sx, sy) in corners)
+            yield return new Path
+            {
+                Data = geo, Stroke = new SolidColorBrush(Color.FromArgb(0xD9, 0x8F, 0xF0, 0xB4)), StrokeThickness = 1.4,
+                HorizontalAlignment = h, VerticalAlignment = v, Margin = new Thickness(7), IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(sx, sy),
+            };
+    }
+
+    /// <summary>Summoned panels fade and scale in — they arrive like a projection, not a popped-in rectangle.
+    /// The animations are released on completion so the drag/throw code can still set Opacity directly.</summary>
+    private static void Materialize(Border el)
+    {
+        var scale = new ScaleTransform(0.93, 0.93);
+        el.RenderTransform = scale;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var dur = TimeSpan.FromMilliseconds(190);
+        var fade = new DoubleAnimation(0, 1, dur) { EasingFunction = ease };
+        fade.Completed += (_, _) => { el.BeginAnimation(OpacityProperty, null); el.Opacity = 1; };
+        el.BeginAnimation(OpacityProperty, fade);
+        var grow = new DoubleAnimation(0.93, 1, dur) { EasingFunction = ease };
+        grow.Completed += (_, _) => { scale.BeginAnimation(ScaleTransform.ScaleXProperty, null); scale.BeginAnimation(ScaleTransform.ScaleYProperty, null); scale.ScaleX = scale.ScaleY = 1; };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
     }
 
     public void ClearPanels()

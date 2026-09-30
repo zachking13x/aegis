@@ -330,11 +330,23 @@ spine that gates every harmful or outward action.
   window under the ring.
 - **Summon-able glass panels** — panels are **summon-only**: nothing shows until you ask. **"summon a panel"**,
   **"put my day on a panel"**, or the brain putting any content on one (schedule, weather, a note) drops a
-  frosted glass card you move with your hand and **throw** off-screen to dismiss. **"clear panels"** clears them.
+  smoked-glass card you move with your hand and **throw** off-screen to dismiss. **"clear panels"** clears them.
+  Each card fades and scales in like a projection, **sizes itself to its content**, and cascades so a second
+  summon doesn't land on the first: a lit dot and spaced-caps Bahnschrift header over a fading hairline rule,
+  Sitka body text, corner brackets and a lit top edge — the Command Deck's voice, on glass.
 - **3D holograms (Airglass)** — **"show me a hologram of a dinosaur"** (or a car, a skull, anything) pulls a real
   3D model from a free model library (Poly Pizza) and floats it over your desktop as a glowing green, slowly
   spinning hologram — transparent and click-through, so it hovers in the room over whatever's on screen.
-  **"dismiss hologram"** closes it. Needs a free Poly Pizza key once: **"set poly pizza key <key>"**.
+  It's **projected**, not just tinted: the subject is rim-lit and see-through with a light wireframe over it,
+  a raster of scanlines and a bright band sweeping up it, the odd glitch tear, and a ticked emitter plate
+  below throwing a beam of light with motes drifting up through it. (The raster is keyed to world space, so a
+  model authored at any scale still gets it.) **"dismiss hologram"** closes it. Needs a free Poly Pizza key
+  once: **"set poly pizza key <key>"**.
+- **Panic clear — `Ctrl+Alt+H`** — holograms and panels are transparent and click-through, so if one ever gets
+  stuck on screen you can't click it away. This global hotkey force-clears **everything** barehands at once —
+  every hologram, every glass panel, and the hand-mode ring/tracker — even an orphaned one. The **Kill** hotkey
+  (`Ctrl+Shift+CapsLock`, which also cancels whatever AEGIS is saying/doing) clears them too, so the panic reflex
+  works either way.
 
 ## Settings (in the cockpit)
 - **Everything in one themed screen** — the cockpit's **SETTINGS** tab renders AEGIS's whole control list:

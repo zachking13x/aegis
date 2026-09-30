@@ -3,8 +3,11 @@
 <style>
   html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif}
   #c{position:absolute;inset:0;width:100%;height:100%}
-  #cap{position:absolute;bottom:6%;left:0;right:0;text-align:center;color:#8fdca8;letter-spacing:3px;
-       text-transform:uppercase;font-size:14px;text-shadow:0 0 10px #43e07a}
+  /* Only the caption is DOM — anything else full-screen would paint a visible rectangle over the desktop. */
+  #cap{position:absolute;bottom:5.5%;left:0;right:0;text-align:center;color:#a8f0c2;letter-spacing:4px;
+       text-transform:uppercase;font-size:13px;text-shadow:0 0 12px #43e07a,0 0 30px rgba(67,224,122,.5);
+       animation:capflicker 5s steps(1,end) infinite}
+  @keyframes capflicker{0%,96%,100%{opacity:1}97%{opacity:.35}98%{opacity:.9}99%{opacity:.5}}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
 <script>
@@ -22,6 +25,7 @@ import { GLTFLoader } from './vendor/GLTFLoader.js';
 window.__post({ type: 'imports-ok' });
 
 const ACCENT = 0x43e07a;
+const ACC = new THREE.Color(ACCENT);
 const params = new URLSearchParams(location.search);
 const model = params.get('model');          // relative glb path (same-origin), or null
 document.getElementById('cap').textContent = params.get('label') || '';
@@ -32,28 +36,92 @@ const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
-const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 100); cam.position.set(0, 0, 4.5);
-scene.add(new THREE.AmbientLight(0x335544, 1.1));
-const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(2, 3, 4); scene.add(key);
-const glow = new THREE.PointLight(ACCENT, 1.4, 20); glow.position.set(-2, 1, 3); scene.add(glow);
+const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 100); cam.position.set(0, 0.35, 4.8); cam.lookAt(0, -0.1, 0);
 
 const spin = new THREE.Group(); scene.add(spin);
 
 function resize() { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
-// Make a loaded model read as a green HOLOGRAM: recolor every material translucent emerald, keep the geometry.
+// ---------- the hologram look ----------
+// Shared clock/scan/glitch so every surface flickers and gets swept as ONE projection.
+const U = {
+  uTime:    { value: 0 },
+  uScan:    { value: -2 },      // height of the bright band sweeping up the subject
+  uGlitch:  { value: 0 },       // brief horizontal tear, fired every few seconds
+  uColor:   { value: ACC },
+  uOpacity: { value: 1 },
+};
+
+// Colour blends ADDITIVELY (surfaces stack into glow) while alpha accumulates normally — a plain additive
+// blend leaves the alpha channel near zero, and this window is layered, so those pixels would vanish.
+const holoBlend = {
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
+  blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+};
+
+const HOLO_VERT = `
+  varying vec3 vN; varying vec3 vView; varying vec3 vWorld;
+  uniform float uTime; uniform float uGlitch;
+  void main() {
+    vN = normalize(normalMatrix * normal);
+    vec3 p = position;
+    // glitch: a couple of horizontal slices slide sideways for a few frames
+    p.x += uGlitch * 0.08 * step(0.72, fract(position.y * 3.1 + uTime * 0.7));
+    vWorld = (modelMatrix * vec4(p, 1.0)).xyz;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vView = normalize(-mv.xyz);
+    gl_Position = projectionMatrix * mv;
+  }`;
+
+const HOLO_FRAG = `
+  varying vec3 vN; varying vec3 vView; varying vec3 vWorld;
+  uniform float uTime; uniform float uScan; uniform float uGlitch;
+  uniform vec3 uColor; uniform float uOpacity;
+  void main() {
+    // rim: grazing angles glow hard, the face of it stays ghostly — the thing that reads as "not solid"
+    float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vView))), 2.7);
+    float body = 0.04 + 0.15 * abs(dot(normalize(vN), normalize(vec3(0.35, 0.75, 0.55))));
+    // fine scanlines ride the subject itself, so they hold still as it turns
+    float lines = mix(0.62, 1.0, 0.5 + 0.5 * sin(vWorld.y * 120.0 - uTime * 4.0));
+    float coarse = mix(0.86, 1.0, 0.5 + 0.5 * sin(vWorld.y * 17.0 + uTime * 1.1));
+    // one bright band sweeping up, like the projector is re-drawing it
+    float sweep = smoothstep(0.07, 0.0, abs(vWorld.y - uScan));
+    // projector flicker: fast, shallow, never a full dropout
+    float flick = 0.93 + 0.07 * sin(uTime * 31.0) * sin(uTime * 7.3) + uGlitch * 0.10;
+    float a = (body + fres * 1.45 + sweep * 0.32) * lines * coarse * flick * uOpacity;
+    vec3 col = uColor * (0.30 + fres * 1.60 + sweep * 0.95);
+    gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+  }`;
+
+const holoMaterial = () => new THREE.ShaderMaterial({
+  uniforms: U, vertexShader: HOLO_VERT, fragmentShader: HOLO_FRAG, ...holoBlend,
+});
+
+// Make a loaded model read as a green HOLOGRAM: swap every material for the holo shader, keep the geometry.
+// A light wireframe copy goes over it (skipped on dense meshes, where it would just read as noise).
 function holographize(obj) {
-  let meshes = 0;
+  let meshes = 0, tris = 0;
+  const wire = [];
   obj.traverse(n => {
-    if (n.isMesh) {
-      meshes++;
-      n.material = new THREE.MeshStandardMaterial({
-        color: ACCENT, emissive: 0x0e3a20, emissiveIntensity: 0.55,
-        metalness: 0.1, roughness: 0.35, transparent: true, opacity: 0.8,
-      });
-    }
+    if (!n.isMesh) return;
+    meshes++;
+    tris += (n.geometry?.index?.count || n.geometry?.attributes?.position?.count || 0) / 3;
+    n.material = holoMaterial();
+    n.renderOrder = 2;
+    wire.push(n);
   });
+  if (tris < 40000) {
+    for (const n of wire) {
+      const w = new THREE.Mesh(n.geometry, new THREE.MeshBasicMaterial({
+        color: ACCENT, wireframe: true, transparent: true, opacity: 0.22, depthWrite: false,
+      }));
+      w.renderOrder = 3;
+      n.add(w);
+    }
+  }
   return meshes;
 }
 // Outlier-robust fit: a plain bounding box breaks on models with a stray far vertex (the box blows up and the
@@ -82,6 +150,91 @@ function fit(obj) {
   return { r: +r.toFixed(2), scale: +s.toFixed(4), pts: xs.length };
 }
 
+// ---------- the projector: emitter plate, light cone, drifting motes ----------
+const BASE_Y = -1.6;
+
+function emitter() {
+  const g = new THREE.Group(); g.position.y = BASE_Y; scene.add(g);
+
+  // plate: a soft disc with a ticked rim, brightest at the centre where the beam leaves
+  const plate = new THREE.Mesh(new THREE.CircleGeometry(1.15, 64), new THREE.ShaderMaterial({
+    uniforms: U, ...holoBlend, depthWrite: false,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec2 vUv; uniform float uTime; uniform vec3 uColor;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p), a = atan(p.y, p.x);
+        float disc = smoothstep(1.0, 0.0, r) * 0.09;
+        float rings = smoothstep(0.03, 0.0, abs(fract(r * 5.0 - uTime * 0.35) - 0.5) - 0.46) * 0.22;
+        float ticks = step(0.55, fract(a * 9.55)) * smoothstep(0.02, 0.0, abs(r - 0.93)) * 0.32;
+        float pulse = 0.85 + 0.15 * sin(uTime * 2.2);
+        float v = (disc + rings * smoothstep(1.0, 0.25, r) + ticks) * pulse;
+        gl_FragColor = vec4(uColor * (0.8 + v), clamp(v * 0.9, 0.0, 1.0));
+      }`,
+  }));
+  plate.rotation.x = -Math.PI / 2; plate.renderOrder = 0; g.add(plate);
+
+  // the beam: a cone of light widening upward out of the plate
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4.4, 48, 1, true), new THREE.ShaderMaterial({
+    uniforms: U, ...holoBlend, depthWrite: false,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec2 vUv; uniform float uTime; uniform vec3 uColor;
+      void main() {
+        float up = vUv.y;                                  // 0 at the wide top, 1 at the apex on the plate
+        float fade = pow(up, 2.6) * 0.13;                  // densest right above the emitter
+        float streak = 0.75 + 0.25 * sin(vUv.x * 90.0 + uTime * 0.6);
+        float drift = 0.85 + 0.15 * sin(up * 26.0 - uTime * 2.4);
+        float v = fade * streak * drift;
+        gl_FragColor = vec4(uColor * 1.15, clamp(v, 0.0, 1.0));
+      }`,
+  }));
+  cone.position.y = 2.2; cone.rotation.x = Math.PI; cone.renderOrder = 1; g.add(cone);
+  return g;
+}
+
+// motes: specks of the projection drifting up through the beam
+function motes(n = 420) {
+  const pos = new Float32Array(n * 3), seed = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = Math.sqrt(Math.random()) * 1.45, a = Math.random() * Math.PI * 2;
+    pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = Math.random() * 3.2; pos[i * 3 + 2] = Math.sin(a) * r;
+    seed[i] = Math.random();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+  const pts = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: U, ...holoBlend, side: THREE.FrontSide,
+    vertexShader: `
+      attribute float seed; varying float vSeed; uniform float uTime;
+      void main() {
+        vSeed = seed;
+        vec3 p = position;
+        p.y = mod(p.y + uTime * (0.10 + seed * 0.22), 3.2);             // rise, then wrap back to the plate
+        p.x += sin(uTime * 0.5 + seed * 6.28) * 0.06;
+        p.z += cos(uTime * 0.4 + seed * 6.28) * 0.06;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_PointSize = (1.4 + seed * 2.6) * (3.2 / -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying float vSeed; uniform float uTime; uniform vec3 uColor;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float soft = smoothstep(0.5, 0.0, d);
+        float tw = 0.45 + 0.55 * sin(uTime * (1.6 + vSeed * 3.0) + vSeed * 12.0);
+        gl_FragColor = vec4(uColor * 1.45, soft * soft * (0.45 + 0.55 * tw));
+      }`,
+  }));
+  pts.position.y = BASE_Y; pts.renderOrder = 1; scene.add(pts);
+  return pts;
+}
+
+emitter(); motes();
+
 if (model) {
   window.__post({ type: 'loading', model });
   new GLTFLoader().load('./' + model,
@@ -94,13 +247,29 @@ if (model) {
 
 // Fallback / bare "show a hologram": the glowing geodesic core.
 function fallbackCore() {
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.9 }));
-  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.28, 1), new THREE.MeshBasicMaterial({ color: ACCENT, wireframe: true, transparent: true, opacity: 0.18 }));
-  spin.add(core, shell);
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), holoMaterial());
+  core.renderOrder = 2;
+  const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(1.002, 2), new THREE.MeshBasicMaterial({
+    color: ACCENT, wireframe: true, transparent: true, opacity: 0.30, depthWrite: false,
+  }));
+  wire.renderOrder = 3;
+  const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.34, 1), new THREE.MeshBasicMaterial({
+    color: ACCENT, wireframe: true, transparent: true, opacity: 0.11, depthWrite: false,
+  }));
+  shell.renderOrder = 3;
+  const g = new THREE.Group(); g.add(core, wire, shell); g.scale.setScalar(0.78); spin.add(g);
   window.__post({ type: 'geodesic-ok' });
 }
 
+// glitch bursts: a tear every few seconds, decaying over ~0.2s
+let glitchUntil = 0, nextGlitch = 2500;
+
 (function loop(t) {
+  const s = t * 0.001;
+  U.uTime.value = s;
+  U.uScan.value = -1.5 + ((s * 0.42) % 1) * 3.0;                      // band climbs the subject, then restarts
+  if (t > nextGlitch) { glitchUntil = t + 160 + Math.random() * 120; nextGlitch = t + 2600 + Math.random() * 5200; }
+  U.uGlitch.value = t < glitchUntil ? (0.35 + Math.random() * 0.65) : 0;
   spin.rotation.y = t * 0.0005;
   spin.rotation.x = Math.sin(t * 0.0003) * 0.15;
   renderer.render(scene, cam);
