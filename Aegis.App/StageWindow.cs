@@ -113,10 +113,17 @@ public sealed class StageWindow : Window
                 _overlay?.SetCursor(x, y, down);
 
                 var pt = ScreenPoint(x, y);
-                if (click) ClickAt(pt.X, pt.Y);                   // pinch → left click there
-                if (down && _grabHwnd == 0) TryGrab(pt);          // fist → grab the window under the ring
-                else if (down && _grabHwnd != 0) MoveGrabbed(pt); // hold + move → the window follows the hand
-                else if (!down) _grabHwnd = 0;                    // open → drop
+                if (click && (_overlay?.PanelAt(x, y) ?? -1) < 0) ClickAt(pt.X, pt.Y); // hover-click a real window (not through a panel)
+                if (down)
+                {
+                    if (!(_overlay?.IsGrabbingPanel ?? false) && _grabHwnd == 0)
+                    {
+                        if (!(_overlay?.BeginPanelGrab(x, y) ?? false)) TryGrab(pt); // a summoned panel wins; else grab the window
+                    }
+                    if (_overlay?.IsGrabbingPanel ?? false) _overlay.DragPanel(x, y);
+                    else if (_grabHwnd != 0) MoveGrabbed(pt);
+                }
+                else { _grabHwnd = 0; _overlay?.EndPanelGrab(); }
                 return;
             }
             if (type == "ready") Log("stage ready" + (_drive ? " [hand mode — window control]" : " [demo]"));
@@ -156,6 +163,10 @@ public sealed class StageWindow : Window
         mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
         Log($"click at {x},{y}");
     }
+
+    /// <summary>Summon a glass panel into the overlay (hand mode only). Nothing shows until this is called.</summary>
+    public void SummonPanel(string title, string? body = null) => _overlay?.SummonPanel(title, body);
+    public void ClearPanels() => _overlay?.ClearPanels();
 
     private static POINT ScreenPoint(double nx, double ny)
     {

@@ -33,7 +33,8 @@ public sealed class LocalIntentRouter
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
-        Action? showStage = null, Action<bool>? handMode = null)
+        Action? showStage = null, Action<bool>? handMode = null,
+        Action? summonPanel = null, Action? clearPanels = null)
     {
         _memory = memory;
 
@@ -82,6 +83,14 @@ public sealed class LocalIntentRouter
             Add(@"^(deactivate|disable|turn off|stop|end|exit|kill)( the)? hand ?(mode|control|cursor|tracking)$",
                 _ => { handMode(false); return "Hand mode off."; });
         }
+
+        // "summon a panel" / "clear panels" — summon-only glass panels in the hand-mode overlay.
+        if (summonPanel is not null)
+            Add(@"^(summon|show|bring up|pull up|open|new|add|give me)( me)?( a| the| my)? (panel|glass panel|card|note panel)$",
+                _ => { summonPanel(); return "Summoning a panel — grab it with a fist to move it."; });
+        if (clearPanels is not null)
+            Add(@"^(clear|dismiss|close|hide|remove|get rid of)( the| all)? (panels|glass panels|cards)$",
+                _ => { clearPanels(); return "Cleared the panels."; });
 
         // "open / show me my grocery list" — deterministic, zero-token: read it AND pop the KNOWS tab (lists
         // live IN the app, not as files). Handled here because the local model tends to RECITE a list it

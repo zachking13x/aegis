@@ -201,6 +201,9 @@ public partial class App : Application
         // "show my schedule" — bring the cockpit up on its Schedule tab.
         _services.ShowStageRequested = () => Dispatcher.Invoke(() => ShowStage(true));
         _services.HandModeRequested = on => Dispatcher.Invoke(() => HandMode(on));
+        _services.SummonPanelRequested = () => Dispatcher.Invoke(() => SummonPanel());
+        _services.SummonPanelContentRequested = (title, body) => Dispatcher.Invoke(() => SummonPanel(title, body));
+        _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
             ShowMainWindow();
@@ -949,6 +952,19 @@ public partial class App : Application
         else { try { _stageWindow?.Close(); } catch { } _stageWindow = null; }
     }
 
+    // Summon a glass panel into the hand-mode overlay (turning hand mode on first if needed). Summon-only:
+    // nothing shows until this is called; ClearPanels dismisses them.
+    private void SummonPanel(string title = "New panel", string? body = null)
+    {
+        if (_stageWindow is not null && _stageDrive) { _stageWindow.SummonPanel(title, body); return; }
+        HandMode(true);
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        t.Tick += (_, _) => { t.Stop(); _stageWindow?.SummonPanel(title, body); }; // let the overlay come up first
+        t.Start();
+    }
+
+    private void ClearPanels() => _stageWindow?.ClearPanels();
+
     private void ShowControls()
     {
         if (_services is null) return;
@@ -956,7 +972,7 @@ public partial class App : Application
         var toggles = new List<ControlsWindow.Toggle>
         {
             new("Wake word (Hey Jarvis)", () => _services!.Controller.WakeWordEnabled, () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
-            new("Hand control", () => _gestureWindow is not null, () => SetHandControl(_gestureWindow is null)),
+            new("Hand control", () => _stageWindow is not null && _stageDrive, () => HandMode(!(_stageWindow is not null && _stageDrive))),
             new("Wall mode (projector)", () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
             new("Do not disturb", () => _services!.Controller.IsDnd, () => SetDnd(!_services!.Controller.IsDnd)),
         };
@@ -1003,9 +1019,9 @@ public partial class App : Application
             new SettingsAction("Briefing now", "Voice", () => DeliverBriefing(_services!.Briefing.Compose("now"))),
 
             // ── Display & control ──
-            new SettingsToggle("Hand control (camera)", "Display",
-                () => _gestureWindow is not null, () => SetHandControl(_gestureWindow is null),
-                "point with your hand to move the cursor; the camera never leaves the PC"),
+            new SettingsToggle("Hand control (barehands)", "Display",
+                () => _stageWindow is not null && _stageDrive, () => HandMode(!(_stageWindow is not null && _stageDrive)),
+                "control your real windows with bare hands — fist to grab & move, hover to click"),
             new SettingsToggle("Wall mode (projector)", "Display",
                 () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
             new SettingsChoice("Wall display", "Display", () =>

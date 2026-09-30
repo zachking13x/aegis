@@ -62,6 +62,9 @@ public sealed class AegisServices : IDisposable
     public Action? ShowScheduleRequested { get; set; }
     public Action? ShowStageRequested { get; set; }   // open the barehands Stage (hand-controlled glass board)
     public Action<bool>? HandModeRequested { get; set; } // hand mode on/off — barehands engine drives the OS cursor
+    public Action? SummonPanelRequested { get; set; }    // summon a blank glass panel into the hand-mode overlay
+    public Action<string, string>? SummonPanelContentRequested { get; set; } // summon a panel with title + content
+    public Action? ClearPanelsRequested { get; set; }    // dismiss all summoned panels
 
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
@@ -243,6 +246,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
         tools.Register(new PlayMediaTool(ScreenSession)); // music playback → benign, NO approval (bounded autonomous session)
         tools.Register(new OpenStageTool(() => ShowStageRequested?.Invoke())); // "open barehands" → the Stage window
+        tools.Register(new SummonPanelTool((title, content) => SummonPanelContentRequested?.Invoke(title, content))); // put info on a glass panel
         tools.Register(new FindFileTool(FileIndex));            // TASK-SEARCH1 (safe — open, non-destructive)
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new SettingsTool(() => SettingsControls?.Invoke() ?? [], Confirm)); // work its own switches by voice
@@ -294,7 +298,9 @@ public sealed class AegisServices : IDisposable
             reminders: Reminders,
             bedtime: BedtimeSleep,
             showStage: () => ShowStageRequested?.Invoke(),
-            handMode: on => HandModeRequested?.Invoke(on));
+            handMode: on => HandModeRequested?.Invoke(on),
+            summonPanel: () => SummonPanelRequested?.Invoke(),
+            clearPanels: () => ClearPanelsRequested?.Invoke());
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).

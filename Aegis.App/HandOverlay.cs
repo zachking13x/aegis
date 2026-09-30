@@ -64,6 +64,94 @@ public sealed class HandOverlay : Window
 
     public void HideRing() => _ring.Visibility = Visibility.Collapsed;
 
+    // ---- summon-able glass panels (nothing shows until summoned; live in this same overlay) ----
+    private sealed class Panel { public Border El = null!; public double Cx = 0.5, Cy = 0.45, W = 0.24, H = 0.2; }
+    private readonly List<Panel> _panels = new();
+    private int _heldPanel = -1;
+    private double _pgOffX, _pgOffY;
+
+    public int PanelCount => _panels.Count;
+
+    public void SummonPanel(string title, string? body = null)
+    {
+        var accent = Color.FromRgb(0x43, 0xE0, 0x7A);
+        var stack = new System.Windows.Controls.StackPanel { Margin = new Thickness(15, 13, 15, 13) };
+        stack.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = title, Foreground = new SolidColorBrush(accent), FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
+        });
+        if (!string.IsNullOrWhiteSpace(body))
+            stack.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = body, Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xF1, 0xE1)),
+                FontFamily = new FontFamily("Segoe UI"), FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 8, 0, 0), LineHeight = 19,
+            });
+        var border = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x6E, 0x0E, 0x2A, 0x1C)), // frosted placeholder; Claude Design polishes
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, accent.R, accent.G, accent.B)),
+            BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(12),
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 28, ShadowDepth = 0, Opacity = 0.4 },
+            IsHitTestVisible = false, Child = stack,
+        };
+        var p = new Panel { El = border, Cx = 0.5, Cy = 0.42, H = string.IsNullOrWhiteSpace(body) ? 0.14 : 0.26 };
+        _panels.Add(p); _canvas.Children.Add(border); Layout(p);
+    }
+
+    public void ClearPanels()
+    {
+        foreach (var p in _panels) _canvas.Children.Remove(p.El);
+        _panels.Clear(); _heldPanel = -1;
+    }
+
+    private void Layout(Panel p)
+    {
+        var w = _canvas.ActualWidth > 0 ? _canvas.ActualWidth : ActualWidth;
+        var h = _canvas.ActualHeight > 0 ? _canvas.ActualHeight : ActualHeight;
+        p.El.Width = p.W * w; p.El.Height = p.H * h;
+        Canvas.SetLeft(p.El, (p.Cx - p.W / 2) * w);
+        Canvas.SetTop(p.El, (p.Cy - p.H / 2) * h);
+    }
+
+    /// <summary>Topmost panel under a normalized point, or -1.</summary>
+    public int PanelAt(double x01, double y01)
+    {
+        for (var i = _panels.Count - 1; i >= 0; i--)
+        {
+            var p = _panels[i];
+            if (Math.Abs(x01 - p.Cx) <= p.W / 2 && Math.Abs(y01 - p.Cy) <= p.H / 2) return i;
+        }
+        return -1;
+    }
+
+    public bool IsGrabbingPanel => _heldPanel >= 0;
+
+    /// <summary>Start dragging the panel under the point (if any). Returns true if a panel was grabbed.</summary>
+    public bool BeginPanelGrab(double x01, double y01)
+    {
+        var i = PanelAt(x01, y01);
+        if (i < 0) return false;
+        _heldPanel = i; _pgOffX = _panels[i].Cx - x01; _pgOffY = _panels[i].Cy - y01;
+        _panels[i].El.Opacity = 0.9;
+        return true;
+    }
+
+    public void DragPanel(double x01, double y01)
+    {
+        if (_heldPanel < 0) return;
+        var p = _panels[_heldPanel];
+        p.Cx = Math.Clamp(x01 + _pgOffX, 0, 1); p.Cy = Math.Clamp(y01 + _pgOffY, 0, 1);
+        Layout(p);
+    }
+
+    public void EndPanelGrab()
+    {
+        if (_heldPanel >= 0) _panels[_heldPanel].El.Opacity = 1;
+        _heldPanel = -1;
+    }
+
     private void MakeClickThrough()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
