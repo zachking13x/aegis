@@ -24,6 +24,7 @@ public partial class App : Application
     private CockpitWindow? _cockpitWindow;
     private GestureCaptureWindow? _gestureWindow; // Wave B hand control (camera → cursor); off by default
     private WallModeWindow? _wallWindow;          // Wave B wall mode: ambient HUD fullscreen on the projector
+    private HandOverlay? _wallPanels;            // glass panels thrown on the projector (its own overlay)
     private ControlsWindow? _controls;            // one-click quick-controls flyout (tray left-click)
     private HotkeyManager? _hotkeys;
     private RemoteServer? _remoteServer;
@@ -203,12 +204,12 @@ public partial class App : Application
         _services.ShowStageRequested = () => Dispatcher.Invoke(() => ShowStage(true));
         _services.HandModeRequested = on => Dispatcher.Invoke(() => HandMode(on));
         _services.SummonPanelRequested = () => Dispatcher.Invoke(() => SummonPanel());
-        _services.SummonPanelContentRequested = (title, body) => Dispatcher.Invoke(() => SummonPanel(title, body));
+        _services.SummonPanelContentRequested = (title, body, where) => Dispatcher.Invoke(() => SummonPanel(title, body, where));
         _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
         _services.ContentPanelRequested = kind => Dispatcher.Invoke(() => ContentPanel(kind));
         _services.WindowActionRequested = a => Dispatcher.Invoke(() => WindowActionUnderRing(a));
-        _services.ShowHologramRequested = () => Dispatcher.Invoke(() => ShowHologram());
-        _services.ShowHologramModelRequested = (glbUrl, label) => Dispatcher.Invoke(() => ShowHologramModel(glbUrl, label));
+        _services.ShowHologramRequested = onWall => Dispatcher.Invoke(() => ShowHologram(where: onWall ? "wall" : null));
+        _services.ShowHologramModelRequested = (glbUrl, label, where) => Dispatcher.Invoke(() => ShowHologramModel(glbUrl, label, where));
         _services.ClearHologramRequested = () => Dispatcher.Invoke(CloseHologram);
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
         {
@@ -967,8 +968,21 @@ public partial class App : Application
 
     // Summon a glass panel into the hand-mode overlay (turning hand mode on first if needed). Summon-only:
     // nothing shows until this is called; ClearPanels dismisses them.
-    private void SummonPanel(string title = "New panel", string? body = null)
+    private void SummonPanel(string title = "New panel", string? body = null, string? where = null)
     {
+        // On the wall the panels get their own overlay filling the projector — the hand-mode overlay has to stay
+        // on the main screen, since the tracker maps the hand into THAT screen's coordinates.
+        if (string.Equals(where, "wall", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_wallPanels is null)
+            {
+                _wallPanels = new HandOverlay(ResolveWallMonitor());
+                _wallPanels.Closed += (_, _) => _wallPanels = null;
+                _wallPanels.Show();
+            }
+            _wallPanels.SummonPanel(title, body);
+            return;
+        }
         if (_stageWindow is not null && _stageDrive) { _stageWindow.SummonPanel(title, body); return; }
         HandMode(true);
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
@@ -976,7 +990,12 @@ public partial class App : Application
         t.Start();
     }
 
-    private void ClearPanels() => _stageWindow?.ClearPanels();
+    private void ClearPanels()
+    {
+        _stageWindow?.ClearPanels();
+        var w = _wallPanels; _wallPanels = null;
+        try { w?.Close(); } catch { }
+    }
 
     // Point + voice: act on the window the ring is over ("close/maximize/minimize this"). Only in hand mode.
     private void WindowActionUnderRing(string action)
@@ -984,17 +1003,34 @@ public partial class App : Application
         if (_stageWindow is not null && _stageDrive) _stageWindow.ActOnWindowUnderRing(action);
     }
 
+    /// <summary>Which display a hologram/panel lands on. "wall" = the projector (wall mode's display), anything
+    /// else = the main screen. Explicit, not implied by wall mode being on, so "show me a hologram" at the desk
+    /// still appears in front of you.</summary>
+    private static Monitors.Info TargetScreen(string? where) =>
+        string.Equals(where, "wall", StringComparison.OrdinalIgnoreCase) ? ResolveWallMonitor()
+            : Monitors.All().FirstOrDefault(m => m.IsPrimary) ?? Monitors.All()[0];
+
     // Airglass: a floating hologram over the desktop — the geodesic core, or a real 3D model (glb) of a subject.
-    private void ShowHologram(string? modelPath = null, string? label = null)
+    private void ShowHologram(string? modelPath = null, string? label = null, string? where = null)
     {
         CloseHologram(); // replace any existing
-        _hologram = new HologramWindow(modelPath, label);
+        _hologram = new HologramWindow(modelPath, label, TargetScreen(where));
         _hologram.Closed += (_, _) => _hologram = null;
         _hologram.Show();
+        // The hologram now fills the display, so it would cover the glass panels and the hand ring (both topmost,
+        // and it was created last). Re-assert theirs so information stays readable on top of the projection.
+        Raise(_wallPanels); Raise(_stageWindow);
+    }
+
+    /// <summary>Push a topmost overlay back above windows created after it (no focus change — they're NOACTIVATE).</summary>
+    private static void Raise(Window? w)
+    {
+        if (w is null || !w.IsVisible) return;
+        try { w.Topmost = false; w.Topmost = true; } catch { }
     }
 
     // Download a glb model (from Poly Pizza) into the stage assets so it loads same-origin, then show it.
-    private async void ShowHologramModel(string glbUrl, string label)
+    private async void ShowHologramModel(string glbUrl, string label, string? where = null)
     {
         try
         {
@@ -1007,11 +1043,11 @@ public partial class App : Application
                 var bytes = await http.GetByteArrayAsync(glbUrl);
                 await System.IO.File.WriteAllBytesAsync(System.IO.Path.Combine(dir, name), bytes);
             }
-            Dispatcher.Invoke(() => ShowHologram("holo/" + name, label));
+            Dispatcher.Invoke(() => ShowHologram("holo/" + name, label, where));
         }
         catch
         {
-            Dispatcher.Invoke(() => ShowHologram(null, label)); // couldn't fetch the model → geodesic fallback
+            Dispatcher.Invoke(() => ShowHologram(null, label, where)); // couldn't fetch the model → geodesic fallback
         }
     }
     private void CloseHologram()
@@ -1034,6 +1070,9 @@ public partial class App : Application
         foreach (var w in Application.Current.Windows.OfType<StageWindow>().ToList())
             try { w.Close(); } catch { }   // the StageWindow hosts the ring overlay + all summoned panels
         _stageWindow = null;
+        foreach (var w in Application.Current.Windows.OfType<HandOverlay>().ToList())
+            try { w.Close(); } catch { }   // ...and any wall-panel overlay thrown on the projector
+        _wallPanels = null;
     }
 
     // Quick content panel — fetch the content directly (no brain round-trip) and summon it.

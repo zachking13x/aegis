@@ -18,10 +18,13 @@ public sealed class HologramWindow : Window
 {
     private readonly WebView2 _web = new();
     private readonly string? _modelPath, _label;
+    private readonly Monitors.Info _screen;
+    private double _scale = 1;   // mirrors the page's user scale, so the grab target tracks the model's size
 
-    public HologramWindow(string? modelPath = null, string? label = null)
+    internal HologramWindow(string? modelPath = null, string? label = null, Monitors.Info? screen = null)
     {
         _modelPath = modelPath; _label = label;
+        _screen = screen ?? Monitors.All().FirstOrDefault(m => m.IsPrimary) ?? Monitors.All()[0];
         Title = "AEGIS — Hologram";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -29,16 +32,13 @@ public sealed class HologramWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = true;
-        Width = 560; Height = 560;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Content = _web;
 
-        // Center on the PRIMARY (main) screen — CenterScreen was landing on a secondary monitor.
-        Loaded += (_, _) =>
-        {
-            Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-            Top = (SystemParameters.PrimaryScreenHeight - Height) / 2;
-        };
+        // Fill the whole target display (the main screen, or the projector in wall mode) instead of sitting in a
+        // fixed 560px box: the projection should be as big as the surface it's thrown on. SetWindowPos with raw
+        // monitor bounds is DPI-proof, so it lands right on a mixed-DPI setup.
+        Loaded += (_, _) => Monitors.FillWindow(this, _screen);
         SourceInitialized += (_, _) => ApplyClickThrough();
         Loaded += async (_, _) => await InitAsync();
         Closed += (_, _) => { try { _web.Dispose(); } catch { } };
@@ -85,17 +85,22 @@ public sealed class HologramWindow : Window
     }
 
     // ---- hand control (called from StageWindow's gesture pipeline, on the UI thread) ----
-    /// <summary>Is this screen point (physical px) inside the hologram window? Used to route a fist-grab to it.</summary>
+    /// <summary>Is this screen point (physical px) on the PROJECTION? The window now fills the display, so the
+    /// window rect would claim the whole screen and swallow every fist-grab and dwell-click; hit-test the
+    /// subject's own footprint instead — centred, ~0.72 of the short side, tracking the user's scale.</summary>
     public bool ContainsScreenPoint(int px, int py)
     {
         var h = new WindowInteropHelper(this).Handle;
         if (h == 0 || !GetWindowRect(h, out var r)) return false;
-        return px >= r.Left && px < r.Right && py >= r.Top && py < r.Bottom;
+        double w = r.Right - r.Left, ht = r.Bottom - r.Top;
+        var half = Math.Min(w, ht) * 0.36 * _scale;
+        double cx = r.Left + w / 2, cy = r.Top + ht / 2 - ht * 0.04;   // the subject rides a little above centre
+        return Math.Abs(px - cx) <= half && Math.Abs(py - cy) <= half;
     }
 
     public void SetGrab(bool on) => Exec($"window.holoGrab&&window.holoGrab({(on ? "true" : "false")})");
     public void Rotate(double dyaw, double dpitch) => Exec($"window.holoRotate&&window.holoRotate({F(dyaw)},{F(dpitch)})");
-    public void ScaleTo(double mult) => Exec($"window.holoScaleTo&&window.holoScaleTo({F(mult)})");
+    public void ScaleTo(double mult) { _scale = Math.Clamp(mult, 0.25, 4); Exec($"window.holoScaleTo&&window.holoScaleTo({F(mult)})"); }
 
     private void Exec(string js) { try { _web.CoreWebView2?.ExecuteScriptAsync(js); } catch { } }
     private static string F(double d) => d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);

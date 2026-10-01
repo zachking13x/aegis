@@ -35,7 +35,7 @@ public sealed class LocalIntentRouter
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
         Action? showStage = null, Action<bool>? handMode = null,
         Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null,
-        Action<string>? windowAction = null, Action? showHologram = null, Action? clearHologram = null)
+        Action<string>? windowAction = null, Action<bool>? showHologram = null, Action? clearHologram = null)
     {
         _memory = memory;
 
@@ -103,8 +103,10 @@ public sealed class LocalIntentRouter
 
         // Airglass — a floating 3D hologram over the desktop.
         if (showHologram is not null)
-            Add(@"^(show|summon|bring up|pull up|start|launch)( me)?( a| the)? (hologram|holo|3 ?d model|three ?d model|airglass)$",
-                _ => { showHologram(); return "Hologram up — say \"dismiss hologram\" to close it."; });
+            Add(@"^(show|summon|bring up|pull up|start|launch)( me)?( a| the)? (hologram|holo|3 ?d model|three ?d model|airglass)( on (the )?(wall|projector))?$",
+                m => { var wall = m.Value.Contains("wall") || m.Value.Contains("projector"); showHologram(wall);
+                       return wall ? "Hologram up on the wall — say \"dismiss hologram\" to close it."
+                                   : "Hologram up — say \"dismiss hologram\" to close it."; });
         if (clearHologram is not null)
             Add(@"^(clear|dismiss|close|hide|remove|kill|turn off|take down|put away|get rid of)( the| that| this)? (hologram|holo|3 ?d model|three ?d model|airglass)s?$",
                 _ => { clearHologram(); return "Hologram dismissed."; });

@@ -9,7 +9,7 @@ namespace Aegis.Core.Tools;
 /// glowing green hologram (three.js). Needs a free Poly Pizza API key in the SecretStore ("polypizza_token"),
 /// set with "set poly pizza key &lt;key&gt;". Benign — it only shows a model — so it isn't gated.
 /// </summary>
-public sealed class HologramTool(Action<string, string> showModel) : ITool
+public sealed class HologramTool(Action<string, string, string?> showModel) : ITool
 {
     public const string KeyName = "polypizza_token";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -18,13 +18,18 @@ public sealed class HologramTool(Action<string, string> showModel) : ITool
 
     public string Description =>
         "Show a floating 3D hologram of a subject the user names (e.g. 'a hologram of a dinosaur', 'hologram of a " +
-        "car'). Give 'query' = the subject (a plain noun works best — it searches a 3D-model library). " +
+        "car'). Give 'query' = the subject (a plain noun works best — it searches a 3D-model library). It fills " +
+        "the whole display. Set 'where' to 'wall' when he asks for it on the wall/projector. " +
         "\"dismiss hologram\" closes it.";
 
     public object InputSchema => new
     {
         type = "object",
-        properties = new { query = new { type = "string", description = "What to show a 3D hologram of (a plain noun works best)." } },
+        properties = new
+        {
+            query = new { type = "string", description = "What to show a 3D hologram of (a plain noun works best)." },
+            where = new { type = "string", @enum = new[] { "screen", "wall" }, description = "Which display: 'wall' = the projector/wall display, 'screen' (default) = the main screen." },
+        },
         required = new[] { "query" },
     };
 
@@ -47,8 +52,10 @@ public sealed class HologramTool(Action<string, string> showModel) : ITool
         catch (Exception ex) { return $"Couldn't reach the 3D model library: {ex.Message}"; }
         if (glb is null) return $"I couldn't find a 3D model of {query} — try a simpler noun.";
 
-        showModel(glb, query);
-        return $"Pulling up a 3D hologram of {query} — say \"dismiss hologram\" to close it.";
+        var where = input.TryGetProperty("where", out var w) ? w.GetString()?.Trim() ?? "" : "";
+        showModel(glb, query, where);
+        var onWall = where.Equals("wall", StringComparison.OrdinalIgnoreCase);
+        return $"Pulling up a 3D hologram of {query}{(onWall ? " on the wall" : "")} — say \"dismiss hologram\" to close it.";
     }
 
     // Poly Pizza search → the first result's downloadable .glb URL.

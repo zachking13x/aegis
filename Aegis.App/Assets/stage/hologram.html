@@ -34,13 +34,17 @@ const canvas = document.getElementById('c');
 // preserveDrawingBuffer + the env's --disable-gpu-compositing let the WebGL layer composite through the
 // transparent, click-through window (a plain transparent WebView2 drops hardware layers — only 2D DOM paints).
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const fitRatio = () => {
+  const px = Math.max(1, innerWidth * innerHeight);
+  return Math.max(0.75, Math.min(devicePixelRatio || 1, 2, Math.sqrt(2.6e6 / px)));
+};
+renderer.setPixelRatio(fitRatio());
 const scene = new THREE.Scene();
 const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 100); cam.position.set(0, 0.35, 4.8); cam.lookAt(0, -0.1, 0);
 
 const spin = new THREE.Group(); scene.add(spin);
 
-function resize() { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+function resize() { renderer.setPixelRatio(fitRatio()); renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
 // ---------- the hologram look ----------
@@ -53,13 +57,15 @@ const U = {
   uOpacity: { value: 1 },
 };
 
-// Colour blends ADDITIVELY (surfaces stack into glow) while alpha accumulates normally — a plain additive
-// blend leaves the alpha channel near zero, and this window is layered, so those pixels would vanish.
+// Colour blends ADDITIVELY (surfaces stack into glow) while alpha composites OVER — a plain additive blend
+// leaves the alpha channel near zero and this window is layered, so those pixels would vanish; but summing
+// alpha (ONE + ONE) saturates the whole silhouette to opaque, which turned the subject into a solid green
+// disc over a bright desktop. "Over" lets faint surfaces stay see-through and only the rims go solid.
 const holoBlend = {
   transparent: true, depthWrite: false, side: THREE.DoubleSide,
   blending: THREE.CustomBlending,
   blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
-  blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
+  blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.SrcAlphaFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
 };
 
 const HOLO_VERT = `
@@ -91,8 +97,10 @@ const HOLO_FRAG = `
     float sweep = smoothstep(0.07, 0.0, abs(vWorld.y - uScan));
     // projector flicker: fast, shallow, never a full dropout
     float flick = 0.93 + 0.07 * sin(uTime * 31.0) * sin(uTime * 7.3) + uGlitch * 0.10;
-    float a = (body + fres * 1.45 + sweep * 0.32) * lines * coarse * flick * uOpacity;
-    vec3 col = uColor * (0.30 + fres * 1.60 + sweep * 0.95);
+    float tear = step(0.985, fract(vWorld.y * 7.0 - uTime * 0.33));      // thin dropouts drifting down it
+    float a = (body + fres * 1.45 + sweep * 0.32) * lines * coarse * flick * uOpacity * (1.0 - tear * 0.5);
+    float spark = pow(fres, 7.0);                                       // the silhouette catches the light
+    vec3 col = uColor * (0.30 + fres * 1.60 + sweep * 0.95) + vec3(0.55, 1.0, 0.75) * spark * 0.5;
     gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
   }`;
 
@@ -120,6 +128,10 @@ function holographize(obj) {
       }));
       w.renderOrder = 3;
       n.add(w);
+      const ghost = new THREE.Mesh(n.geometry, new THREE.MeshBasicMaterial({    // a hair out of register,
+        color: 0xb8ffd2, wireframe: true, transparent: true, opacity: 0.07, depthWrite: false,   // as a projection would be
+      }));
+      ghost.scale.setScalar(1.006); ghost.renderOrder = 3; n.add(ghost);
     }
   }
   return meshes;
@@ -233,7 +245,64 @@ function motes(n = 420) {
   return pts;
 }
 
-emitter(); motes();
+// Scanner rings: thin ticked hoops standing around the subject on two tilts, turning slowly — the sense that
+// something is measuring it, not just drawing it.
+function scannerRings() {
+  const ring = (radius, ticks, tiltX, tiltZ, dur, dir) => {
+    const pts = [], seg = 160;
+    for (let i = 0; i < seg; i++) {                                     // the hoop itself, as dashes
+      const a0 = i / seg * Math.PI * 2, a1 = (i + 0.55) / seg * Math.PI * 2;
+      pts.push(Math.cos(a0) * radius, 0, Math.sin(a0) * radius, Math.cos(a1) * radius, 0, Math.sin(a1) * radius);
+    }
+    for (let i = 0; i < ticks; i++) {                                   // graduation marks standing off it
+      const a0 = i / ticks * Math.PI * 2, len = i % 5 === 0 ? 0.10 : 0.05;
+      pts.push(Math.cos(a0) * radius, 0, Math.sin(a0) * radius,
+               Math.cos(a0) * (radius + len), 0, Math.sin(a0) * (radius + len));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const line = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+      color: ACCENT, transparent: true, opacity: 0.30, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    line.rotation.x = tiltX; line.rotation.z = tiltZ;
+    line.userData.spin = dir / dur;
+    scene.add(line);
+    return line;
+  };
+  return [ring(1.22, 36, 0.20, 0.10, 26, 1), ring(1.42, 48, 1.37, 0.22, 38, -1)];
+}
+
+// Data rain: short streaks falling through the beam, like the projection is being fed to it.
+function dataRain(n = 70) {
+  const pos = [], seed = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.sqrt(Math.random()) * 0.95, a = Math.random() * Math.PI * 2;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r, y = Math.random() * 3.2, len = 0.07 + Math.random() * 0.13;
+    pos.push(x, y, z, x, y + len, z);
+    const sd = Math.random(); seed.push(sd, sd);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
+  const line = new THREE.LineSegments(geo, new THREE.ShaderMaterial({
+    uniforms: U, ...holoBlend, side: THREE.FrontSide,
+    vertexShader: `
+      attribute float seed; varying float vSeed; uniform float uTime;
+      void main() {
+        vSeed = seed;
+        vec3 p = position;
+        p.y = mod(p.y - uTime * (0.55 + seed * 0.9), 3.2);              // falls, wraps at the top
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      varying float vSeed; uniform float uTime; uniform vec3 uColor;
+      void main() { gl_FragColor = vec4(uColor * 1.2, 0.05 + 0.13 * fract(vSeed * 7.0 + uTime * 0.3)); }`,
+  }));
+  line.position.y = BASE_Y; scene.add(line);
+}
+
+emitter(); motes(); dataRain();
+const RINGS = scannerRings();
 
 if (model) {
   window.__post({ type: 'loading', model });
@@ -281,6 +350,7 @@ let glitchUntil = 0, nextGlitch = 2500;
   U.uGlitch.value = t < glitchUntil ? (0.35 + Math.random() * 0.65) : 0;
   const dt = Math.min(50, t - lastT); lastT = t;                      // clamp: no giant jump on the first frame / after a stall
   if (!holoGrabbed) autoYaw += dt * 0.0005;                           // idle spin; frozen while you hold it
+  for (const r of RINGS) r.rotation.y = s * r.userData.spin;
   spin.rotation.y = autoYaw + userYaw;
   spin.rotation.x = (holoGrabbed ? 0 : Math.sin(t * 0.0003) * 0.15) + userPitch;
   spin.scale.setScalar(userScale);

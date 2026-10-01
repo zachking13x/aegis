@@ -21,7 +21,9 @@ public sealed class HandOverlay : Window
     private readonly Ellipse _ring;
     private const double R = 30; // ring radius (px)
 
-    public HandOverlay()
+    /// <param name="screen">Display to cover. Null = the main screen (maximized, as hand mode has always done);
+    /// a monitor fills that display exactly, which is how panels get thrown on the wall/projector.</param>
+    internal HandOverlay(Monitors.Info? screen = null)
     {
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -29,7 +31,8 @@ public sealed class HandOverlay : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Topmost = true;
-        WindowState = WindowState.Maximized;
+        if (screen is null) WindowState = WindowState.Maximized;
+        else { WindowStartupLocation = WindowStartupLocation.Manual; Loaded += (_, _) => Monitors.FillWindow(this, screen); }
         IsHitTestVisible = false;
         Content = _canvas;
 
