@@ -47,37 +47,51 @@ public sealed class HologramTool(Action<string, string, string?> showModel) : IT
         if (string.IsNullOrWhiteSpace(key))
             return "I need a Poly Pizza API key first — grab a free one at poly.pizza, then say \"set poly pizza key <your key>\".";
 
-        string? glb;
-        try { glb = await FindModelAsync(query, key!); }
+        ModelPick.Candidate? pick;
+        try { pick = ModelPick.Best(query, await SearchAsync(query, key!)); }
         catch (Exception ex) { return $"Couldn't reach the 3D model library: {ex.Message}"; }
-        if (glb is null) return $"I couldn't find a 3D model of {query} — try a simpler noun.";
+        if (pick is null) return $"I couldn't find a 3D model of {query} — try a simpler noun.";
 
         var where = input.TryGetProperty("where", out var w) ? w.GetString()?.Trim() ?? "" : "";
-        showModel(glb, query, where);
+        showModel(pick.Url, pick.Title, where);                 // the caption names what actually arrived
         var onWall = where.Equals("wall", StringComparison.OrdinalIgnoreCase);
-        return $"Pulling up a 3D hologram of {query}{(onWall ? " on the wall" : "")} — say \"dismiss hologram\" to close it.";
+        var by = string.IsNullOrWhiteSpace(pick.Author) ? "" : $" by {pick.Author}";
+        return $"Pulling up \"{pick.Title}\"{by} as a hologram{(onWall ? " on the wall" : "")} — if that's not the " +
+               $"{query} you meant, ask for a different one. \"dismiss hologram\" closes it.";
     }
 
-    // Poly Pizza search → the first result's downloadable .glb URL.
-    private static async Task<string?> FindModelAsync(string query, string key)
+    // Poly Pizza search → every result that has a downloadable .glb, for ModelPick to choose between.
+    private static async Task<IReadOnlyList<ModelPick.Candidate>> SearchAsync(string query, string key)
     {
         var url = "https://api.poly.pizza/v1.1/search/" + Uri.EscapeDataString(query) + "?limit=12";
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.Add("x-auth-token", key);
         using var resp = await Http.SendAsync(req);
-        if (!resp.IsSuccessStatusCode) return null;
+        var found = new List<ModelPick.Candidate>();
+        if (!resp.IsSuccessStatusCode) return found;
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-        if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) return null;
+        if (!doc.RootElement.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Array) return found;
         foreach (var r in results.EnumerateArray())
         {
-            // The API returns a "Download" glb URL per model (field name has varied; accept a few spellings).
-            foreach (var field in new[] { "Download", "download", "downloadUrl", "url" })
-                if (r.TryGetProperty(field, out var d) && d.ValueKind == JsonValueKind.String)
-                {
-                    var s = d.GetString();
-                    if (!string.IsNullOrWhiteSpace(s) && s.Contains(".glb", StringComparison.OrdinalIgnoreCase)) return s;
-                }
+            var glb = Field(r, "Download", "download", "downloadUrl", "url");
+            if (glb is null || !glb.Contains(".glb", StringComparison.OrdinalIgnoreCase)) continue;
+            found.Add(new ModelPick.Candidate(
+                Field(r, "Title", "title", "name") ?? query,
+                Field(r, "Creator", "creator", "Attribution", "author") ?? "", glb));
         }
+        return found;
+    }
+
+    // Field spellings have varied across API versions; take the first one that's there.
+    private static string? Field(JsonElement el, params string[] names)
+    {
+        foreach (var n in names)
+            if (el.TryGetProperty(n, out var v))
+            {
+                if (v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())) return v.GetString();
+                // "Creator" has also come back as an object with a name on it.
+                if (v.ValueKind == JsonValueKind.Object && Field(v, "Username", "username", "name", "Name") is { } inner) return inner;
+            }
         return null;
     }
 }
