@@ -330,7 +330,10 @@ spine that gates every harmful or outward action.
   window under the ring.
 - **Summon-able glass panels** — panels are **summon-only**: nothing shows until you ask. **"summon a panel"**,
   **"put my day on a panel"**, or the brain putting any content on one (schedule, weather, a note) drops a
-  smoked-glass card you move with your hand and **throw** off-screen to dismiss. **"clear panels"** clears them —
+  smoked-glass card you move with your hand and **throw** off-screen to dismiss. The brain picks the **shape**
+  that suits the content — a bulleted **list**, label/value **pairs** (a schedule, a set of readings), one big
+  **metric** with a caption, or plain **text** — so "put my day on a panel" comes out glanceable instead of as a
+  paragraph. **"clear panels"** clears them —
   or just ask (AEGIS has a `clear_panels` tool), which is how you get rid of ones on the wall, where your hands
   can't reach them.
   Each card fades and scales in like a projection, **sizes itself to its content**, and cascades so a second
@@ -341,13 +344,17 @@ spine that gates every harmful or outward action.
 - **3D holograms (Airglass)** — **"show me a hologram of a dinosaur"** (or a car, a skull, anything) pulls a real
   3D model from a free model library (Poly Pizza) and floats it over your desktop as a glowing green, slowly
   spinning hologram — transparent and click-through, so it hovers in the room over whatever's on screen.
+  AEGIS **picks the model** rather than taking the search's first hit (which is often a diorama that merely
+  mentions the subject) and the caption names what actually arrived, so a wrong one is obvious.
   It **fills the whole display** (say **"on the wall"** and it fills the projector instead), and it's
   **projected**, not just tinted: the subject is rim-lit and see-through with a light wireframe plus a ghost
   copy a hair out of register, a raster of scanlines, a bright band sweeping up it, drifting dropout lines and
   the odd glitch tear; ticked scanner hoops turn around it on two tilts; and a ticked emitter plate below
   throws a beam of light with motes rising and data streaks falling through it. (The raster is keyed to world
   space, so a model authored at any scale still gets it; render resolution adapts so a fullscreen projection
-  stays smooth under software compositing.) Glass panels stay readable on top of it. **"dismiss hologram"**
+  stays smooth under software compositing, and it **throttles itself when nothing's happening** — full rate
+  while you're handling it, a slow drift otherwise, nothing at all while its display is asleep, which takes an
+  idle projection from ~189% of a CPU core down to ~50%.) Glass panels stay readable on top of it. **"dismiss hologram"**
   closes it. Needs a free Poly Pizza key once: **"set poly pizza key <key>"**.
 - **Grab the hologram and turn it** — in hand mode, make a **fist over the hologram** to grab it: it stops its
   idle spin and **orbits with your hand** (move sideways to spin it, up/down to tip it). Bring in a **second fist**

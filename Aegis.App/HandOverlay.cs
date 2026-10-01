@@ -77,7 +77,7 @@ public sealed class HandOverlay : Window
 
     public int PanelCount => _panels.Count;
 
-    public void SummonPanel(string title, string? body = null)
+    public void SummonPanel(string title, string? body = null, string? kind = null)
     {
         // Header: a lit dot + spaced-caps Bahnschrift, the same label voice as the Command Deck.
         var head = new System.Windows.Controls.StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
@@ -103,12 +103,7 @@ public sealed class HandOverlay : Window
                                     (Color.FromArgb(0x22, Accent.R, Accent.G, Accent.B), 0.55),
                                     (Color.FromArgb(0x00, Accent.R, Accent.G, Accent.B), 1)),
         });
-        if (!string.IsNullOrWhiteSpace(body))
-            stack.Children.Add(new System.Windows.Controls.TextBlock
-            {
-                Text = body, Foreground = new SolidColorBrush(Color.FromRgb(0xDC, 0xF1, 0xE1)),
-                FontFamily = Views.DeckUi.SerifFont, FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 21,
-            });
+        foreach (var el in Body(Core.Panels.PanelContent.Kind(kind), body)) stack.Children.Add(el);
 
         // Glass is faked: WPF can't blur the desktop behind a layered window, so the depth comes from a tinted
         // gradient body, a lit top edge, a sheen down the first third and corner brackets catching the light.
@@ -136,13 +131,95 @@ public sealed class HandOverlay : Window
             IsHitTestVisible = false, Child = grid, RenderTransformOrigin = new Point(0.5, 0.5),
         };
         // Cascade, so a second summon doesn't land dead-on the first and read as one smeared panel.
+        // Now that a card hugs its content it's short, so the step has to clear the one before it — at the old
+        // spacing three panels sat on top of each other and you couldn't read any of them.
         var n = _panels.Count % 4;
-        var p = new Panel { El = border, Cx = 0.5 + 0.028 * n, Cy = 0.36 + 0.075 * n };
+        var p = new Panel { El = border, Cx = 0.5 + 0.045 * n, Cy = 0.28 + 0.13 * n };
         p.H = MeasuredHeight(border, p.W);
         _panels.Add(p); _canvas.Children.Add(border); Layout(p); Materialize(border);
     }
 
     private static readonly Color Accent = Color.FromRgb(0x43, 0xE0, 0x7A);
+    private static readonly Brush BodyText = new SolidColorBrush(Color.FromRgb(0xDC, 0xF1, 0xE1));
+    private static readonly Brush DimText = new SolidColorBrush(Color.FromRgb(0x93, 0xA8, 0x9A));
+
+    /// <summary>Draws the content in the shape the brain asked for — a paragraph reads badly for a schedule or a
+    /// list, and these are meant to be glanced at from across the room.</summary>
+    private static IEnumerable<UIElement> Body(Core.Panels.PanelKind kind, string? content)
+    {
+        var rows = Core.Panels.PanelContent.Rows(kind, content);
+        if (rows.Count == 0) yield break;
+
+        if (kind == Core.Panels.PanelKind.Metric)
+        {
+            yield return new System.Windows.Controls.TextBlock
+            {
+                Text = rows[0].Left, Foreground = new SolidColorBrush(Color.FromRgb(0xE6, 0xFF, 0xF0)),
+                FontFamily = Views.DeckUi.LabelFont, FontSize = 40, TextWrapping = TextWrapping.NoWrap,
+                Effect = new DropShadowEffect { Color = Accent, BlurRadius = 18, ShadowDepth = 0, Opacity = 0.55 },
+            };
+            if (rows[0].Right is { Length: > 0 } caption)
+                yield return new System.Windows.Controls.TextBlock
+                {
+                    Text = Views.DeckUi.Track(caption.ToUpperInvariant()), Foreground = DimText,
+                    FontFamily = Views.DeckUi.LabelFont, FontSize = 10.5, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 6, 0, 0),
+                };
+            yield break;
+        }
+
+        if (kind == Core.Panels.PanelKind.Text)
+        {
+            yield return new System.Windows.Controls.TextBlock
+            {
+                Text = rows[0].Left, Foreground = BodyText, FontFamily = Views.DeckUi.SerifFont,
+                FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 21,
+            };
+            yield break;
+        }
+
+        foreach (var (row, i) in rows.Select((r, i) => (r, i)))
+        {
+            var line = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 7, 0, 0) };
+            if (kind == Core.Panels.PanelKind.List)
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.ColumnDefinitions.Add(new ColumnDefinition());
+                var dot = new Ellipse
+                {
+                    Width = 5, Height = 5, Fill = new SolidColorBrush(Accent), Margin = new Thickness(1, 7, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Effect = new DropShadowEffect { Color = Accent, BlurRadius = 8, ShadowDepth = 0, Opacity = 0.8 },
+                };
+                line.Children.Add(dot);
+                var text = new System.Windows.Controls.TextBlock
+                {
+                    Text = row.Left, Foreground = BodyText, FontFamily = Views.DeckUi.SerifFont,
+                    FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 20,
+                };
+                Grid.SetColumn(text, 1); line.Children.Add(text);
+            }
+            else   // Pairs: spaced-caps label on the left, the reading on the right
+            {
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+                var label = new System.Windows.Controls.TextBlock
+                {
+                    Text = Views.DeckUi.Track(row.Left.ToUpperInvariant()), Foreground = DimText,
+                    FontFamily = Views.DeckUi.LabelFont, FontSize = 10.5, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 3, 12, 0),
+                };
+                line.Children.Add(label);
+                var value = new System.Windows.Controls.TextBlock
+                {
+                    Text = row.Right ?? "", Foreground = BodyText, FontFamily = Views.DeckUi.SerifFont,
+                    FontSize = 14, TextWrapping = TextWrapping.Wrap, LineHeight = 20,
+                };
+                Grid.SetColumn(value, 1); line.Children.Add(value);
+            }
+            yield return line;
+        }
+    }
 
     /// <summary>Normalized height that just fits the panel's content, so a one-line note isn't a big empty box.</summary>
     private double MeasuredHeight(Border el, double w01)

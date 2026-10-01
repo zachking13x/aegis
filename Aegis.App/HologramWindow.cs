@@ -85,17 +85,13 @@ public sealed class HologramWindow : Window
     }
 
     // ---- hand control (called from StageWindow's gesture pipeline, on the UI thread) ----
-    /// <summary>Is this screen point (physical px) on the PROJECTION? The window now fills the display, so the
-    /// window rect would claim the whole screen and swallow every fist-grab and dwell-click; hit-test the
-    /// subject's own footprint instead — centred, ~0.72 of the short side, tracking the user's scale.</summary>
+    /// <summary>Is this screen point (physical px) on the PROJECTION? The window fills the display, so the window
+    /// rect would claim the whole screen; Footprint tests where the subject actually is (and is unit-tested).</summary>
     public bool ContainsScreenPoint(int px, int py)
     {
         var h = new WindowInteropHelper(this).Handle;
         if (h == 0 || !GetWindowRect(h, out var r)) return false;
-        double w = r.Right - r.Left, ht = r.Bottom - r.Top;
-        var half = Math.Min(w, ht) * 0.36 * _scale;
-        double cx = r.Left + w / 2, cy = r.Top + ht / 2 - ht * 0.04;   // the subject rides a little above centre
-        return Math.Abs(px - cx) <= half && Math.Abs(py - cy) <= half;
+        return Aegis.Core.Airglass.Footprint.Contains(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, _scale, px, py);
     }
 
     public void SetGrab(bool on) => Exec($"window.holoGrab&&window.holoGrab({(on ? "true" : "false")})");

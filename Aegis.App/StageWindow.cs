@@ -263,7 +263,10 @@ public sealed class StageWindow : Window
     }
 
     /// <summary>Summon a glass panel into the overlay (hand mode only). Nothing shows until this is called.</summary>
-    public void SummonPanel(string title, string? body = null) => _overlay?.SummonPanel(title, body);
+    /// <summary>The hand-mode overlay (ring + the main screen's panels), for Airglass to restack.</summary>
+    internal HandOverlay? PanelOverlay => _overlay;
+
+    public void SummonPanel(string title, string? body = null, string? kind = null) => _overlay?.SummonPanel(title, body, kind);
     public void ClearPanels() => _overlay?.ClearPanels();
 
     /// <summary>Act on the window the ring is currently over — "close/maximize/minimize this".</summary>

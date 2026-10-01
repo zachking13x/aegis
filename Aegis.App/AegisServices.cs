@@ -63,7 +63,7 @@ public sealed class AegisServices : IDisposable
     public Action? ShowStageRequested { get; set; }   // open the barehands Stage (hand-controlled glass board)
     public Action<bool>? HandModeRequested { get; set; } // hand mode on/off — barehands engine drives the OS cursor
     public Action? SummonPanelRequested { get; set; }    // summon a blank glass panel into the hand-mode overlay
-    public Action<string, string, string?>? SummonPanelContentRequested { get; set; } // title + content (+ "wall" to throw it on the projector)
+    public Action<Aegis.Core.Panels.PanelSpec>? SummonPanelContentRequested { get; set; } // title + content (+ where/kind)
     public Action? ClearPanelsRequested { get; set; }    // dismiss all summoned panels
     public Action<string>? ContentPanelRequested { get; set; } // quick content panel by kind ("day", …)
     public Action<string>? WindowActionRequested { get; set; }  // "close/max/min this" — the window under the ring
@@ -251,7 +251,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
         tools.Register(new PlayMediaTool(ScreenSession)); // music playback → benign, NO approval (bounded autonomous session)
         tools.Register(new OpenStageTool(() => ShowStageRequested?.Invoke())); // "open barehands" → the Stage window
-        tools.Register(new SummonPanelTool((title, content, where) => SummonPanelContentRequested?.Invoke(title, content, where))); // put info on a glass panel
+        tools.Register(new SummonPanelTool(spec => SummonPanelContentRequested?.Invoke(spec))); // put info on a glass panel
         tools.Register(new ClearPanelsTool(() => ClearPanelsRequested?.Invoke())); // "clear the panels" → dismiss them all
         tools.Register(new HologramTool((glbUrl, label, where) => ShowHologramModelRequested?.Invoke(glbUrl, label, where))); // "hologram of a dinosaur" → real 3D model
         tools.Register(new DismissHologramTool(() => ClearHologramRequested?.Invoke())); // "close the hologram" → dismiss it
