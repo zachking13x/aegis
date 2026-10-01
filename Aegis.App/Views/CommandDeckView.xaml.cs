@@ -79,17 +79,38 @@ public partial class CommandDeckView : UserControl
         BuildMicRing();
         foreach (var tb in new[] { TitleText, SubtitleText, OrbTitle, OrbSubtitle, RhythmTitle, MicState }) tb.Text = Track(tb.Text);
         Pulse(OnlineDot, 2.4);
-        Loaded += (_, _) => { InitOrbAsync(); RefreshAll(); };
-        // Free the WebView2 renderer's RAM when the deck isn't on screen (Zach's PC is memory-tight);
-        // resume it when the deck comes back.
-        IsVisibleChanged += async (_, _) =>
-        {
-            if (_orbWebReady && OrbWeb.CoreWebView2 is { } core)
-                try { if (IsVisible) core.Resume(); else await core.TrySuspendAsync(); } catch { }
-        };
+        Loaded += (_, _) => { InitOrbAsync(); RefreshAll(); HookHostWindow(); };
+        // Stop the heavy orb renderer whenever the deck isn't actually on screen (Zach's PC is CPU/RAM-tight).
+        IsVisibleChanged += (_, _) => UpdateOrb();
     }
 
     private bool _orbWebReady;
+    private Window? _hostWindow;
+
+    // Watch the hosting window's minimize/restore too: WPF keeps IsVisible==true when a window is MINIMIZED, so
+    // IsVisibleChanged alone misses it and the orb would keep rendering flat-out behind a minimized deck.
+    private void HookHostWindow()
+    {
+        _hostWindow = Window.GetWindow(this);
+        if (_hostWindow is not null) _hostWindow.StateChanged += (_, _) => UpdateOrb();
+    }
+
+    // The orb runs ONLY when the deck is truly on screen: visible (not hidden to tray) AND not minimized.
+    private bool OrbShown => IsVisible && (_hostWindow?.WindowState ?? WindowState.Normal) != WindowState.Minimized;
+    private bool _subviewWantsOrb = true;              // a sub-view (chat/settings/…) hides the orb on the home deck
+    private bool OrbLive => OrbShown && _subviewWantsOrb;
+
+    // Single owner of the orb's power. COLLAPSING the WebView2 is what actually stops its heavy render (an airspace
+    // surface keeps rendering while merely minimized/suspended); so collapse + suspend when it shouldn't run, and
+    // show + resume + re-sync when it should. Scripting a stopped orb would restart it, so OrbScript gates the same.
+    private void UpdateOrb()
+    {
+        var live = OrbLive;
+        OrbWeb.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        OrbCanvas.Visibility = live && !_orbWebReady ? Visibility.Visible : Visibility.Collapsed;
+        if (_orbWebReady && OrbWeb.CoreWebView2 is { } core)
+            try { if (live) { core.Resume(); PushOrbEnergy(_voiceState); } else _ = core.TrySuspendAsync(); } catch { }
+    }
 
     // The orb is a real glowing WebGL/canvas render (additive bloom — WPF can't do that). If WebView2 or its
     // runtime isn't available, fall back to the WPF-drawn orb so the deck still works.
@@ -105,8 +126,8 @@ public partial class CommandDeckView : UserControl
             s.AreDefaultContextMenusEnabled = false; s.IsStatusBarEnabled = false;
             s.AreDevToolsEnabled = false; s.IsZoomControlEnabled = false;
             OrbWeb.NavigateToString(LoadOrbHtml());
-            OrbWeb.Visibility = Visibility.Visible;
             _orbWebReady = true;
+            UpdateOrb();   // reconcile to the deck's current on-screen state instead of force-showing
         }
         catch
         {
@@ -123,8 +144,8 @@ public partial class CommandDeckView : UserControl
     /// Collapsing it also suspends the renderer (via IsVisibleChanged), saving RAM while off the home view.</summary>
     public void SetOrbVisible(bool on)
     {
-        OrbWeb.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        OrbCanvas.Visibility = on && !_orbWebReady ? Visibility.Visible : Visibility.Collapsed;
+        _subviewWantsOrb = on;
+        UpdateOrb();
     }
 
     public void Bind(CockpitMetrics metrics, ConversationController controller, MemoryStore memory,
@@ -654,7 +675,10 @@ public partial class CommandDeckView : UserControl
 
     private void OrbScript(string js)
     {
-        if (!_orbWebReady || OrbWeb.CoreWebView2 is null) return;
+        // A suspended orb (deck hidden or minimized) would be RESUMED by scripting it and then render flat-out in
+        // the background — the stuck-CPU bug. Skip unless the deck is actually on screen; ApplyOrbPower re-syncs
+        // the orb when it returns.
+        if (!OrbLive || !_orbWebReady || OrbWeb.CoreWebView2 is null) return;
         try { _ = OrbWeb.CoreWebView2.ExecuteScriptAsync(js); }
         catch { /* orb not ready / navigating — ignore */ }
     }
