@@ -952,8 +952,12 @@ public partial class App : Application
         _stageWindow.HoloGrab = on => Air.Hologram?.SetGrab(on);
         _stageWindow.HoloRotate = (yaw, pitch) => Air.Hologram?.Rotate(yaw, pitch);
         _stageWindow.HoloScaleTo = m => Air.Hologram?.ScaleTo(m);
-        _stageWindow.Closed += (_, _) => _stageWindow = null;
-        _stageWindow.Show();
+        // Only clear the field if IT is still the current window — closing an OLD stage (e.g. when restarting
+        // hand mode) must not null out the reference to the NEW one and orphan it (orphan = phantom claps nobody
+        // can stop via the toggle).
+        var stage = _stageWindow;
+        stage.Closed += (_, _) => { if (ReferenceEquals(_stageWindow, stage)) _stageWindow = null; };
+        stage.Show();
         if (!drive) { try { _stageWindow.Activate(); } catch { } } // hand-pad stays non-activating so clicks land elsewhere
     }
 
@@ -963,7 +967,14 @@ public partial class App : Application
     private void HandMode(bool on)
     {
         if (on) ShowStage(drive: true); // barehands controlling your real windows (grab + move via SetWindowPos)
-        else { try { _stageWindow?.Close(); } catch { } _stageWindow = null; }
+        else
+        {
+            // Close EVERY stage window, not just the tracked one: if a reference was ever lost, an orphaned stage
+            // keeps firing gestures (phantom claps = show desktop) and the toggle could never actually stop it.
+            foreach (var w in Application.Current.Windows.OfType<StageWindow>().ToList())
+                try { w.Close(); } catch { }
+            _stageWindow = null;
+        }
     }
 
     // Summon a glass panel into the hand-mode overlay (turning hand mode on first if needed). Summon-only:
