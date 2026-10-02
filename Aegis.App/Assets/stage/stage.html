@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8">
-<title>AEGIS Stage</title>
+<title>Marvin Stage</title>
 <style>
   html,body{margin:0;height:100%;background:#05090b;overflow:hidden;font-family:Segoe UI,system-ui,sans-serif;color:#cfe}
   #wrap{position:relative;width:100vw;height:100vh}
@@ -60,7 +60,7 @@ function makeRing() {
 }
 const rings = [makeRing(), makeRing()];
 
-// Idle center ring (AEGIS's face later).
+// Idle center ring (Marvin's face later).
 const idle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.006, 16, 96),
   new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.25 }));
 scene.add(idle);

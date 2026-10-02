@@ -9,7 +9,7 @@ namespace Aegis.Core.Documents;
 
 /// <summary>
 /// Write a real DELIVERABLE document of any kind — a Word paper/letter, an Excel spreadsheet, notes, a list,
-/// a text file, or an email draft — from content AEGIS composed. Picks the right file format from the kind of
+/// a text file, or an email draft — from content Marvin composed. Picks the right file format from the kind of
 /// document (or an explicit format), writes it to the user's Documents folder by default, and (for email)
 /// opens a ready-to-send compose window. GATED like every disk write (one-tap approve). Fully local; the only
 /// thing it can't do is actually SEND an email (no inbox connected) — it drafts + opens the compose window.

@@ -4,7 +4,7 @@ namespace Aegis.Core.Memory;
 
 /// <summary>
 /// Persists the running conversation (clean user/assistant text, no tool-call internals) to a small JSON
-/// file so AEGIS remembers what you talked about ACROSS restarts — not just within one session. Capped to
+/// file so Marvin remembers what you talked about ACROSS restarts — not just within one session. Capped to
 /// the most recent turns so it can't grow unbounded or blow up prompt cost. The brain seeds its history
 /// from here on startup; each finished turn appends to it.
 /// </summary>
@@ -48,7 +48,7 @@ public sealed class ConversationStore
     }
 
     /// <summary>Search the whole archive for entries containing every whitespace-separated term (case-
-    /// insensitive), most-recent first — so AEGIS can look back ("what did I say about the band schedule?")
+    /// insensitive), most-recent first — so Marvin can look back ("what did I say about the band schedule?")
     /// without carrying the entire history in the prompt every turn.</summary>
     public IReadOnlyList<Entry> Search(string query, int limit)
     {
@@ -67,7 +67,7 @@ public sealed class ConversationStore
         }
     }
 
-    /// <summary>How many turns are archived — for the "what AEGIS knows" view. Best-effort.</summary>
+    /// <summary>How many turns are archived — for the "what Marvin knows" view. Best-effort.</summary>
     public int Count { get { lock (_lock) return LoadRaw().Count; } }
 
     public void Clear()

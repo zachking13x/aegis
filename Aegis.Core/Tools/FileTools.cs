@@ -73,7 +73,7 @@ public sealed class WriteFileTool(ConfirmationGate gate) : ITool
     public string Name => "write_file";
     public string Description =>
         "Write text to a file (create or overwrite) by absolute path. This is a change to disk — it asks for " +
-        "confirmation first, showing the path. Won't touch system files or AEGIS's own data.";
+        "confirmation first, showing the path. Won't touch system files or Marvin's own data.";
     public object InputSchema => new
     {
         type = "object",
@@ -112,7 +112,7 @@ public sealed class DeleteFileTool(ConfirmationGate gate) : ITool
     public string Name => "delete_file";
     public string Description =>
         "Delete a file or folder by absolute path (sent to the Recycle Bin, recoverable). Asks for confirmation " +
-        "first, showing exactly what and how many items. Won't touch system files or AEGIS's own data.";
+        "first, showing exactly what and how many items. Won't touch system files or Marvin's own data.";
     public object InputSchema => new
     {
         type = "object",

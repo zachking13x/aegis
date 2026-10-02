@@ -10,7 +10,7 @@ using Aegis.Core;
 namespace Aegis.App;
 
 /// <summary>
-/// Always-on status pill: a tiny, draggable, always-on-top badge that shows AEGIS's state
+/// Always-on status pill: a tiny, draggable, always-on-top badge that shows Marvin's state
 /// (idle / listening / thinking / speaking) so you know whether it's hearing or talking WITHOUT the
 /// full cockpit open. Independent of the game overlay (that one only shows over fullscreen games) — this
 /// floats over your normal desktop on any monitor. Never steals focus (WS_EX_NOACTIVATE); drag to move,
@@ -97,7 +97,7 @@ public partial class StatusOverlayWindow : Window
 
     // ---- "watch it work": a live screen-task step feed on the always-on-top pill ----
 
-    private string _stateLabel = "AEGIS";
+    private string _stateLabel = "Marvin";
     private bool _watchActive;      // a screen task is streaming steps → the pill shows them, not the state
     private bool _autoShown;        // we un-hid the overlay to let Zach watch → re-hide it when the task ends
     private System.Windows.Threading.DispatcherTimer? _watchClear;

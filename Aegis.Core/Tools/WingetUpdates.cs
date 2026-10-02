@@ -5,7 +5,7 @@ namespace Aegis.Core.Tools;
 
 /// <summary>
 /// TASK-39: queries winget for upgradable desktop apps. Games are explicitly excluded —
-/// you never want AEGIS kicking off a 40GB launcher patch. This class only CHECKS and
+/// you never want Marvin kicking off a 40GB launcher patch. This class only CHECKS and
 /// APPLIES on demand; it never auto-elevates (winget/installers raise their own UAC).
 /// </summary>
 public sealed class WingetUpdates

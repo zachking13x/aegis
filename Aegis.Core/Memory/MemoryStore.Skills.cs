@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// Learning backbone — procedural "skills": how AEGIS accomplished something, saved so it can recall and
+/// Learning backbone — procedural "skills": how Marvin accomplished something, saved so it can recall and
 /// adapt it next time instead of figuring it out cold. A skill is a name + trigger keywords + the steps/
 /// approach (+ tags). Saving the same name UPSERTS (refines the skill). Unlike routines (zero-token router
 /// command sequences), skills are brain-facing knowledge the model recalls while reasoning.

@@ -5,7 +5,7 @@ namespace Aegis.Core.Tools;
 /// <summary>
 /// TASK-20: the set of closeable apps = processes with a visible top-level window.
 /// You close what's OPEN (this set), not what's installed. Hard blocklist in code
-/// (not prompt) protects the shell, critical processes, and AEGIS itself.
+/// (not prompt) protects the shell, critical processes, and Marvin itself.
 /// </summary>
 public static class RunningApps
 {

@@ -8,10 +8,10 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Dev;
 
 /// <summary>
-/// The coding agent. Lets AEGIS actually UNDERSTAND and work on code in a known repo — not just talk about
+/// The coding agent. Lets Marvin actually UNDERSTAND and work on code in a known repo — not just talk about
 /// it. Read-only actions run freely so the model can orient itself before touching anything:
 ///   • overview — the repo's detected toolchain (language + how it builds/tests) plus a shallow file tree,
-///     so AEGIS knows what kind of project it is and how to run it before writing a line.
+///     so Marvin knows what kind of project it is and how to run it before writing a line.
 ///   • search   — find text/symbols across the repo (skips bin/obj/node_modules/.git), file:line results.
 /// State-affecting actions go through the TASK-43 gate and run the toolchain's OWN commands:
 ///   • build / test — detected per language (dotnet, npm/pnpm/yarn, cargo, go, pytest, maven, gradle, make…),

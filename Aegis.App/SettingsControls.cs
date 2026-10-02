@@ -1,7 +1,7 @@
 namespace Aegis.App;
 
 /// <summary>
-/// A data-driven description of AEGIS's controls (the ones that live in the tray menu today), so the cockpit's
+/// A data-driven description of Marvin's controls (the ones that live in the tray menu today), so the cockpit's
 /// Settings view can RENDER them in the current theme without knowing any of the wiring. Claude Design owns how
 /// these look; this owns what they do. App.GetSettingsControls() returns the live list; call it each time the
 /// panel opens so states/choices are current.

@@ -2,7 +2,7 @@ namespace Aegis.Core.Screen;
 
 /// <summary>
 /// The "task-approve, then autonomous" state for screen-acting. Zach approves a screen TASK once
-/// (start_screen_task); that opens a session in which AEGIS may perform REVERSIBLE actions (click/focus/
+/// (start_screen_task); that opens a session in which Marvin may perform REVERSIBLE actions (click/focus/
 /// scroll/type) without re-asking, while every IRREVERSIBLE action (submit/send/buy/delete) still gates
 /// individually — the guardrail that stops on-screen text from steering the run. A session is bounded three
 /// ways so it can't run away: a step budget, a wall-clock expiry, and the fact that it only lives for the
@@ -23,7 +23,7 @@ public sealed class ScreenSession
     /// whether it went through. Raised on the calling (tool) thread; a UI subscriber marshals to its thread.</summary>
     public sealed record ScreenActivity(string Kind, string Text, int StepsRemaining, bool Ok);
 
-    /// <summary>Fires on every screen-task step so a live surface (the status overlay) can show what AEGIS is
+    /// <summary>Fires on every screen-task step so a live surface (the status overlay) can show what Marvin is
     /// doing AS it does it — the point of "watch it work". Kinds: start, look, act, gate, done, stop.</summary>
     public event Action<ScreenActivity>? Activity;
 

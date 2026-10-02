@@ -3,7 +3,7 @@ using System.IO;
 namespace Aegis.Core.Dev;
 
 /// <summary>
-/// The ONLY repos AEGIS's dev/coding tools may act on — a fixed allowlist, never arbitrary paths. Running a
+/// The ONLY repos Marvin's dev/coding tools may act on — a fixed allowlist, never arbitrary paths. Running a
 /// build or test executes code, so it is confined to these known projects; the coding agent cannot be aimed
 /// at some downloaded folder. Single source of truth shared by DevTool and CodeTool.
 /// </summary>

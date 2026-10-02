@@ -7,13 +7,13 @@ namespace Aegis.Core.Memory;
 /// <summary>
 /// Personal-finance tracking with NO banking: recurring bills/subscriptions, manually-logged or CSV-imported
 /// expenses, and read-only summaries ("what bills are due?", "what did I spend on groceries this month?").
-/// AEGIS never connects to a bank, moves money, or pays anything — it only tracks what Zach enters. Local.
+/// Marvin never connects to a bank, moves money, or pays anything — it only tracks what Zach enters. Local.
 /// </summary>
 public sealed class FinanceTool(MemoryStore memory) : ITool
 {
     public string Name => "track_finances";
     public string Description =>
-        "Track Zach's bills, subscriptions, and spending — READ-ONLY, no banking, AEGIS never pays or moves " +
+        "Track Zach's bills, subscriptions, and spending — READ-ONLY, no banking, Marvin never pays or moves " +
         "money. action: 'add_bill' (name + amount + day [1–31] + cadence [monthly|yearly|weekly]); 'bills' " +
         "(list bills + what's due soon); 'remove_bill' (by name); 'log_expense' (amount + category + note); " +
         "'spending' (summary for the last N days, default 30 — total + by category); 'import_csv' (path to a " +

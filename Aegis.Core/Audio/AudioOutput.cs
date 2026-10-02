@@ -5,7 +5,7 @@ namespace Aegis.Core.Audio;
 
 /// <summary>
 /// Shared speaker/output selection for every TTS engine. They all render through WasapiOut; this lets Zach
-/// pick which device AEGIS SPEAKS through (headset vs desk speakers) instead of always the system default.
+/// pick which device Marvin SPEAKS through (headset vs desk speakers) instead of always the system default.
 /// <see cref="DeviceId"/> null = system default render device. Enumerate + set it from the Voice settings.
 /// </summary>
 public static class AudioOutput

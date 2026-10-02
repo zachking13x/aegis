@@ -15,7 +15,7 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="TitleText" Text="VOICE" Style="{StaticResource DeckTitle}" />
-                        <TextBlock x:Name="SubtitleText" Text="// HOW AEGIS HEARS AND SPEAKS" Style="{StaticResource DeckSubtitle}" />
+                        <TextBlock x:Name="SubtitleText" Text="// HOW Marvin HEARS AND SPEAKS" Style="{StaticResource DeckSubtitle}" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBlock x:Name="StatusText" Text="" Foreground="#93A89A" FontSize="14" VerticalAlignment="Center" Margin="0,0,14,0" />
@@ -55,7 +55,7 @@
                             <TextBlock x:Name="MicHint" Text="input device for wake word + commands" Style="{StaticResource DeckHint}" Margin="2,5,0,18" />
                             <TextBlock x:Name="OutLabel" Text="SPEAKER" Style="{StaticResource DeckLabel}" Margin="0,0,0,6" />
                             <ComboBox x:Name="OutBox" Style="{StaticResource DeckCombo}" SelectionChanged="OnOutputChanged" />
-                            <TextBlock x:Name="OutHint" Text="device AEGIS speaks through" Style="{StaticResource DeckHint}" Margin="2,5,0,0" />
+                            <TextBlock x:Name="OutHint" Text="device Marvin speaks through" Style="{StaticResource DeckHint}" Margin="2,5,0,0" />
                         </StackPanel>
                     </Border>
 

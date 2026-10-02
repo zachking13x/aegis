@@ -13,7 +13,7 @@ using Aegis.Core.Memory;
 namespace Aegis.App.Views;
 
 /// <summary>
-/// The Command Deck — AEGIS's home surface, styled after the orbital command-deck concept: a top command
+/// The Command Deck — Marvin's home surface, styled after the orbital command-deck concept: a top command
 /// bar, a left rail, five live system gauges, a central animated orb + recent chat + mic ring, a right
 /// column (agenda / task focus / environment), and a bottom day-rhythm rail. It owns a fixed green palette
 /// (independent of the theme system) so it always reads like the concept. All panels are wired to REAL data
@@ -659,7 +659,7 @@ public partial class CommandDeckView : UserControl
         if (st != AssistantState.Idle) RefreshChat();
     }
 
-    // Drive the orb's liveliness from AEGIS's state: calm at rest, energized while it listens/thinks/speaks.
+    // Drive the orb's liveliness from Marvin's state: calm at rest, energized while it listens/thinks/speaks.
     private void PushOrbEnergy(AssistantState st)
     {
         var e = st switch
@@ -703,7 +703,7 @@ public partial class CommandDeckView : UserControl
             var row = new Grid { Margin = new Thickness(0, 4, 0, 6) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var who = Label(e.Role == "user" ? "USER" : "AEGIS", e.Role == "user" ? Dim : GreenBright, 11);
+            var who = Label(e.Role == "user" ? "USER" : "Marvin", e.Role == "user" ? Dim : GreenBright, 11);
             who.Margin = new Thickness(0, 3, 0, 0);
             var msg = new TextBlock { Text = e.Text, Foreground = Text, FontFamily = SerifFont, FontSize = 14, LineHeight = 20, TextWrapping = TextWrapping.Wrap };
             Grid.SetColumn(msg, 1);
@@ -781,7 +781,7 @@ public partial class CommandDeckView : UserControl
         var next = events.FirstOrDefault(e => e.Minutes >= nowMin);
         if (next is null)
         {
-            body.Children.Add(new TextBlock { Text = "No active focus. Ask AEGIS to plan one.", Foreground = Dim, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(0, 10, 0, 0) });
+            body.Children.Add(new TextBlock { Text = "No active focus. Ask Marvin to plan one.", Foreground = Dim, FontFamily = SerifFont, FontSize = 14, Margin = new Thickness(0, 10, 0, 0) });
             return Card(body, OpenCalendar);
         }
         body.Children.Add(new TextBlock { Text = next.Description, Foreground = Text, FontFamily = SerifFont, FontSize = 17, Margin = new Thickness(0, 10, 0, 10), TextTrimming = TextTrimming.CharacterEllipsis });

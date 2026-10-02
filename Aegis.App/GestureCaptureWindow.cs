@@ -48,7 +48,7 @@ public sealed class GestureCaptureWindow : Window
         // a box whose right edge (x≈0.92) was past Zach's comfortable reach, so the right of the screen was
         // unreachable. A single reach box measured from a real recorded session (GestureCalibration.Default) works
         // better for both hands, so we use that. (The Calibrate button still applies a fresh fit live for a session.)
-        Title = "AEGIS — Hand control (beta)";
+        Title = "Marvin — Hand control (beta)";
         Width = 560; Height = 480;
         Background = Brushes.Black;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -117,9 +117,9 @@ public sealed class GestureCaptureWindow : Window
         try
         {
             _web.DefaultBackgroundColor = System.Drawing.Color.Black;
-            // Keep the hand-tracking loop running at FULL SPEED when AEGIS is in the background / covered by the
+            // Keep the hand-tracking loop running at FULL SPEED when Marvin is in the background / covered by the
             // app you're actually controlling. Chromium otherwise throttles timers, backgrounds the renderer, and
-            // pauses "occluded" windows — which stalled pinch/tracking everywhere except on the AEGIS window itself.
+            // pauses "occluded" windows — which stalled pinch/tracking everywhere except on the Marvin window itself.
             var opts = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments =
@@ -154,7 +154,7 @@ public sealed class GestureCaptureWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "Hand control couldn't start:\n" + ex.Message, "AEGIS",
+            MessageBox.Show(this, "Hand control couldn't start:\n" + ex.Message, "Marvin",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -221,7 +221,7 @@ public sealed class GestureCaptureWindow : Window
         var (x0, x1, y0, y1) = _interp.ActiveRegion;
         _trace = new List<string>(8192)
         {
-            $"# AEGIS hand trace  mode={_interp.Mode}  region=x[{x0:0.###}..{x1:0.###}] y[{y0:0.###}..{y1:0.###}]  drive={_driveCursor}",
+            $"# Marvin hand trace  mode={_interp.Mode}  region=x[{x0:0.###}..{x1:0.###}] y[{y0:0.###}..{y1:0.###}]  drive={_driveCursor}",
             "t_s,dt_ms,event,rawTipX,rawTipY,rawTipZ,wristX,wristY,curX,curY,click,pressed,openness,hand",
         };
         _recBtn.Content = "Recording… (stop)";

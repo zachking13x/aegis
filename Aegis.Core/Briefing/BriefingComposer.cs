@@ -14,7 +14,7 @@ public sealed record BriefingSection(string Title, IReadOnlyList<string> Lines);
 public sealed record Briefing(string Slot, DateTime LocalTime, IReadOnlyList<BriefingSection> Sections, string Spoken);
 
 /// <summary>
-/// TASK-R3: composes the 3x-daily briefing from three live, local sources — PC stats, AEGIS
+/// TASK-R3: composes the 3x-daily briefing from three live, local sources — PC stats, Marvin
 /// self-diagnostics, FocusLens. Plain language, not a raw dump. Each source degrades on its own:
 /// if one has no data, that section says so and the rest still reports. Deterministic (no API
 /// call) so a scheduled report is instant, free, and can't fail on a network hiccup.
@@ -79,7 +79,7 @@ public sealed class BriefingComposer(
         return (new BriefingSection("PC", lines), say);
     }
 
-    // ---- 2. AEGIS self-diagnostics ----
+    // ---- 2. Marvin self-diagnostics ----
     private (BriefingSection, string Say) DiagnosticsSection()
     {
         var today = diag.Summarize(DateTime.UtcNow.Date);
@@ -87,7 +87,7 @@ public sealed class BriefingComposer(
         var spendToday = usage.CostToday();
 
         if (today.Turns == 0)
-            return (new BriefingSection("AEGIS", ["No commands yet today.", $"Spend ${spendToday:0.####}."]),
+            return (new BriefingSection("MARVIN", ["No commands yet today.", $"Spend ${spendToday:0.####}."]),
                 "I've been quiet so far — no commands yet.");
 
         var lines = new List<string>();
@@ -105,7 +105,7 @@ public sealed class BriefingComposer(
         var say = $"{today.Turns} commands today" +
                   (today.Failures > 0 ? $", {today.Failures} failed{failNote}" : ", all clean") +
                   $"; about {today.AvgTotalMs / 1000:0.0}s each, ${spendToday:0.##} spent.";
-        return (new BriefingSection("AEGIS", lines), say);
+        return (new BriefingSection("MARVIN", lines), say);
     }
 
     private static string LatencyTrend(double today, double yesterday)

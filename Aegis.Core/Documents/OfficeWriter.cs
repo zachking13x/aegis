@@ -7,7 +7,7 @@ namespace Aegis.Core.Documents;
 /// <summary>
 /// Generates REAL Office files (.docx / .xlsx) with ZERO external dependencies — an OOXML file is just a zip
 /// of XML parts, the mirror image of how <see cref="DocumentTool"/> READS them (System.IO.Compression + XML).
-/// So AEGIS writes a proper Word document or Excel workbook fully locally: no NuGet, no cloud. Kept minimal
+/// So Marvin writes a proper Word document or Excel workbook fully locally: no NuGet, no cloud. Kept minimal
 /// but valid — Word/Excel open the output, and DocumentTool round-trips it back to text.
 /// </summary>
 public static class OfficeWriter

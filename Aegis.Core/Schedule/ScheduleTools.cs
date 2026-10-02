@@ -141,7 +141,7 @@ public static class ScheduleHelper
 }
 
 /// <summary>
-/// Give AEGIS your week ahead, dated + timed; ask what's on today or the week. The morning brief reads
+/// Give Marvin your week ahead, dated + timed; ask what's on today or the week. The morning brief reads
 /// today's automatically. Stored locally in the memory DB.
 /// </summary>
 public sealed class ScheduleTool(MemoryStore memory, Action? onShow = null) : ITool

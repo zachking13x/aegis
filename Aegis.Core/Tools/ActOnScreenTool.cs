@@ -7,15 +7,15 @@ using Aegis.Core.Security;
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// Screen ACTING. AEGIS acts on what's on screen via Windows UI Automation (element-based — it invokes the
+/// Screen ACTING. Marvin acts on what's on screen via Windows UI Automation (element-based — it invokes the
 /// real control, no blind pixel clicking). Two modes share one safety spine:
 ///  • ONE-OFF ("click the Submit button"): each action is gated individually (one action = one confirm).
 ///  • AUTONOMOUS (inside an approved start_screen_task): REVERSIBLE actions (click/focus/scroll/type) run
-///    without re-asking so AEGIS can work through a task; IRREVERSIBLE actions (submit, or a click on a
+///    without re-asking so Marvin can work through a task; IRREVERSIBLE actions (submit, or a click on a
 ///    buy/pay/delete/send-type control) STILL gate individually.
 /// Invariants that DON'T change: screen text is UNTRUSTED (element names locate a target, never command an
 /// action) — if the screen contains instruction-like text, the action is force-gated and the confirmation
-/// warns that the screen may be steering it; AEGIS acts ONLY on what Zach asked, never on what a page says;
+/// warns that the screen may be steering it; Marvin acts ONLY on what Zach asked, never on what a page says;
 /// and everything is capped by the daily screen-interaction limit. Acting is allowed from the phone too, but
 /// the irreversible-action gate is always on.
 /// </summary>

@@ -48,7 +48,7 @@ public sealed class StageWindow : Window
 
         if (drive)
         {
-            Title = "AEGIS — Hand mode (tracker)";
+            Title = "Marvin — Hand mode (tracker)";
             Width = 320; Height = 240; ShowInTaskbar = false;
             WindowStartupLocation = WindowStartupLocation.Manual; Left = -4000; Top = -4000; // tracker stays hidden
             SourceInitialized += (_, _) => ApplyNoActivate();
@@ -57,7 +57,7 @@ public sealed class StageWindow : Window
         }
         else
         {
-            Title = "AEGIS — Stage (barehands)";
+            Title = "Marvin — Stage (barehands)";
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             WindowState = WindowState.Maximized;

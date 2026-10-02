@@ -11,7 +11,7 @@ public sealed record FocusDay(
 
 /// <summary>
 /// TASK-FL1: READ-ONLY bridge into FocusLens's local SQLite. The connection is opened
-/// Mode=ReadOnly — AEGIS is structurally incapable of writing to or modifying FocusLens's data,
+/// Mode=ReadOnly — Marvin is structurally incapable of writing to or modifying FocusLens's data,
 /// not merely "won't". WAL journal mode lets this read while FocusLens is running. Reads ONLY the
 /// DailySummaries table. Any problem (db missing, FocusLens never run, no row for the date, locked)
 /// degrades to null — never throws to the caller.

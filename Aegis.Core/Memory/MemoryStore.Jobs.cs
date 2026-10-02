@@ -1,7 +1,7 @@
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// Background jobs AEGIS is working on for Zach ("keep working and ping me when it's done"). Each row is a
+/// Background jobs Marvin is working on for Zach ("keep working and ping me when it's done"). Each row is a
 /// goal + its status (running / done / failed / interrupted) + the final result, so a job survives across
 /// conversation turns, its status is queryable ("what are you working on?"), and its result is readable later
 /// (KNOWS tab). Newest first, bounded. Execution is in-process — if the app restarts mid-run the job can't

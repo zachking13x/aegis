@@ -54,7 +54,7 @@ public sealed class Brain(
 
     private sealed record Msg(string Role, object Content, bool IsPlainUserText);
 
-    // Seed history from the persisted transcript so AEGIS remembers the last conversation across restarts.
+    // Seed history from the persisted transcript so Marvin remembers the last conversation across restarts.
     // Only clean text turns are restored (no tool_use/tool_result internals), starting from a user turn so
     // the message sequence stays valid.
     private readonly List<Msg> _messages = SeedFrom(conversation);
@@ -361,7 +361,7 @@ public sealed class Brain(
     // hallucinates completions with the full set, but calls the right tool cleanly with a curated one). So on
     // a local backend the Brain sends only these — the everyday, unambiguous ones. The heavy/rare tools
     // (coding, screen-acting, installs, power, file editing, …) stay Claude-only, where reliability holds.
-    // On a local model, each tool gets a SHORT, distinct one-liner instead of AEGIS's long Claude-tuned
+    // On a local model, each tool gets a SHORT, distinct one-liner instead of Marvin's long Claude-tuned
     // description. Verbose, overlapping descriptions are what make a 14B mis-pick; crisp ones let it juggle
     // more tools accurately. Only the local set needs these (the key is that similar tools read as DIFFERENT).
     private static readonly Dictionary<string, string> LocalDescriptions = new(StringComparer.Ordinal)
@@ -396,7 +396,7 @@ public sealed class Brain(
         // screen vs history — kept sharply distinct so "can you see my screen" never routes to the log
         ["look_at_screen"] = "SEE and describe what is on the screen RIGHT NOW. Use for 'what's on my screen', 'can you see my screen', 'read this error'.",
         ["query_history"] = "Answer about PAST activity from the log (what you did earlier, when). NOT for seeing the screen now.",
-        ["recent_actions"] = "List the last few actions AEGIS took. NOT for seeing the screen now.",
+        ["recent_actions"] = "List the last few actions Marvin took. NOT for seeing the screen now.",
         // long-tail (surfaced by the RAG router when relevant) — crisp one-liners so they read distinctly
         ["track_habit"] = "Log or check a HEALTH HABIT: water, meds, exercise, sleep. Use for 'I drank water', 'took my meds', 'water streak'.",
         ["track_finances"] = "Track BILLS and SPENDING. Use for 'what bills are due', 'what did I spend on X', 'log $40 groceries'.",

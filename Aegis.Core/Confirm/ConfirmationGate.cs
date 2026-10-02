@@ -47,10 +47,10 @@ public sealed class ConfirmationGate(
 
     private static ApprovalToken Mint(ActionPayload payload) => new(payload.Hash());
 
-    /// <summary>Approve an action the user confirmed DIRECTLY in AEGIS's own first-party UI — e.g. tapping
+    /// <summary>Approve an action the user confirmed DIRECTLY in Marvin's own first-party UI — e.g. tapping
     /// "Update now" on the update popup. That click is the same trust as the desktop confirmation card, so this
     /// logs the approval and mints a token without popping a second card. Only ever call this from a genuine
-    /// user click in AEGIS's own window — never from the model, a remote request, or observed content.</summary>
+    /// user click in Marvin's own window — never from the model, a remote request, or observed content.</summary>
     public ApprovalToken ApproveFromUi(ActionPayload payload)
     {
         memory.LogAction($"confirm:{payload.Kind}", payload.Hash(), ok: true);

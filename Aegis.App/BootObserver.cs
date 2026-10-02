@@ -7,8 +7,8 @@ namespace Aegis.App;
 /// <summary>
 /// TASK-38: watches which apps appear in the boot window and records the cluster
 /// (one row/day). Observes ACTIONS — what actually opened — never how Zach talks.
-/// Only runs when AEGIS started close to boot (auto-start), so a mid-day manual
-/// launch of AEGIS doesn't get mistaken for a startup cluster.
+/// Only runs when Marvin started close to boot (auto-start), so a mid-day manual
+/// launch of Marvin doesn't get mistaken for a startup cluster.
 /// </summary>
 public sealed class BootObserver : IDisposable
 {
@@ -23,10 +23,10 @@ public sealed class BootObserver : IDisposable
     {
         _learner = learner;
         _window = window;
-        _baseline = Snapshot(); // what's already open when AEGIS comes up
+        _baseline = Snapshot(); // what's already open when Marvin comes up
     }
 
-    /// <param name="isAutostart">true when AEGIS was launched at logon (the Startup shortcut / resume task
+    /// <param name="isAutostart">true when Marvin was launched at logon (the Startup shortcut / resume task
     /// pass --autostart/--minimized). This is the RELIABLE boot signal — uptime is NOT, because Windows
     /// Fast Startup keeps the uptime clock high across a "shutdown", which made the old uptime-only check
     /// skip learning on nearly every boot (only one true cold boot ever got recorded).</param>

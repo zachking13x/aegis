@@ -91,7 +91,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="✦" Foreground="#45D483" FontFamily="Segoe UI Symbol" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0" />
                                     <Grid Grid.Column="1">
-                                        <TextBlock x:Name="InputPlaceholder" Text="Message AEGIS…" Foreground="#6E8577" FontSize="16" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                        <TextBlock x:Name="InputPlaceholder" Text="Message Marvin…" Foreground="#6E8577" FontSize="16" VerticalAlignment="Center" IsHitTestVisible="False" />
                                         <TextBox x:Name="InputBox" VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
                                                  Foreground="#E4EEE7" CaretBrush="#45D483" FontSize="16"
                                                  KeyDown="OnInputKeyDown" TextChanged="OnInputChanged" />
@@ -156,7 +156,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Speak replies" Foreground="#E4EEE7" FontSize="15" />
-                            <TextBlock Text="AEGIS reads answers aloud" Foreground="#93A89A" FontSize="13" />
+                            <TextBlock Text="Marvin reads answers aloud" Foreground="#93A89A" FontSize="13" />
                         </StackPanel>
                         <CheckBox x:Name="SpeakToggle" Grid.Column="1" IsChecked="True" VerticalAlignment="Center"
                                   Checked="OnSpeakToggled" Unchecked="OnSpeakToggled" ToolTip="Speak replies">

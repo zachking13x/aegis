@@ -49,7 +49,7 @@ public static class SecretStore
         if (!TryLoad(out var dict))
         {
             // Unreadable existing file — refuse to overwrite. Preserve secrets.dat as-is.
-            Notify($"Secret store could not be read — not overwriting. Existing secrets at {FilePath} are preserved; AEGIS won't save '{key}' until the store is readable again.");
+            Notify($"Secret store could not be read — not overwriting. Existing secrets at {FilePath} are preserved; Marvin won't save '{key}' until the store is readable again.");
             return false;
         }
         dict[key] = value;

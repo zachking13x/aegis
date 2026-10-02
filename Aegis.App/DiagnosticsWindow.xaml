@@ -1,7 +1,7 @@
 <Window x:Class="Aegis.App.DiagnosticsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AEGIS — Diagnostics" Width="520" Height="440" MinWidth="420" MinHeight="320"
+        Title="Marvin — Diagnostics" Width="520" Height="440" MinWidth="420" MinHeight="320"
         Background="#07090C" WindowStartupLocation="CenterScreen" FontFamily="Consolas">
     <Border BorderBrush="#13202C" BorderThickness="1">
         <Grid Margin="18">

@@ -43,15 +43,15 @@ public sealed partial class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, amount REAL NOT NULL, due_day INTEGER NOT NULL, cadence TEXT NOT NULL, ts TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, amount REAL NOT NULL, category TEXT NOT NULL, note TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS trips(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, destination TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, notes TEXT NOT NULL, ts TEXT NOT NULL);
-            -- learning: procedural skills AEGIS records + reuses (how it solved/did something, adaptable)
+            -- learning: procedural skills Marvin records + reuses (how it solved/did something, adaptable)
             CREATE TABLE IF NOT EXISTS skills(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, keywords TEXT NOT NULL, steps TEXT NOT NULL, tags TEXT NOT NULL, uses INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, last_used TEXT NOT NULL);
             -- correction loop: lessons from Zach's corrections, injected into every turn so a mistake isn't repeated
             CREATE TABLE IF NOT EXISTS corrections(id INTEGER PRIMARY KEY AUTOINCREMENT, lesson TEXT NOT NULL, created TEXT NOT NULL);
-            -- self-fixing loop: log of turns AEGIS struggled on (telemetry + raw material for lessons), NOT injected
+            -- self-fixing loop: log of turns Marvin struggled on (telemetry + raw material for lessons), NOT injected
             CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT NOT NULL, failure TEXT NOT NULL, backend TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
-            -- documents AEGIS created for Zach (write_document), so he can pull them up + reopen later
+            -- documents Marvin created for Zach (write_document), so he can pull them up + reopen later
             CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
-            -- background jobs AEGIS is working on ("keep working, ping me when done") — goal, status, result
+            -- background jobs Marvin is working on ("keep working, ping me when done") — goal, status, result
             CREATE TABLE IF NOT EXISTS jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, goal TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, finished TEXT);
             """);
 
@@ -172,7 +172,7 @@ public sealed partial class MemoryStore : IDisposable
         }
     }
 
-    // Undo table/column names come only from AEGIS's own PushUndo calls, never user input — but validate
+    // Undo table/column names come only from Marvin's own PushUndo calls, never user input — but validate
     // anyway (allowlist tables; identifier-only columns) so a corrupted journal row can't inject SQL.
     private static readonly HashSet<string> UndoTables = new(StringComparer.Ordinal)
         { "records", "contacts", "habit_logs", "bills", "expenses", "trips", "skills", "corrections" };
@@ -198,7 +198,7 @@ public sealed partial class MemoryStore : IDisposable
         if (id.Count > 0) ExecuteCount("DELETE FROM lists WHERE rowid = $1", id[0]);
     }
 
-    // ---- weekly schedule (give AEGIS the week ahead; the morning brief reads today's). Events are DATED
+    // ---- weekly schedule (give Marvin the week ahead; the morning brief reads today's). Events are DATED
     // (yyyy-MM-dd) with a sortable minutes-since-midnight + a friendly time string. ----
 
     /// <summary>Add a dated event. Optional <paramref name="endMinutes"/> records a range for overlap

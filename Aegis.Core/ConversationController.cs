@@ -77,13 +77,13 @@ public sealed class ConversationController : IDisposable
     private long _captureStartTimestamp;
     private bool _endpointerActive;
 
-    // TASK-F4: only AEGIS-initiated questions open the follow-up mic (a trailing '?').
+    // TASK-F4: only Marvin-initiated questions open the follow-up mic (a trailing '?').
     internal static bool EndsWithQuestion(string reply) => reply.TrimEnd().EndsWith('?');
 
-    /// <summary>HAND1: the last thing AEGIS said on the desk (so "continue on my phone" can push it).</summary>
+    /// <summary>HAND1: the last thing Marvin said on the desk (so "continue on my phone" can push it).</summary>
     public string? LastReply { get; private set; }
 
-    // Startup offer (boot): AEGIS asks aloud whether to open the usual apps, listens for the answer,
+    // Startup offer (boot): Marvin asks aloud whether to open the usual apps, listens for the answer,
     // and acts on it; no answer leaves it queued. _startupOffer makes the NEXT utterance be read as
     // the answer. StartupAnswered tells the App to hide the queued card once the answer is handled.
     private bool _startupOffer;
@@ -106,14 +106,14 @@ public sealed class ConversationController : IDisposable
 
     private void OnSpeakingStartedNoop() { }
 
-    // Whether AEGIS "just asked something" is a property of what it SAID, not which subsystem
+    // Whether Marvin "just asked something" is a property of what it SAID, not which subsystem
     // produced it — so a local-router ack (e.g. launch disambiguation "which Xbox app?") arms
     // the follow-up mic exactly like a brain reply does. Voice-only, never in DND. The phone
     // path deliberately never calls this, so a remote turn can't open the desk mic.
     private void ArmFollowUpIfQuestion(string spoken) =>
         _pendingFollowUp = SpeakEnabled && !IsDnd && EndsWithQuestion(spoken);
 
-    // TASK-F4 conversational follow-up: after AEGIS asks a question, open the mic for the
+    // TASK-F4 conversational follow-up: after Marvin asks a question, open the mic for the
     // reply with NO wake word/PTT — but time-boxed and never while it's still speaking.
     private bool _followUpListen;
     private bool _hasSpoken;
@@ -128,13 +128,13 @@ public sealed class ConversationController : IDisposable
     private bool _captureFromWake;                    // last capture came from the wake word?
     private bool _healthFlagged;                      // proactive health surfaced this session?
 
-    // True voice barge-in (Wave A #1): while AEGIS is speaking, sustained user speech that's louder than
-    // AEGIS's own playback cuts the reply off and captures the new command — no wake word, no key. Needs the
+    // True voice barge-in (Wave A #1): while Marvin is speaking, sustained user speech that's louder than
+    // Marvin's own playback cuts the reply off and captures the new command — no wake word, no key. Needs the
     // mic live during Speaking, which is the "always-listening" (wake-word on) mode. On a headset it's clean;
     // on open speakers it's best-effort until AEC lands. Toggle from settings.
     public bool VoiceBargeIn { get; set; } = true;
     private readonly BargeInDetector _bargeIn = new();
-    private volatile float _lastTtsAmplitude;         // AEGIS's current TTS output level, to reject self-echo
+    private volatile float _lastTtsAmplitude;         // Marvin's current TTS output level, to reject self-echo
     private long _speakingSince;                      // when the current reply started speaking (onset grace)
     private bool _turnActive;                         // a normal RunTurnAsync reply is in flight (barge-able)
     private bool _bargeInPending;                     // the user barged in; capture their command once Idle
@@ -241,7 +241,7 @@ public sealed class ConversationController : IDisposable
 
     public void BeginPushToTalk()
     {
-        // BARGE-IN: pressing the talk key mid-reply cuts AEGIS off (stops the TTS + cancels the turn),
+        // BARGE-IN: pressing the talk key mid-reply cuts Marvin off (stops the TTS + cancels the turn),
         // then immediately starts listening — the natural "let me jump in" gesture.
         if (State is AssistantState.Speaking or AssistantState.Thinking or AssistantState.Transcribing)
             CancelAll(); // → Idle, synchronously
@@ -279,11 +279,11 @@ public sealed class ConversationController : IDisposable
         DisableWakeWord();
         // Suppression rules: a real fullscreen game, and the mid-capture/thinking states (so a half-heard
         // word can't restart a capture). Speaking is DELIBERATELY allowed now — saying the wake word while
-        // AEGIS is talking is BARGE-IN: it cuts the reply off and listens (handled in OnWakeDetected). The
-        // wake phrase is specific enough that AEGIS's own voice won't trip it.
+        // Marvin is talking is BARGE-IN: it cuts the reply off and listens (handled in OnWakeDetected). The
+        // wake phrase is specific enough that Marvin's own voice won't trip it.
         // NOTE: DND deliberately does NOT suppress the wake word. DND means "don't proactively
         // interrupt me" (it still mutes briefings, proactive recall, and follow-up auto-listen) —
-        // it must NOT make you unable to summon AEGIS. Otherwise a mode that flips DND on (e.g.
+        // it must NOT make you unable to summon Marvin. Otherwise a mode that flips DND on (e.g.
         // work mode) would silently kill the wake word, which is the one thing you use to talk to it.
         _wakeWord = new WakeWordSource(() =>
             (State is not AssistantState.Idle and not AssistantState.Speaking)
@@ -308,7 +308,7 @@ public sealed class ConversationController : IDisposable
 
     private void OnWakeDetected()
     {
-        // BARGE-IN: the wake word firing WHILE AEGIS is speaking cuts the reply off, then listens for the
+        // BARGE-IN: the wake word firing WHILE Marvin is speaking cuts the reply off, then listens for the
         // new command. CancelAll stops the TTS + returns to Idle synchronously, so the block below proceeds.
         if (State == AssistantState.Speaking) CancelAll();
         lock (_stateLock)
@@ -327,9 +327,9 @@ public sealed class ConversationController : IDisposable
     {
         _wakeWord?.ProcessSamples(frame);
 
-        // True voice barge-in: while AEGIS is delivering a reply, watch for the user talking over it. Runs only
+        // True voice barge-in: while Marvin is delivering a reply, watch for the user talking over it. Runs only
         // during a normal reply (not the startup offer) and only when the mic is live during Speaking (wake-word
-        // mode). The detector rejects AEGIS's own leaked voice via the live TTS amplitude; on a real barge-in we
+        // mode). The detector rejects Marvin's own leaked voice via the live TTS amplitude; on a real barge-in we
         // cancel the reply and let the turn's finally start capturing the user's command (race-free).
         if (State == AssistantState.Speaking && VoiceBargeIn && _turnActive && !_bargeInPending)
         {
@@ -505,7 +505,7 @@ public sealed class ConversationController : IDisposable
                 // the same way the brain path does, so it doesn't ask and then go deaf.
                 ArmFollowUpIfQuestion(ack);
                 LastReply = ack;
-                _conversation?.Append("user", userText);   // persist so AEGIS remembers across restarts
+                _conversation?.Append("user", userText);   // persist so Marvin remembers across restarts
                 _conversation?.Append("assistant", ack);
                 StatusLine?.Invoke($"{(sttMs is not null ? $"{sttMs}ms STT | " : "")}local route | 0 tokens");
                 _diag?.RecordTurn("desktop", routed: true, sttMs, null,
@@ -572,7 +572,7 @@ public sealed class ConversationController : IDisposable
                 $"turn ${_usage.LastTurnCost:0.######} | today ${_usage.CostToday():0.####}");
             _diag?.RecordTurn("desktop", routed: false, sttMs, brainWatch.ElapsedMilliseconds,
                 firstAudioMs >= 0 ? firstAudioMs : null, turnWatch.ElapsedMilliseconds, ok: true);
-            // TASK-F4: if AEGIS just asked the user something (voice context), auto-listen for
+            // TASK-F4: if Marvin just asked the user something (voice context), auto-listen for
             // the reply after it finishes speaking. Same rule as the router path above.
             ArmFollowUpIfQuestion(reply.ToString());
             LastReply = reply.ToString();
@@ -601,12 +601,12 @@ public sealed class ConversationController : IDisposable
             }
             else
             {
-                MaybeBeginFollowUp(); // only acts when AEGIS asked a question (and we're now Idle)
+                MaybeBeginFollowUp(); // only acts when Marvin asked a question (and we're now Idle)
             }
         }
     }
 
-    // The user talked over AEGIS. Cut the reply (cancelling the turn token stops the TTS + the brain stream)
+    // The user talked over Marvin. Cut the reply (cancelling the turn token stops the TTS + the brain stream)
     // and flag that we should capture what they're saying. We deliberately DON'T start the capture here — we
     // let the cancelled turn unwind and start it from its finally, so the turn's own SetState(Idle) can't
     // stomp the fresh Listening state (the same reason follow-up capture waits for Idle).
@@ -670,7 +670,7 @@ public sealed class ConversationController : IDisposable
         _diag?.RecordWake(falsePositive: !usable);
     }
 
-    // TASK-F4: open the follow-up mic after AEGIS asked a question and finished speaking.
+    // TASK-F4: open the follow-up mic after Marvin asked a question and finished speaking.
     private void MaybeBeginFollowUp()
     {
         if (!_pendingFollowUp) return;

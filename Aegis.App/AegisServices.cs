@@ -74,7 +74,7 @@ public sealed class AegisServices : IDisposable
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
 
-    /// <summary>App.GetSettingsControls — AEGIS's own switches, so it can work them itself (control_setting).</summary>
+    /// <summary>App.GetSettingsControls — Marvin's own switches, so it can work them itself (control_setting).</summary>
     public Func<IReadOnlyList<SettingsControl>>? SettingsControls { get; set; }
 
     // TASK-HAND1: phone hand-off. The last desk reply is queued for the phone (picked up on its next
@@ -94,7 +94,7 @@ public sealed class AegisServices : IDisposable
         var phoneActive = DateTime.UtcNow - _lastPhonePollUtc < TimeSpan.FromSeconds(60);
         return phoneActive
             ? "Sent to your phone — keep going there."
-            : "Queued it for your phone — open the AEGIS page on it and it'll be waiting. I'll stay here too.";
+            : "Queued it for your phone — open the Marvin page on it and it'll be waiting. I'll stay here too.";
     }
 
     /// <summary>Set by the App (owns the WPF card). TASK-43 desktop approve/cancel prompt.</summary>
@@ -110,7 +110,7 @@ public sealed class AegisServices : IDisposable
         Guard = new SpendGuard(Usage);
         _anthropic = new AnthropicClient(apiKey, Usage);
         // Brain = Claude, and only Claude. The local Ollama backend was removed — Claude is the sole brain
-        // AEGIS ever sees or operates from. (SwitchableModelClient is kept as the single seam the Brain holds.)
+        // Marvin ever sees or operates from. (SwitchableModelClient is kept as the single seam the Brain holds.)
         ModelClient = new SwitchableModelClient(_anthropic);
         var client = ModelClient;
 

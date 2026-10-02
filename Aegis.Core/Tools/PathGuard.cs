@@ -3,10 +3,10 @@ using System.IO;
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// SEC4 deny-by-default boundary for the file tools. AEGIS may READ broadly (reads don't destroy),
-/// but WRITES/DELETES are blocked in system-critical locations, AEGIS's own data/secrets, and
+/// SEC4 deny-by-default boundary for the file tools. Marvin may READ broadly (reads don't destroy),
+/// but WRITES/DELETES are blocked in system-critical locations, Marvin's own data/secrets, and
 /// other apps' data stores (e.g. FocusLens) — even with approval, so approval-fatigue can never
-/// corrupt the OS or AEGIS's credentials. The secret store can't even be READ through these tools.
+/// corrupt the OS or Marvin's credentials. The secret store can't even be READ through these tools.
 /// </summary>
 public static class PathGuard
 {
@@ -21,7 +21,7 @@ public static class PathGuard
             Environment.GetFolderPath(Environment.SpecialFolder.System),
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            AegisPaths.DataDir,                          // AEGIS's own data + secrets
+            AegisPaths.DataDir,                          // Marvin's own data + secrets
             Path.Combine(local, "Aegis"),
             Path.Combine(local, "FocusLens"),            // another app's store — read-only boundary
         };
@@ -35,7 +35,7 @@ public static class PathGuard
         foreach (var p in WriteProtected)
             if (full == p || full.StartsWith(p + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
-                reason = $"'{path}' is in a protected location (system files, AEGIS's own data, or another app's " +
+                reason = $"'{path}' is in a protected location (system files, Marvin's own data, or another app's " +
                          "store). I won't write or delete there, even with approval.";
                 return false;
             }
@@ -43,14 +43,14 @@ public static class PathGuard
         return true;
     }
 
-    /// <summary>May a file tool READ here? Everything except AEGIS's encrypted secret store.</summary>
+    /// <summary>May a file tool READ here? Everything except Marvin's encrypted secret store.</summary>
     public static bool CanRead(string path, out string reason)
     {
         var full = Norm(path);
         var secrets = Norm(Path.Combine(AegisPaths.DataDir, "secrets.dat"));
         if (full.Equals(secrets, StringComparison.OrdinalIgnoreCase))
         {
-            reason = "That's AEGIS's encrypted secret store — off-limits.";
+            reason = "That's Marvin's encrypted secret store — off-limits.";
             return false;
         }
         reason = "";

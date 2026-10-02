@@ -13,7 +13,7 @@ namespace Aegis.App.Views;
 /// </summary>
 public partial class VoiceView : UserControl
 {
-    private const string Sample = "AEGIS online. This is how I'll sound.";
+    private const string Sample = "Marvin online. This is how I'll sound.";
     private const string ElevenKeyName = "elevenlabs_api_key";
 
     private SwitchableTts? _tts;
@@ -117,7 +117,7 @@ public partial class VoiceView : UserControl
         _settings.OutputDeviceId = id;
         Aegis.Core.Audio.AudioOutput.DeviceId = id; // next spoken reply uses it
         _save?.Invoke();
-        OutHint.Text = "switched — AEGIS now speaks through this device";
+        OutHint.Text = "switched — Marvin now speaks through this device";
     }
 
     private void UpdateListenLabels()

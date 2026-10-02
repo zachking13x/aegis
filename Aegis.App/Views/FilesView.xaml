@@ -65,7 +65,7 @@
                         <TextBlock x:Name="AskTitle" Text="OR JUST ASK" Style="{StaticResource DeckCardTitle}" />
                     </StackPanel>
                     <TextBlock Style="{StaticResource DeckHint}" FontSize="14"
-                               Text="“Open the budget spreadsheet I worked on yesterday.” AEGIS finds it and opens it on your PC — from your phone too." />
+                               Text="“Open the budget spreadsheet I worked on yesterday.” Marvin finds it and opens it on your PC — from your phone too." />
                 </StackPanel>
             </Border>
         </StackPanel>

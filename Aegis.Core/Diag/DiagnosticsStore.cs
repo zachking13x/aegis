@@ -9,7 +9,7 @@ public sealed record DiagSummary(
     int WakeFires, int WakeFalsePositives);
 
 /// <summary>
-/// TASK-T1: AEGIS's own health log. Append-only SQLite (separate from memory.db so a
+/// TASK-T1: Marvin's own health log. Append-only SQLite (separate from memory.db so a
 /// "clear memory" never erases health history). It TRACKS and REPORTS only — it never
 /// changes behaviour, never infers preferences. A health monitor, not a self-editor.
 /// </summary>

@@ -4,7 +4,7 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Updates;
 
 /// <summary>
-/// The pure logic behind AEGIS's "watch for updates" feature: check what's upgradable (winget apps + a
+/// The pure logic behind Marvin's "watch for updates" feature: check what's upgradable (winget apps + a
 /// best-effort Windows-update count), produce a stable SIGNATURE of the current set so the app can notify once
 /// per distinct set instead of nagging, and apply approved app updates. No timers, no UI, no phone push here —
 /// the App layer drives cadence + notification (see UpdateWatcher). Games are already excluded by winget.
@@ -32,7 +32,7 @@ public sealed class UpdateWatch(WingetUpdates winget)
         return new Report(apps, win);
     }
 
-    /// <summary>Apply every app update in the list (approved by the user in AEGIS's own UI). Reports what
+    /// <summary>Apply every app update in the list (approved by the user in Marvin's own UI). Reports what
     /// updated and what didn't — a running app that won't upgrade in place is just listed, never force-closed.</summary>
     public async Task<string> ApplyAllAsync(ApprovalToken approval, IReadOnlyList<WingetUpdates.Update> apps, CancellationToken ct = default)
     {

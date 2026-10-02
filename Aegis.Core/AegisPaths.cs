@@ -6,12 +6,12 @@ public static class AegisPaths
     private static string? _cached;
 
     /// <summary>
-    /// AEGIS's data directory — FIXED at %USERPROFILE%\AegisData, deliberately NOT under %APPDATA%.
+    /// Marvin's data directory — FIXED at %USERPROFILE%\AegisData, deliberately NOT under %APPDATA%.
     ///
-    /// ROOT-CAUSE FIX (2026-09-23, "data rolled back after reboot"): when AEGIS is launched from inside a
+    /// ROOT-CAUSE FIX (2026-09-23, "data rolled back after reboot"): when Marvin is launched from inside a
     /// packaged (MSIX) host — e.g. a Claude Code session, which runs in the Claude app's package — that host
     /// REDIRECTS %APPDATA% to its own private per-package store. So %APPDATA%\Aegis resolved to a DIFFERENT
-    /// physical folder depending on who launched AEGIS, splitting the data into two diverging copies (the normal
+    /// physical folder depending on who launched Marvin, splitting the data into two diverging copies (the normal
     /// autostart used the real folder; a sandboxed launch used the package copy). A path OUTSIDE the AppData
     /// known-folders is never redirected, so every launch — sandboxed or not — shares the SAME real store. Split
     /// becomes impossible. (Verified: a write to this path from a packaged process is not redirected.)
@@ -32,7 +32,7 @@ public static class AegisPaths
     private static string Resolve()
     {
         var profile = ProfileRoot()
-            ?? throw new InvalidOperationException("Cannot resolve %USERPROFILE% for the AEGIS data directory.");
+            ?? throw new InvalidOperationException("Cannot resolve %USERPROFILE% for the Marvin data directory.");
         var dir = Path.Combine(profile, "AegisData");
         Directory.CreateDirectory(dir);
         return dir;

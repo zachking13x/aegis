@@ -68,7 +68,7 @@ internal static class Anna
 
 /// <summary>
 /// TASK-ANNA1: the manual, reliable arrival trigger. Fired when Zach says "Anna's home" (or Anna greets
-/// AEGIS on arriving). Greets her warmly, delivers + clears any messages Zach queued, gives her medicine
+/// Marvin on arriving). Greets her warmly, delivers + clears any messages Zach queued, gives her medicine
 /// nudge, tells her about tomorrow, and asks Zach about the nightly shutdown. All local.
 /// </summary>
 public sealed class AnnaHomeTool(MemoryStore memory) : ITool

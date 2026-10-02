@@ -7,7 +7,7 @@ namespace Aegis.App;
 /// <summary>
 /// TASK-R1: fires the briefing 3×/day — morning on startup/first-unlock (tied to when Zach
 /// actually sits down, not a fixed clock), afternoon + evening at configurable hours. In-app
-/// timer (not Task Scheduler) so it's driven by AEGIS's own state. Per-slot, per-day "last fired"
+/// timer (not Task Scheduler) so it's driven by Marvin's own state. Per-slot, per-day "last fired"
 /// stamps (persisted in settings) prevent double-fires across restarts/unlocks.
 /// </summary>
 public sealed class BriefingScheduler : IDisposable

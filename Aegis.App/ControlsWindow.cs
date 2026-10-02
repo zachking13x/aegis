@@ -5,7 +5,7 @@ using System.Windows.Media;
 namespace Aegis.App;
 
 /// <summary>
-/// A one-click quick-controls flyout for AEGIS's most-used toggles, so you don't have to dig through the tray's
+/// A one-click quick-controls flyout for Marvin's most-used toggles, so you don't have to dig through the tray's
 /// right-click menu. Opened by a single left-click on the tray icon; positions itself by the tray and closes when
 /// you click away (like a system flyout). Its own small window — it doesn't touch the cockpit.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed class ControlsWindow : Window
 
     public ControlsWindow(IReadOnlyList<Toggle> toggles, IReadOnlyList<Act> actions)
     {
-        Title = "AEGIS — Controls";
+        Title = "Marvin — Controls";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -36,7 +36,7 @@ public sealed class ControlsWindow : Window
 
         var border = new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0x2A, 0x3A, 0x33)), BorderThickness = new Thickness(1), Background = Bg };
         var stack = new StackPanel { Margin = new Thickness(12), MinWidth = 240 };
-        stack.Children.Add(new TextBlock { Text = "AEGIS", Foreground = GreenBright, FontFamily = new FontFamily("Bahnschrift, Segoe UI Semibold"), FontSize = 15, Margin = new Thickness(2, 0, 0, 10) });
+        stack.Children.Add(new TextBlock { Text = "Marvin", Foreground = GreenBright, FontFamily = new FontFamily("Bahnschrift, Segoe UI Semibold"), FontSize = 15, Margin = new Thickness(2, 0, 0, 10) });
 
         foreach (var t in toggles)
         {

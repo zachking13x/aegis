@@ -66,7 +66,7 @@ public class CapabilityThreeTests : IDisposable
         var tool = new UninstallAppTool(new Aegis.Core.Tools.WingetUpdates(), new ConfirmationGate(_memory));
         var result = await tool.ExecuteAsync(In(new { name = "aegis" }));
         Assert.Contains("won't uninstall", result);
-        Assert.Contains("AEGIS itself or a Windows component", result);
+        Assert.Contains("Marvin itself or a Windows component", result);
     }
 
     [Fact]

@@ -5,7 +5,7 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// LEARNING BACKBONE — procedural memory. After AEGIS works out HOW to do something reusable (a multi-step
+/// LEARNING BACKBONE — procedural memory. After Marvin works out HOW to do something reusable (a multi-step
 /// procedure, a solution it had to figure out), it saves that as a "skill" so next time it recalls the
 /// approach instead of re-deriving it cold. remember_skill records/refines a skill; recall_skill looks one
 /// up before tackling a task. Skills are the model's own know-how — distinct from routines (router command
@@ -48,7 +48,7 @@ public sealed class RememberSkillTool(MemoryStore memory) : ITool
     }
 }
 
-/// <summary>Recall a saved procedural skill before doing a task AEGIS may have done before.</summary>
+/// <summary>Recall a saved procedural skill before doing a task Marvin may have done before.</summary>
 public sealed class RecallSkillTool(MemoryStore memory) : ITool
 {
     public string Name => "recall_skill";

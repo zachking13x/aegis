@@ -61,8 +61,8 @@ public sealed class UpdateWatcher : IDisposable
 
         var headline = Headline(report);
         var detail = Detail(report);
-        _ = PhonePush.SendAsync($"{headline}\n{detail}\nOpen AEGIS to update, or say \"update my apps\".",
-            "AEGIS — Updates ready");
+        _ = PhonePush.SendAsync($"{headline}\n{detail}\nOpen Marvin to update, or say \"update my apps\".",
+            "Marvin — Updates ready");
         _dispatcher.Invoke(() => ShowToast(report, headline, detail));
     }
 
@@ -111,7 +111,7 @@ public sealed class UpdateWatcher : IDisposable
         // The set just changed (things got installed) — clear the stamp so the next check notifies fresh.
         _settings.LastUpdateSignature = "";
         _save();
-        _ = PhonePush.SendAsync(result, "AEGIS — Updates");
+        _ = PhonePush.SendAsync(result, "Marvin — Updates");
     }
 
     private void ScheduleTonight(UpdateWatch.Report report)
@@ -123,7 +123,7 @@ public sealed class UpdateWatcher : IDisposable
         _tonight = new DispatcherTimer { Interval = target - now };
         _tonight.Tick += async (_, _) => { _tonight!.Stop(); await ApplyAppsAsync(report); };
         _tonight.Start();
-        _ = PhonePush.SendAsync($"Okay — I'll update your apps around {target:h:mm tt}.", "AEGIS — Updates scheduled");
+        _ = PhonePush.SendAsync($"Okay — I'll update your apps around {target:h:mm tt}.", "Marvin — Updates scheduled");
     }
 
     private static void OpenWindowsUpdate()

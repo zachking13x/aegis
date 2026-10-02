@@ -4,10 +4,10 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// The correction loop. When Zach corrects a mistake AEGIS just made ("no, I meant the list", "that's the
+/// The correction loop. When Zach corrects a mistake Marvin just made ("no, I meant the list", "that's the
 /// wrong app", "don't do X"), the model calls this with the LESSON — a short, general rule for next time.
 /// Lessons are saved and then injected into EVERY future turn's context, so the same mistake isn't repeated.
-/// This is how AEGIS actually learns from being corrected instead of just apologizing and forgetting.
+/// This is how Marvin actually learns from being corrected instead of just apologizing and forgetting.
 /// </summary>
 public sealed class RecordCorrectionTool(MemoryStore memory) : ITool
 {

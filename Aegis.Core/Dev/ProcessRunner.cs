@@ -6,11 +6,11 @@ namespace Aegis.Core.Dev;
 /// <summary>
 /// Shared child-process runner for the dev/coding tools: launches a build/test/git command with output
 /// captured, no window, and a hard timeout. On timeout it kills the CHILD TREE IT SPAWNED (dotnet/npm/cargo
-/// often fork compilers) — process cleanup of AEGIS's own child, never a destructive action on Zach's apps
+/// often fork compilers) — process cleanup of Marvin's own child, never a destructive action on Zach's apps
 /// or session (that lives only in the gated DestructiveActions). Callers wrap the output as untrusted data.
 ///
 /// Toolchain executables are RESOLVED before launch (PATH + well-known install locations) so a build works
-/// even when AEGIS was started from a shell with a minimal PATH — a versatile coding agent must find dotnet/
+/// even when Marvin was started from a shell with a minimal PATH — a versatile coding agent must find dotnet/
 /// git/npm/cargo/… on its own. Batch-based tools (.cmd/.bat like npm, yarn, gradlew) are run via cmd.exe /c,
 /// which is how Windows actually launches them.
 /// </summary>

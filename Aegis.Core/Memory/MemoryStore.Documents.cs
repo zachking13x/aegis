@@ -1,7 +1,7 @@
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// A log of documents AEGIS has created for Zach (via write_document) — path, title, kind, when — so he can
+/// A log of documents Marvin has created for Zach (via write_document) — path, title, kind, when — so he can
 /// pull them up and reopen them later (KNOWS tab → "Documents I made"). Newest first, bounded, de-duped by
 /// path (re-writing the same file bumps it instead of duplicating).
 /// </summary>
@@ -11,7 +11,7 @@ public sealed partial class MemoryStore
 
     private const int MaxDocuments = 60;
 
-    /// <summary>Record a document AEGIS just wrote. De-dupes on path (bumps its timestamp). Bounded.</summary>
+    /// <summary>Record a document Marvin just wrote. De-dupes on path (bumps its timestamp). Bounded.</summary>
     public void RecordDocument(string path, string title, string kind)
     {
         var p = path.Trim();
@@ -32,7 +32,7 @@ public sealed partial class MemoryStore
         Bump();
     }
 
-    /// <summary>Documents AEGIS made, newest first.</summary>
+    /// <summary>Documents Marvin made, newest first.</summary>
     public IReadOnlyList<MadeDocument> RecentDocuments(int limit = 20) =>
         Query($"SELECT id, path, title, kind, created FROM documents ORDER BY created DESC LIMIT {Math.Clamp(limit, 1, MaxDocuments)}",
             r => new MadeDocument(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3),

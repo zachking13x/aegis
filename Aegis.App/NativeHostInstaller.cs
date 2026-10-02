@@ -45,7 +45,7 @@ public static class NativeHostInstaller
         var manifest = new
         {
             name = HostName,
-            description = "AEGIS browser bridge",
+            description = "Marvin browser bridge",
             path = hostPath,
             type = "stdio",
             allowed_origins = new[] { $"chrome-extension://{ExtensionId}/" },

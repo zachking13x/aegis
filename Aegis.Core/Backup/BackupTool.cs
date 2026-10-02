@@ -14,7 +14,7 @@ public sealed class BackupTool(BackupService? backup = null) : ITool
 
     public string Name => "backup_data";
     public string Description =>
-        "Back up everything AEGIS holds about Zach — schedule, reminders, timers, memory (facts/aliases/" +
+        "Back up everything Marvin holds about Zach — schedule, reminders, timers, memory (facts/aliases/" +
         "routines), the conversation archive, and settings — into a single portable .zip. Use for 'back up " +
         "my data', 'make a backup', 'save a copy of everything', or 'when did you last back up?'. Does NOT " +
         "include API/phone keys (those never leave). To RESTORE, tell Zach to use Tray → 'Back up & restore' " +

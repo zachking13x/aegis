@@ -47,7 +47,7 @@ public sealed class ScreenActor : IScreenActor
                         {
                             if (added >= 40) break;
                             if (!IsOnScreen(el)) continue;
-                            // SAFETY: never expose a PASSWORD field as typeable — AEGIS must never enter
+                            // SAFETY: never expose a PASSWORD field as typeable — Marvin must never enter
                             // credentials, so a password box is invisible to the actor entirely.
                             if (kind == ScreenElementKind.Field && IsPassword(el)) continue;
                             // A text area often has NO accessible name — still targetable ("the text area"),

@@ -4,7 +4,7 @@ namespace Aegis.Core.Memory;
 
 /// <summary>
 /// Read-only-ish personal finance: recurring bills + subscriptions, and manually-logged / CSV-imported
-/// expenses for spending summaries. NO bank or payment connectivity — AEGIS never moves money; it only
+/// expenses for spending summaries. NO bank or payment connectivity — Marvin never moves money; it only
 /// tracks what Zach enters. Bills/expenses adds are undoable.
 /// </summary>
 public sealed partial class MemoryStore

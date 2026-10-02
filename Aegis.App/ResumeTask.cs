@@ -3,21 +3,21 @@ using System.Diagnostics;
 namespace Aegis.App;
 
 /// <summary>
-/// REQ-1: keep AEGIS available after the PC wakes from sleep. The HKCU Run key (TASK-25)
+/// REQ-1: keep Marvin available after the PC wakes from sleep. The HKCU Run key (TASK-25)
 /// only fires at sign-in, never on resume — so a process that died before sleep would stay
 /// dead until the next login. This registers a Task Scheduler task triggered on the
 /// system-resume event that re-launches Aegis.exe with --minimized.
 ///
 /// "Ensure running", not "relaunch": single-instance makes the resume launch idempotent —
-/// if AEGIS is already up, the new process exits silently (no window re-pop, no startup
+/// if Marvin is already up, the new process exits silently (no window re-pop, no startup
 /// routines, because the --minimized ensure-launch returns before any of that). Only when
-/// AEGIS is actually gone does it come back, minimized and quiet.
+/// Marvin is actually gone does it come back, minimized and quiet.
 ///
 /// Created as a current-user task that runs only while logged on, so no elevation is needed.
 /// </summary>
 internal static class ResumeTask
 {
-    private const string TaskName = "AEGIS Resume";
+    private const string TaskName = "Marvin Resume";
 
     public static void Register()
     {

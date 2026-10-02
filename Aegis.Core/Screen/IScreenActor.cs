@@ -1,7 +1,7 @@
 namespace Aegis.Core.Screen;
 
 /// <summary>
-/// What AEGIS can do to the screen. Click/Focus/Scroll/Type are REVERSIBLE (undoable — a click can be
+/// What Marvin can do to the screen. Click/Focus/Scroll/Type are REVERSIBLE (undoable — a click can be
 /// clicked back, typed text cleared); Submit is the IRREVERSIBLE gesture (pressing Enter / activating a
 /// primary "submit" control) and is always gated individually even inside an approved task. CloseWindow is
 /// reversible-ish (reopen). Typing fills a field; it does NOT submit — that's a separate, gated step.

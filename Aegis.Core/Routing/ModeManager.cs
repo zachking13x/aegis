@@ -23,7 +23,7 @@ public sealed class ModeManager
 
     private void SeedDefaults()
     {
-        // School: open SNHU's portal (OPEN only — AEGIS never enters credentials) + go quiet.
+        // School: open SNHU's portal (OPEN only — Marvin never enters credentials) + go quiet.
         Seed("school mode", new[] { "do not disturb on", "open https://my.snhu.edu" });
         // Work: Partner Center dashboard + the GitHub repo + quiet. ("show me my analytics" → the
         // free Partner Center analytics page; the brain opens partner.microsoft.com/dashboard.)

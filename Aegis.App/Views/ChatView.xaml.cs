@@ -121,7 +121,7 @@ public partial class ChatView : UserControl
         Append(col);
     }
 
-    // The reply row: avatar + "AEGIS" + bubble (hidden until text arrives, because tools often run — and
+    // The reply row: avatar + "Marvin" + bubble (hidden until text arrives, because tools often run — and
     // their receipts land — before the first word of the answer).
     private Turn EnsureTurn()
     {
@@ -131,7 +131,7 @@ public partial class ChatView : UserControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.Children.Add(Avatar());
         var col = new StackPanel { Margin = new Thickness(14, 0, 0, 0) };
-        var name = Label("AEGIS", GreenBright); name.Margin = new Thickness(0, 0, 0, 6);
+        var name = Label("Marvin", GreenBright); name.Margin = new Thickness(0, 0, 0, 6);
         col.Children.Add(name);
         var body = new TextBlock { Foreground = Text, FontSize = 16, LineHeight = 24, TextWrapping = TextWrapping.Wrap };
         var bubble = new Border

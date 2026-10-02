@@ -4,16 +4,16 @@ using System.Text.Json;
 namespace Aegis.Core.Backup;
 
 /// <summary>
-/// Snapshots everything AEGIS holds about you into a single portable .zip — memory, reminders, timers,
+/// Snapshots everything Marvin holds about you into a single portable .zip — memory, reminders, timers,
 /// the diagnostics log, your settings, the conversation archive, and the schedule (all of which live in
-/// SQLite/JSON under %APPDATA%\Aegis). This is the safety net: the data AEGIS now carries (your schedule,
+/// SQLite/JSON under %APPDATA%\Aegis). This is the safety net: the data Marvin now carries (your schedule,
 /// medicine reminders, learned facts) has no other copy, so we make one on every launch and keep the last
 /// few, plus let you export a copy anywhere and restore from one.
 ///
 /// Deliberately EXCLUDED from a backup:
 ///  • secrets.dat — your API/phone keys. They're DPAPI-encrypted to THIS Windows account (useless elsewhere),
 ///    and a backup zip is something you might move around, so keys never travel in it. Re-enter them after a
-///    restore. (This keeps to AEGIS's rule that nothing sensitive leaves.)
+///    restore. (This keeps to Marvin's rule that nothing sensitive leaves.)
 ///  • models/ and piper/ — large, re-downloadable voice/wake-word models, not your data.
 ///
 /// Restore is staged, never live: SQLite holds file locks while the app runs, so we can't overwrite a live
@@ -74,7 +74,7 @@ public sealed class BackupService
         {
             var manifest = new
             {
-                app = "AEGIS",
+                app = "Marvin",
                 schema = 1,
                 createdLocal = DateTime.Now.ToString("o"),
                 machine = Environment.MachineName,
@@ -141,12 +141,12 @@ public sealed class BackupService
     /// <summary>
     /// Prepare to restore from <paramref name="zipPath"/>. Takes a fresh safety backup of the CURRENT state,
     /// then extracts the backup's data files into a staging folder and marks it pending. Nothing live is
-    /// touched — the next launch applies it. Throws if the zip isn't a valid AEGIS backup.
+    /// touched — the next launch applies it. Throws if the zip isn't a valid Marvin backup.
     /// </summary>
     public RestoreResult StageRestore(string zipPath)
     {
         if (PeekFiles(zipPath) is null)
-            throw new InvalidOperationException("That file isn't an AEGIS backup (no manifest inside).");
+            throw new InvalidOperationException("That file isn't an Marvin backup (no manifest inside).");
 
         // Snapshot the SOURCE first. The safety backup below (and rotation) write into the backups folder,
         // and the chosen zip may live there — copying it aside guarantees the restore reads the file the

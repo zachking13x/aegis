@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              TextOptions.TextFormattingMode="Ideal" FontFamily="Sitka Text">
     <UserControl.Resources><ResourceDictionary Source="DeckStyles.xaml" /></UserControl.Resources>
-    <!-- Settings: every AEGIS control, rendered from App.GetSettingsControls() (switches, pick-one lists,
+    <!-- Settings: every Marvin control, rendered from App.GetSettingsControls() (switches, pick-one lists,
          action buttons) in the deck style, plus the theme gallery. The list owns the behaviour; this owns the
          look — so a control added there shows up here with no changes. -->
     <Border Style="{StaticResource DeckPanel}">
@@ -16,7 +16,7 @@
                 <Grid>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="TitleText" Text="SETTINGS" Style="{StaticResource DeckTitle}" />
-                        <TextBlock x:Name="SubtitleText" Text="// EVERYTHING AEGIS CAN BE TOLD TO DO" Style="{StaticResource DeckSubtitle}" />
+                        <TextBlock x:Name="SubtitleText" Text="// EVERYTHING Marvin CAN BE TOLD TO DO" Style="{StaticResource DeckSubtitle}" />
                     </StackPanel>
                     <TextBlock x:Name="StatusText" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#93A89A" FontSize="14" />
                 </Grid>

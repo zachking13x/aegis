@@ -24,7 +24,7 @@ public sealed class NotifyPhoneTool(ReminderStore? reminders = null) : ITool
         properties = new
         {
             message = new { type = "string", description = "The notification text (use a friendly test line if he just wants to test it)." },
-            title = new { type = "string", description = "Optional title; defaults to 'AEGIS'." },
+            title = new { type = "string", description = "Optional title; defaults to 'Marvin'." },
             when = new { type = "string", description = "Optional — schedule it for later instead of sending now: 'in 20 minutes', 'at 3pm', 'tomorrow at 9am'. Omit to send immediately." },
         },
         required = new[] { "message" },
@@ -55,7 +55,7 @@ public sealed class NotifyPhoneTool(ReminderStore? reminders = null) : ITool
             return $"Scheduled — I'll push \"{message}\" to your phone {SetReminderTool.FormatWhen(due.Value)} (as long as the PC's on and online).";
         }
 
-        var ok = await PhonePush.SendAsync(message, string.IsNullOrWhiteSpace(title) ? "AEGIS" : title);
+        var ok = await PhonePush.SendAsync(message, string.IsNullOrWhiteSpace(title) ? "Marvin" : title);
         return ok
             ? "Sent to your phone. 📲"
             : "I couldn't reach Pushover just now — double-check the keys (tray → Phone notifications) and that the PC's online.";

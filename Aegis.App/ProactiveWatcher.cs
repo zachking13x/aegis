@@ -8,7 +8,7 @@ using Hardcodet.Wpf.TaskbarNotification;
 namespace Aegis.App;
 
 /// <summary>
-/// TASK-INT3: proactive awareness. Watches data AEGIS already has and flags things that genuinely
+/// TASK-INT3: proactive awareness. Watches data Marvin already has and flags things that genuinely
 /// matter — low disk, a long-running app, a stale repo, late night, degrading health. Every flag is
 /// OFF by default and opted into per-category; each is informational/OFFER-ONLY (never acts on its
 /// own — any action would go through the gate). DND = card only (no speech). Idle-aware (speaks only
@@ -59,9 +59,9 @@ public sealed class ProactiveWatcher : IDisposable
             Fire("longproc:" + lp.name, "Still running", $"{lp.name} has been open about {lp.hours}h.");
 
         if (_settings.FlagStaleRepo && StaleRepoDays() is { } d && d >= _settings.StaleRepoDays)
-            Fire("staterepo", "Stale repo", $"No commits to the AEGIS repo in {d} days.");
+            Fire("staterepo", "Stale repo", $"No commits to the Marvin repo in {d} days.");
 
-        // Anticipation from AEGIS's own launch history: the app Zach usually opens around this time of day.
+        // Anticipation from Marvin's own launch history: the app Zach usually opens around this time of day.
         if (_settings.FlagAppRoutine && UsualAppNow() is { } app)
             Fire("appnow:" + app, "Usual time", $"You usually open {app} around now — want me to?");
     }

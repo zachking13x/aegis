@@ -1,9 +1,9 @@
 namespace Aegis.Core.Proactive;
 
 /// <summary>
-/// Anticipation from AEGIS's OWN data (not FocusLens): which app does Zach usually open around THIS time of
+/// Anticipation from Marvin's OWN data (not FocusLens): which app does Zach usually open around THIS time of
 /// day? Mines the launch history (from action_log) for an app whose launches cluster in the current hour
-/// across several distinct days, so at that time AEGIS can offer it — "you usually open X around now, want it?"
+/// across several distinct days, so at that time Marvin can offer it — "you usually open X around now, want it?"
 ///
 /// Deliberately conservative and fact-based, to match the codebase's offer-only proactive posture:
 /// - Support is counted as DISTINCT DAYS an app was launched within ±<see cref="_hourWindow"/> of now, so a

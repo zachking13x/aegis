@@ -18,7 +18,7 @@ namespace Aegis.App;
 ///
 /// FIREWALL (this WILL bite): Windows blocks inbound 5800 by default. Scope the rule
 /// to the Tailscale range, NOT "any":
-///   New-NetFirewallRule -DisplayName "AEGIS Remote" -Direction Inbound -Action Allow `
+///   New-NetFirewallRule -DisplayName "Marvin Remote" -Direction Inbound -Action Allow `
 ///     -Protocol TCP -LocalPort 5800 -RemoteAddress 100.64.0.0/10
 /// If the phone times out after everything else looks right, it's this rule.
 /// </summary>
@@ -193,7 +193,7 @@ public sealed class RemoteServer(ConversationController controller, string token
             });
         });
 
-        // Barge-in from the phone: cut off whatever AEGIS is saying on the PC. Auth'd like the rest.
+        // Barge-in from the phone: cut off whatever Marvin is saying on the PC. Auth'd like the rest.
         app.MapPost("/stop", (HttpContext ctx) =>
         {
             if (Gate(ctx) is { } denied) return denied;

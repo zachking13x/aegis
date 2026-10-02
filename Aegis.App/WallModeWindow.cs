@@ -49,7 +49,7 @@ public sealed class WallModeWindow : Window
     {
         _metrics = metrics; _memory = memory; _controller = controller;
 
-        Title = "AEGIS — Wall";
+        Title = "Marvin — Wall";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;

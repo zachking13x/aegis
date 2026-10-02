@@ -45,7 +45,7 @@ public sealed class BrowserBridge : IDisposable
             try
             {
                 // SEC hardening: restrict the pipe to THIS Windows user only, so no other local account /
-                // sandboxed process can connect and feed AEGIS forged browser responses. The Chrome native
+                // sandboxed process can connect and feed Marvin forged browser responses. The Chrome native
                 // host runs as the same user, so it's unaffected.
                 var pipe = CreateRestrictedPipe();
                 await pipe.WaitForConnectionAsync(_lifetime.Token);

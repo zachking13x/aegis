@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Aegis.Core;
 
 /// <summary>
-/// "Where is Zach right now?" — a cached, background-refreshed location AEGIS can ALWAYS draw on, so it never
+/// "Where is Zach right now?" — a cached, background-refreshed location Marvin can ALWAYS draw on, so it never
 /// has to ask. Prefers the pinned home town (<see cref="WeatherLocation.Pinned"/>, which Zach set explicitly),
 /// otherwise coarse IP geolocation (ip-api.com — no key, no permission prompt). Cached so the per-turn context
 /// block and the get_location tool are instant; refreshed on a TTL. The only network hit is the free geo

@@ -6,7 +6,7 @@ namespace Aegis.Core.Voice;
 /// Strips a model's visible chain-of-thought — anything inside &lt;thinking&gt;…&lt;/thinking&gt;
 /// (or &lt;think&gt;…&lt;/think&gt;) — out of a STREAMED reply, before it ever reaches the chat UI
 /// or the TTS engine. Some models leak their reasoning as literal tags in the response text; left
-/// unfiltered, AEGIS both prints and SPEAKS that internal monologue. This runs on the delta stream,
+/// unfiltered, Marvin both prints and SPEAKS that internal monologue. This runs on the delta stream,
 /// so it must tolerate a tag that arrives split across deltas (e.g. "&lt;thin" then "king&gt;"): when
 /// the tail of the current buffer could still be the start of a tag, it's held back as
 /// <see cref="_carry"/> and re-examined once the next delta arrives.

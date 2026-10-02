@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              TextOptions.TextFormattingMode="Ideal" FontFamily="Sitka Text">
     <UserControl.Resources><ResourceDictionary Source="DeckStyles.xaml" /></UserControl.Resources>
-    <!-- What AEGIS knows, in the deck style: one framed panel, the groups as click-to-open cards in two columns. -->
+    <!-- What Marvin knows, in the deck style: one framed panel, the groups as click-to-open cards in two columns. -->
     <Border Style="{StaticResource DeckPanel}">
         <Grid>
             <Grid.RowDefinitions>

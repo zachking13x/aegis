@@ -7,7 +7,7 @@ using Aegis.Core.Reminders;
 namespace Aegis.App;
 
 /// <summary>
-/// Proactive daily rhythm — AEGIS reaches out on its own (all local, PC-must-be-on):
+/// Proactive daily rhythm — Marvin reaches out on its own (all local, PC-must-be-on):
 ///  • a MORNING BRIEF (weather now + today's high, today's schedule, reminders due) pushed to the phone,
 ///    and spoken at the desk if you're free;
 ///  • HEADS-UP ALERTS a set lead time before each timed schedule event;
@@ -82,8 +82,8 @@ public sealed class DayRhythm : IDisposable
         if (due.Length > 0) parts.Add($"Reminders: {due}.");
 
         var text = string.Join(" ", parts);
-        _push(text, "AEGIS — good morning");
-        _balloon("AEGIS — good morning", text);
+        _push(text, "Marvin — good morning");
+        _balloon("Marvin — good morning", text);
         if (_freeToSpeak()) { try { await _speak(text); } catch { } }
     }
 
@@ -103,8 +103,8 @@ public sealed class DayRhythm : IDisposable
             body += $" Heads up — early start, {firstTimed.Description} at {firstTimed.Time}.";
 
         var text = $"Winding down. {body}";
-        _push(text, "AEGIS — evening recap");
-        _balloon("AEGIS — evening recap", text);
+        _push(text, "Marvin — evening recap");
+        _balloon("Marvin — evening recap", text);
     }
 
     // ---- upcoming-event heads-ups ----
@@ -127,8 +127,8 @@ public sealed class DayRhythm : IDisposable
             var mins = Math.Max(1, delta);
             var when = mins <= 1 ? "now" : $"in {mins} minutes";
             var text = $"Heads up: {desc}{(time.Length > 0 ? $" at {time}" : "")} — {when}.";
-            _push(text, "AEGIS — coming up");
-            _balloon("AEGIS — coming up", text);
+            _push(text, "Marvin — coming up");
+            _balloon("Marvin — coming up", text);
         }
     }
 

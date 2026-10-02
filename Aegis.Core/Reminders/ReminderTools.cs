@@ -6,14 +6,14 @@ namespace Aegis.Core.Reminders;
 
 /// <summary>
 /// The real reminder capability the brain was previously faking. Persists to ReminderStore and
-/// fires when due (via the app's ReminderService). Without this tool, AEGIS has NO way to keep a
+/// fires when due (via the app's ReminderService). Without this tool, Marvin has NO way to keep a
 /// promise across turns — the personality forbids claiming otherwise.
 /// </summary>
 public sealed class SetReminderTool(ReminderStore store) : ITool
 {
     public string Name => "set_reminder";
     public string Description =>
-        "Set a reminder AEGIS will announce later. Provide 'text' (what to remind about) and 'when' " +
+        "Set a reminder Marvin will announce later. Provide 'text' (what to remind about) and 'when' " +
         "as a natural phrase: 'in 20 minutes', 'in 2 hours', 'in 3 days', 'at 3pm', 'at 15:30', " +
         "'tomorrow at 9am'. It persists across restarts and fires when due. Use this whenever Zach asks " +
         "to be reminded — never just promise it. When it fires it surfaces on the cockpit, speaks (if free), " +

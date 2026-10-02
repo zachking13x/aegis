@@ -8,7 +8,7 @@ using Aegis.Core.Reminders;
 namespace Aegis.App.Views;
 
 /// <summary>
-/// The "what does AEGIS actually know about me?" screen — a single, honest, read-only view of everything
+/// The "what does Marvin actually know about me?" screen — a single, honest, read-only view of everything
 /// it has stored: remembered facts/preferences, name shortcuts, saved routines, lists, the week's schedule,
 /// active reminders, and how much conversation history it's holding. This is a trust surface: you can see
 /// exactly what's kept (all local) and it points at how to change or forget each kind. Reads straight from
@@ -40,13 +40,13 @@ public partial class KnowledgeView : UserControl
         ColumnA.Children.Clear(); ColumnB.Children.Clear(); _placed = 0;
         if (_memory is null) return;
 
-        // Lessons AEGIS learned from your corrections (injected into every turn so it won't repeat them).
+        // Lessons Marvin learned from your corrections (injected into every turn so it won't repeat them).
         var corrections = _memory.GetCorrections();
         Section("LESSONS LEARNED", "from correcting me — I won't repeat these",
             corrections.Select(c => ("•", c.Lesson)).ToList(),
             "Nothing yet. When you correct a mistake, I save the lesson so I don't make it again.");
 
-        // Self-fixing log: turns AEGIS struggled on and whether it recovered (a ✓ = a last-resort Claude
+        // Self-fixing log: turns Marvin struggled on and whether it recovered (a ✓ = a last-resort Claude
         // retry pulled it off and a lesson was saved so the local model won't need help next time).
         var issues = _memory.GetIssues(12);
         Section("SELF-FIXING LOG", "problems I hit — and whether I recovered",
@@ -55,7 +55,7 @@ public partial class KnowledgeView : UserControl
                 i.Failure)).ToList(),
             "Nothing logged. When a task trips me up, I record it here and try to learn the fix.");
 
-        // Facts AEGIS has remembered about you.
+        // Facts Marvin has remembered about you.
         var prefs = _memory.GetPreferences();
         Section("FACTS I REMEMBER", "say \"forget …\" to drop one",
             prefs.Select(p => (p.Key.ToUpperInvariant(), p.Value)).ToList(),
@@ -85,10 +85,10 @@ public partial class KnowledgeView : UserControl
             lists.Select(l => (l.ToUpperInvariant(), $"{_memory.GetList(l).Count} item(s)")).ToList(),
             "No lists yet — \"add milk to my grocery list\".");
 
-        // Documents AEGIS has written for you (write_document) — click a row to reopen the file.
+        // Documents Marvin has written for you (write_document) — click a row to reopen the file.
         DocumentsSection();
 
-        // Background jobs AEGIS is working on / recently finished ("keep working, ping me when done").
+        // Background jobs Marvin is working on / recently finished ("keep working, ping me when done").
         var jobs = _memory.RecentJobs(12);
         Section("WORKING ON", "background jobs — running & recently finished",
             jobs.Select(j => (
@@ -143,7 +143,7 @@ public partial class KnowledgeView : UserControl
             "");
     }
 
-    // Documents AEGIS wrote (write_document logs each one). Unlike the other sections these rows are
+    // Documents Marvin wrote (write_document logs each one). Unlike the other sections these rows are
     // clickable — the title is a hyperlink that shell-opens the file, so "pull up the doc you made me" works
     // straight from the KNOWS tab. Opening your own document is a plain read (no gate).
     private void DocumentsSection()
@@ -181,12 +181,12 @@ public partial class KnowledgeView : UserControl
         {
             if (!System.IO.File.Exists(path))
             {
-                MessageBox.Show($"That file isn't there anymore:\n{path}", "AEGIS", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show($"That file isn't there anymore:\n{path}", "Marvin", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
         }
-        catch (Exception ex) { MessageBox.Show($"Couldn't open it: {ex.Message}", "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        catch (Exception ex) { MessageBox.Show($"Couldn't open it: {ex.Message}", "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     private static string Shorten(string s) => s.Length <= 70 ? s : s[..70] + "…";

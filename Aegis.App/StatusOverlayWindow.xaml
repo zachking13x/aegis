@@ -6,7 +6,7 @@
         ShowInTaskbar="False" Background="Transparent"
         ShowActivated="False" ResizeMode="NoResize"
         MouseLeftButtonDown="OnDragStart" MouseRightButtonUp="OnHideRequested"
-        ToolTip="AEGIS status — drag to move, right-click to hide">
+        ToolTip="Marvin status — drag to move, right-click to hide">
     <Border x:Name="Pill" CornerRadius="20" Padding="14,8"
             Background="#E6121821" BorderBrush="#3300D4FF" BorderThickness="1" Cursor="SizeAll">
         <Border.Effect>
@@ -28,7 +28,7 @@
                     </Ellipse.RenderTransform>
                 </Ellipse>
             </Grid>
-            <TextBlock x:Name="Label" Text="AEGIS" Foreground="#E6EDF3"
+            <TextBlock x:Name="Label" Text="Marvin" Foreground="#E6EDF3"
                        FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
         </StackPanel>
     </Border>

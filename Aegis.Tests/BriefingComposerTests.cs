@@ -43,7 +43,7 @@ public class BriefingComposerTests : IDisposable
         var b = Build(seedFocusToday: true).Compose("morning");
 
         Assert.Equal(3, b.Sections.Count);
-        Assert.Equal(new[] { "PC", "AEGIS", "FOCUS" }, b.Sections.Select(s => s.Title).ToArray());
+        Assert.Equal(new[] { "PC", "MARVIN", "FOCUS" }, b.Sections.Select(s => s.Title).ToArray());
         Assert.Contains(b.Sections.Single(s => s.Title == "FOCUS").Lines, l => l.Contains("Focus score 70"));
         Assert.StartsWith("Morning.", b.Spoken);
         Assert.Contains("Focus score 70", b.Spoken);

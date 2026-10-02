@@ -12,7 +12,7 @@ using Aegis.Core.Briefing;
 namespace Aegis.App;
 
 /// <summary>
-/// TASK-C1: AEGIS's home base. The radial dashboard is the default center view; a left nav
+/// TASK-C1: Marvin's home base. The radial dashboard is the default center view; a left nav
 /// rail swaps the center to Chat or Diagnostics or Voice — one window, multiple views, the
 /// one ConversationController state machine driving all of them. The overlay (HudWindow)
 /// stays a separate surface. Motion is throttled to ~30fps (R7 budget) as before.
@@ -114,7 +114,7 @@ public partial class CockpitWindow : Window
         // Settings renders App.GetSettingsControls() (the tray menu's controls, data-driven) + the theme picker
         SettingsPanel.Bind(app.GetSettingsControls, () => services.Theme.Active.Id, app.SetTheme);
         SchedulePanel.Bind(services.Memory);                            // visual weekly schedule
-        KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what AEGIS knows" trust view
+        KnowledgePanel.Bind(services.Memory, services.Reminders, services.Conversation); // "what Marvin knows" trust view
         FilesPanel.Bind(services.FileIndex);                            // file search + recent files
         WeatherPanel.Bind(services.Cockpit);                            // the week's forecast (deck Environment card)
         DeckPanel.OpenWeather = () => ShowView(View.Weather);
@@ -166,7 +166,7 @@ public partial class CockpitWindow : Window
     /// <summary>Bring the Settings tab up (the tray menu and voice both use this).</summary>
     public void ShowSettings() => ShowView(View.Settings);
 
-    /// <summary>Bring the "what AEGIS knows about you" tab up.</summary>
+    /// <summary>Bring the "what Marvin knows about you" tab up.</summary>
     public void ShowKnowledge() => ShowView(View.Knowledge);
 
     /// <summary>Re-render the knowledge tab if it's the one showing (e.g. after an undo elsewhere).</summary>

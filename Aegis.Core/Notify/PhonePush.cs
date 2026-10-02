@@ -3,16 +3,16 @@ using Aegis.Core.Secrets;
 namespace Aegis.Core.Notify;
 
 /// <summary>
-/// Real phone push notifications via Pushover (pushover.net). AEGIS POSTs a message to Pushover's API and
+/// Real phone push notifications via Pushover (pushover.net). Marvin POSTs a message to Pushover's API and
 /// the user's phone app shows it as a native notification — so a reminder/alert reaches the phone even when
-/// the AEGIS web page is closed and the phone is off the tailnet. HONEST LIMIT: this fires from the PC, so
+/// the Marvin web page is closed and the phone is off the tailnet. HONEST LIMIT: this fires from the PC, so
 /// the PC must be ON and online to send; a "fires even when the PC is off" alarm needs a cloud scheduler
 /// (still parked). The two credentials (app token + user key) live in the DPAPI SecretStore — never the repo.
 /// This is a deliberate, opt-in outward network call: the notification TEXT + the two keys go to Pushover.
 /// </summary>
 public static class PhonePush
 {
-    public const string TokenKey = "pushover_token"; // the AEGIS application's API token
+    public const string TokenKey = "pushover_token"; // the Marvin application's API token
     public const string UserKey = "pushover_user";   // the user's Pushover account/device key
     private const string Endpoint = "https://api.pushover.net/1/messages.json";
 

@@ -25,7 +25,7 @@ public sealed class HologramWindow : Window
     {
         _modelPath = modelPath; _label = label;
         _screen = screen ?? Monitors.All().FirstOrDefault(m => m.IsPrimary) ?? Monitors.All()[0];
-        Title = "AEGIS — Hologram";
+        Title = "Marvin — Hologram";
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

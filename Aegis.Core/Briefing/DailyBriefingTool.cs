@@ -8,7 +8,7 @@ namespace Aegis.Core.Briefing;
 
 /// <summary>
 /// TASK-R3 / TASK-LIFE6: ad-hoc briefing on request ("give me my briefing", "what's my day look like?",
-/// "how's everything?"). Composes the same 3-source report the scheduler delivers — PC health, AEGIS's
+/// "how's everything?"). Composes the same 3-source report the scheduler delivers — PC health, Marvin's
 /// own usage/diagnostics, FocusLens — and adds the day's reminders + a lists summary so it's a real
 /// "what's my day" rundown. Read-only.
 /// </summary>
@@ -16,7 +16,7 @@ public sealed class DailyBriefingTool(BriefingComposer composer, ReminderStore r
 {
     public string Name => "daily_briefing";
     public string Description =>
-        "Give a full briefing / 'what's my day look like': PC health, AEGIS's own usage/diagnostics today, " +
+        "Give a full briefing / 'what's my day look like': PC health, Marvin's own usage/diagnostics today, " +
         "FocusLens focus (vs yesterday), plus today's reminders and your lists. Use for 'brief me', 'what's my " +
         "day', 'daily report', 'how's everything / how's it going', 'give me the rundown'. Read-only.";
     public object InputSchema => new { type = "object", properties = new { } };

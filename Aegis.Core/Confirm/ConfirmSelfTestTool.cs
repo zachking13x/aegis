@@ -23,12 +23,12 @@ public sealed class ConfirmSelfTestTool(ConfirmationGate gate) : ITool
     public async Task<string> ExecuteAsync(JsonElement input)
     {
         var to = input.TryGetProperty("to", out var t) ? t.GetString() ?? "alice@example.com" : "alice@example.com";
-        var note = input.TryGetProperty("note", out var n) ? n.GetString() ?? "Hello from AEGIS." : "Hello from AEGIS.";
+        var note = input.TryGetProperty("note", out var n) ? n.GetString() ?? "Hello from Marvin." : "Hello from Marvin.";
 
         var payload = new ActionPayload(
             Kind: "selftest_email",
             Title: $"Send test email to {to}",
-            Fields: [new ActionField("To", to), new ActionField("Subject", "AEGIS confirmation self-test")],
+            Fields: [new ActionField("To", to), new ActionField("Subject", "Marvin confirmation self-test")],
             Body: note);
 
         var outcome = await gate.ConfirmAsync(payload);

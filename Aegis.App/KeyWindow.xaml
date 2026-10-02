@@ -1,7 +1,7 @@
 <Window x:Class="Aegis.App.KeyWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AEGIS" Width="420" SizeToContent="Height"
+        Title="Marvin" Width="420" SizeToContent="Height"
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
         Background="{StaticResource BgBaseBrush}">
     <StackPanel Margin="20">

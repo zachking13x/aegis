@@ -48,7 +48,7 @@ public sealed class CheckTasksTool(MemoryStore memory) : ITool
     public string Name => "check_tasks";
 
     public string Description =>
-        "Check on background jobs AEGIS is running — what's still working and what recently finished, WITH " +
+        "Check on background jobs Marvin is running — what's still working and what recently finished, WITH " +
         "their results. Use when the user asks 'what are you working on', 'any updates', 'is it done yet', or " +
         "'what did that research find'.";
 

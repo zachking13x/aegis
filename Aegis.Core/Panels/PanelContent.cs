@@ -19,7 +19,7 @@ public enum PanelKind
 public sealed record PanelRow(string Left, string? Right = null);
 
 /// <summary>
-/// Turns the brain's plain text into the rows a panel draws. Panels are AEGIS's glanceable output surface, so
+/// Turns the brain's plain text into the rows a panel draws. Panels are Marvin's glanceable output surface, so
 /// "put my day on a panel" should come out as a readable list, not a paragraph of prose — but the brain should
 /// only have to write text, hence the parsing here rather than a structured tool schema.
 /// </summary>

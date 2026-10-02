@@ -5,7 +5,7 @@ namespace Aegis.Core.Tools;
 
 /// <summary>
 /// Put information on a floating GLASS PANEL on the user's screen (the barehands hand-mode overlay). This is
-/// AEGIS's visual output surface: a short titled card Zach can glance at and move with his hand. Benign — it
+/// Marvin's visual output surface: a short titled card Zach can glance at and move with his hand. Benign — it
 /// only shows a panel — so it isn't gated. Turns hand mode on if it isn't already. The App does the drawing.
 /// </summary>
 public sealed class SummonPanelTool(Action<PanelSpec> summon) : ITool

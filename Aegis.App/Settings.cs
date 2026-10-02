@@ -8,14 +8,14 @@ public sealed class Settings
 {
     public string AssistantName { get; set; } = "Marvin";   // what the assistant calls itself and answers to
     public string? MicDeviceId { get; set; }
-    public string? OutputDeviceId { get; set; } // speaker/output AEGIS talks through; null = system default
+    public string? OutputDeviceId { get; set; } // speaker/output Marvin talks through; null = system default
     public bool AllowLanAccess { get; set; } // also serve the phone remote on the home Wi-Fi (token still required)
     public bool WakeWordEnabled { get; set; }
     public bool HudVisible { get; set; } = true;
     public string HudCorner { get; set; } = "BottomRight"; // TASK-34: persisted anchor
 
     // Always-on status pill: a tiny draggable badge showing listening/thinking/speaking, independent of
-    // the cockpit and the game overlay, so you always know AEGIS's state without the full cockpit open.
+    // the cockpit and the game overlay, so you always know Marvin's state without the full cockpit open.
     public bool StatusOverlayVisible { get; set; } = true;
     public double? StatusOverlayX { get; set; }            // persisted screen position; null = default spot
     public double? StatusOverlayY { get; set; }

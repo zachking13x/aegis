@@ -4,7 +4,7 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Memory;
 
 /// <summary>Search the long conversation archive — reaches back beyond the recent turns already in context,
-/// so AEGIS can recall something discussed days or weeks ago.</summary>
+/// so Marvin can recall something discussed days or weeks ago.</summary>
 public sealed class RecallConversationTool(ConversationStore conversation) : ITool
 {
     public string Name => "recall_conversation";
@@ -32,7 +32,7 @@ public sealed class RecallConversationTool(ConversationStore conversation) : ITo
         if (hits.Count == 0)
             return Task.FromResult($"I couldn't find anything about \"{query}\" in our past conversations.");
 
-        var lines = hits.Select(h => $"{(h.Role == "user" ? "You" : "AEGIS")}: {h.Text}");
+        var lines = hits.Select(h => $"{(h.Role == "user" ? "You" : "Marvin")}: {h.Text}");
         return Task.FromResult("From earlier conversations:\n" + string.Join("\n", lines));
     }
 }

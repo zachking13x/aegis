@@ -39,7 +39,7 @@ public sealed class ReminderStore : IDisposable
     public IReadOnlyList<Reminder> Pending() =>
         Query("SELECT id, text, due_utc FROM reminders WHERE fired = 0 ORDER BY due_utc", null);
 
-    /// <summary>Reminders that already fired (or were cleared) whose time is recent — so AEGIS can answer
+    /// <summary>Reminders that already fired (or were cleared) whose time is recent — so Marvin can answer
     /// "what were you supposed to remind me about?" even after it fired, instead of forgetting.</summary>
     public IReadOnlyList<Reminder> RecentlyDue(DateTime sinceUtc) =>
         Query("SELECT id, text, due_utc FROM reminders WHERE fired = 1 AND due_utc >= $1 ORDER BY due_utc DESC", sinceUtc.ToString("o"));

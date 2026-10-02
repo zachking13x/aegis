@@ -37,7 +37,7 @@ public sealed class HotkeyManager : IDisposable
 
     public HotkeyManager()
     {
-        // Message-only window — hotkeys work regardless of which AEGIS window is open.
+        // Message-only window — hotkeys work regardless of which Marvin window is open.
         _source = new HwndSource(new HwndSourceParameters("AegisHotkeys")
         {
             Width = 0, Height = 0, WindowStyle = 0,

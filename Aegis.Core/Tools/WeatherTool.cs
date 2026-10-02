@@ -5,7 +5,7 @@ using Aegis.Core.Memory;
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// Weather, resolved by AEGIS itself. It knows the location — a pinned home town if Zach set one, else coarse
+/// Weather, resolved by Marvin itself. It knows the location — a pinned home town if Zach set one, else coarse
 /// IP geolocation — so it NEVER asks where he is. If he names/corrects a place ("weather in Winchester",
 /// "I'm in Winchester not Louisville"), pass 'location' and it PINS that town for good (fixing the cockpit and
 /// briefing too). Returns current conditions + a multi-day °F forecast.

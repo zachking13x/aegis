@@ -15,7 +15,7 @@ public static class FullscreenDetector
         if (hwnd == 0) return false;
 
         // TASK-F1 (wake-word regression): the cockpit home base is itself a borderless
-        // monitor-filling window. Without this, AEGIS's own fullscreen cockpit reads as a
+        // monitor-filling window. Without this, Marvin's own fullscreen cockpit reads as a
         // "fullscreen game" and suppresses the wake word whenever you're at the desk. Our
         // own windows are never a reason to suppress.
         GetWindowThreadProcessId(hwnd, out var pid);

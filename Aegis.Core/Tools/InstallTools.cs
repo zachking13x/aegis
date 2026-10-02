@@ -121,18 +121,18 @@ public sealed class InstallAppTool(WingetUpdates winget, ConfirmationGate gate) 
 /// Uninstall an installed app by name — "delete/remove/uninstall &lt;app&gt;". Resolves the name against what's
 /// ACTUALLY installed (winget list) so it targets a real package by exact id, never a guess; then removes it
 /// through the TASK-43 gate (removing software is a state change → shown for approval every time). Reversible
-/// in practice (it can be reinstalled), but confirmed regardless. Never touches AEGIS itself or the OS.
+/// in practice (it can be reinstalled), but confirmed regardless. Never touches Marvin itself or the OS.
 /// </summary>
 public sealed class UninstallAppTool(WingetUpdates winget, ConfirmationGate gate) : ITool
 {
-    // Never let an uninstall target AEGIS, the shell, or core Windows components by name.
+    // Never let an uninstall target Marvin, the shell, or core Windows components by name.
     private static readonly string[] Protected = ["aegis", "windows", "explorer", "microsoft windows"];
 
     public string Name => "uninstall_app";
     public string Description =>
         "Uninstall / remove / delete an installed app by name (via winget). Finds the matching installed " +
         "package and removes it — GATED (shows exactly what will be removed; you confirm). Use for 'uninstall X', " +
-        "'remove X', 'delete the X app'. It won't remove AEGIS itself or Windows components, and it can't remove " +
+        "'remove X', 'delete the X app'. It won't remove Marvin itself or Windows components, and it can't remove " +
         "something that isn't installed (say so). Reinstallable later with install_app.";
     public object InputSchema => new
     {
@@ -146,7 +146,7 @@ public sealed class UninstallAppTool(WingetUpdates winget, ConfirmationGate gate
         var name = (input.TryGetProperty("name", out var n) ? n.GetString() : null)?.Trim() ?? "";
         if (name.Length == 0) return "Which app should I uninstall?";
         if (Protected.Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase)))
-            return $"I won't uninstall '{name}' — that's AEGIS itself or a Windows component.";
+            return $"I won't uninstall '{name}' — that's Marvin itself or a Windows component.";
 
         IReadOnlyList<(string Name, string Id)> installed;
         try { installed = await winget.ListInstalledAsync(name); }

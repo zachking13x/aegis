@@ -8,7 +8,7 @@ using Aegis.Core.Security;
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// TASK-INT1: "ask about my own past" — a READ-ONLY query over data AEGIS already keeps locally
+/// TASK-INT1: "ask about my own past" — a READ-ONLY query over data Marvin already keeps locally
 /// (the activity log, FocusLens DailySummaries via the read-only reader, clipboard captures). It
 /// computes a plain-language answer over a date range. It writes NOTHING, takes NO actions, and
 /// sends NOTHING off the machine. Clipboard-capture content is external, so it's wrapped as

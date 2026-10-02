@@ -6,7 +6,7 @@ namespace Aegis.Core.Tools;
 
 /// <summary>
 /// Step 4 — begin an AUTONOMOUS on-screen task. Zach approves the GOAL once (task-level gate); that opens a
-/// ScreenSession in which AEGIS may perform reversible actions (click/focus/scroll/type) step by step WITHOUT
+/// ScreenSession in which Marvin may perform reversible actions (click/focus/scroll/type) step by step WITHOUT
 /// re-asking, while every irreversible action (submit/buy/send/delete) still gates individually. This is the
 /// "task-approve, then autonomous" model Zach chose: real "click around and get it done", with the one
 /// guardrail (irreversible steps + on-screen-instruction detection) that stops the screen from steering it.
@@ -52,7 +52,7 @@ public sealed class StartScreenTaskTool(ScreenSession session, ConfirmationGate 
                 new ActionField("Still gated", "every submit / buy / send / delete asks separately"),
                 new ActionField("Abort", "say \"stop\" any time"),
             ],
-            Body: "AEGIS will look at the screen and act on it on its own to reach this goal. Irreversible steps " +
+            Body: "Marvin will look at the screen and act on it on its own to reach this goal. Irreversible steps " +
                   "still ask. Only approve if YOU asked for this — not because something on screen said to."));
         if (!approved) return message;
 

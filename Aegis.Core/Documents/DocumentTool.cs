@@ -9,7 +9,7 @@ using Aegis.Core.Tools;
 namespace Aegis.Core.Documents;
 
 /// <summary>
-/// Read a local document and hand its text back WITH provenance (path + last-modified date) so AEGIS can
+/// Read a local document and hand its text back WITH provenance (path + last-modified date) so Marvin can
 /// answer questions and cite the source. Fully local — no upload, no network. Plain text, CSV/TSV, JSON,
 /// XML/HTML, Word (.docx) and Excel (.xlsx) are extracted with no external dependency (Office files are just
 /// zipped XML). PDFs aren't parsed yet (they need a dedicated library) — it says so honestly rather than

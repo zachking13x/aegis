@@ -1,7 +1,7 @@
 namespace Aegis.Core.Api;
 
 /// <summary>
-/// Holds the ACTIVE brain backend and forwards to it, so the Brain keeps one reference. AEGIS now runs on
+/// Holds the ACTIVE brain backend and forwards to it, so the Brain keeps one reference. Marvin now runs on
 /// Claude only, so this always holds the Anthropic client; the seam is kept so nothing hard-codes it.
 /// </summary>
 public sealed class SwitchableModelClient(IModelClient initial) : IModelClient

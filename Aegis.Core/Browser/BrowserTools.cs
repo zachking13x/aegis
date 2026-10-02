@@ -11,7 +11,7 @@ namespace Aegis.Core.Browser;
 internal static class BrowserToolShared
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(4);
-    public const string Offline = "Browser hands offline — Chrome isn't running or the AEGIS extension isn't installed/enabled.";
+    public const string Offline = "Browser hands offline — Chrome isn't running or the Marvin extension isn't installed/enabled.";
 }
 
 public sealed class BrowserListTabsTool(BrowserBridge bridge) : ITool

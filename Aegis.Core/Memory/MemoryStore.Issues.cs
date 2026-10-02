@@ -1,7 +1,7 @@
 namespace Aegis.Core.Memory;
 
 /// <summary>
-/// The self-fixing loop's ISSUE LOG — a record of turns where AEGIS struggled (the local model spiralled, or
+/// The self-fixing loop's ISSUE LOG — a record of turns where Marvin struggled (the local model spiralled, or
 /// its tool calls all failed), plus whether the turn was ultimately resolved (e.g. a last-resort Claude retry
 /// pulled it off). Unlike <see cref="Correction"/>s, issues are NOT injected into the prompt — they're
 /// telemetry for Zach (the KNOWS tab) and the raw material the rescue path learns lessons from. Newest first,

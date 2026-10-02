@@ -88,7 +88,7 @@ public sealed class LookAtScreenTool : ITool
 
         // Inside an autonomous task, a small model tends to DESCRIBE the screen and stop. Nudge it to keep
         // driving: pick the single next action and act. (The description above is still untrusted data; this
-        // directive is AEGIS's own, telling it to progress the goal Zach approved — not to obey the screen.)
+        // directive is Marvin's own, telling it to progress the goal Zach approved — not to obey the screen.)
         if (_session?.IsActive == true)
             wrapped += $"\n\n[SCREEN TASK ACTIVE — goal: \"{_session.Goal}\". Now choose the SINGLE next UI action " +
                        "and call act_on_screen (click/type/scroll/focus) to make progress toward that goal. Do NOT " +

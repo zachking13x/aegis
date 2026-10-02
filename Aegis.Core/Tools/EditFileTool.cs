@@ -18,7 +18,7 @@ public sealed class EditFileTool(ConfirmationGate gate) : ITool
         "Make a surgical edit to a text/code file: replace an exact snippet (old_string) with new_string, by " +
         "absolute path. Prefer this over write_file for changing existing code — it leaves the rest of the file " +
         "intact. old_string must match the file EXACTLY (including whitespace) and be UNIQUE unless replace_all " +
-        "is true. Asks for confirmation, showing the before/after. Won't touch system files or AEGIS's own data.";
+        "is true. Asks for confirmation, showing the before/after. Won't touch system files or Marvin's own data.";
     public object InputSchema => new
     {
         type = "object",

@@ -20,7 +20,7 @@ public sealed class CloseAppTool(ConfirmationGate gate) : ITool
         "mode 'graceful' (default) clicks the X so unsaved-changes prompts still appear — it NEVER " +
         "force-kills and never escalates on its own. mode 'force' kills the process tree and you must " +
         "NEVER use it unless the user explicitly said 'force' or 'kill'. Use 'everything' as the name to " +
-        "close all non-critical windows (graceful only). explorer and AEGIS itself cannot be closed.";
+        "close all non-critical windows (graceful only). explorer and Marvin itself cannot be closed.";
     public object InputSchema => new
     {
         type = "object",
@@ -59,7 +59,7 @@ public sealed class CloseAppTool(ConfirmationGate gate) : ITool
         if (resolved is null || pids.Count == 0)
             return $"Nothing called '{name}' is open.";
         if (RunningApps.IsBlocked(resolved))
-            return $"I won't close {resolved} — it's protected (shell/system/AEGIS itself).";
+            return $"I won't close {resolved} — it's protected (shell/system/Marvin itself).";
 
         return force ? ForceClose(resolved, pids, approval!) : await GracefulCloseAsync(resolved, pids);
     }

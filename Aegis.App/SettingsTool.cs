@@ -6,7 +6,7 @@ using Aegis.Core.Tools;
 namespace Aegis.App;
 
 /// <summary>
-/// Lets AEGIS work its OWN switches — "turn on hand control", "wall mode on the projector", "do not disturb",
+/// Lets Marvin work its OWN switches — "turn on hand control", "wall mode on the projector", "do not disturb",
 /// "put the wall on the second screen". It drives the same data-driven list the Settings tab renders
 /// (App.GetSettingsControls), so a control added there is voice-controllable the same day with no work here.
 /// Toggles and pick-one lists only: the one-shot buttons (clear memory, restore a backup, regenerate the phone
@@ -34,11 +34,11 @@ public sealed class SettingsTool(Func<IReadOnlyList<SettingsControl>> controls, 
     public string Name => "control_setting";
 
     public string Description =>
-        "Turn one of AEGIS's own switches on/off, or choose an option in one of its settings — hand control " +
+        "Turn one of Marvin's own switches on/off, or choose an option in one of its settings — hand control " +
         "(the webcam cursor), wall mode (the projector HUD), which display the wall or cockpit uses, do not " +
         "disturb, the status pill, the game overlay, the wake word, talk-over-me, daily rhythm, proactive " +
         "alerts and their categories, push notifications, the microphone, overlay animation. Use this whenever " +
-        "Zach says to turn something of AEGIS's on or off — never tell him to open Settings himself. " +
+        "Zach says to turn something of Marvin's on or off — never tell him to open Settings himself. " +
         "action 'list' returns every switch with its current state.";
 
     public object InputSchema => new

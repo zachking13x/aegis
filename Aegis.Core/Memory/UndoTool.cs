@@ -5,15 +5,15 @@ namespace Aegis.Core.Memory;
 
 /// <summary>
 /// "Undo that" / "never mind, take that back" / "wait, what did you just save?" — reverses the most recent
-/// reversible change AEGIS made to what it knows (a saved fact, a name shortcut, a routine, a schedule
+/// reversible change Marvin made to what it knows (a saved fact, a name shortcut, a routine, a schedule
 /// event, or a list item), restoring the prior value if a save had overwritten one. Peeks with no action
-/// arg so AEGIS can say what it's about to undo before doing it.
+/// arg so Marvin can say what it's about to undo before doing it.
 /// </summary>
 public sealed class UndoLastTool(MemoryStore memory) : ITool
 {
     public string Name => "undo_last";
     public string Description =>
-        "Undo the LAST change AEGIS saved to memory — a remembered fact, a name shortcut, a routine, a " +
+        "Undo the LAST change Marvin saved to memory — a remembered fact, a name shortcut, a routine, a " +
         "schedule event, or a list item. Use for 'undo that', 'never mind, take that back', 'undo the last " +
         "thing you saved', or 'that was wrong, revert it'. Restores the previous value if the save had " +
         "replaced one. With no arguments (or action='peek') it just reports what would be undone, without " +

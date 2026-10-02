@@ -20,7 +20,7 @@ public static class PiperModels
     private const string BinaryUrl =
         "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip";
 
-    /// <summary>The voices AEGIS offers — clear, pleasant medium-quality models (~60MB each).</summary>
+    /// <summary>The voices Marvin offers — clear, pleasant medium-quality models (~60MB each).</summary>
     public static readonly IReadOnlyList<(string Id, string Label)> Voices = new[]
     {
         ("en_GB-alan-medium", "Alan (British male) — Jarvis-like, neural"),

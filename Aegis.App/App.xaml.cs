@@ -48,7 +48,7 @@ public partial class App : Application
         base.OnStartup(e);
 
         // ROOT-CAUSE INSTRUMENTATION + FIX ("data rolled back after reboot"): at early logon the user profile /
-        // %APPDATA% can be momentarily unresolved, which used to send AEGIS's data dir to a RELATIVE path → an
+        // %APPDATA% can be momentarily unresolved, which used to send Marvin's data dir to a RELATIVE path → an
         // EMPTY memory.db/secrets.dat (data looked wiped, phone token 401'd) while the real data sat untouched.
         // Capture the raw environment to an ABSOLUTE log next to the exe (which cannot itself fall victim to the
         // bug), then WAIT for the real AppData path to resolve BEFORE any store opens.
@@ -97,7 +97,7 @@ public partial class App : Application
         if (!isFirstInstance)
         {
             // REQ-1: an ensure-launch (login autostart / wake-from-sleep resume task — both
-            // pass --minimized) must be QUIET when AEGIS is already up: just exit, no re-pop.
+            // pass --minimized) must be QUIET when Marvin is already up: just exit, no re-pop.
             // Only a manual re-launch (no --minimized) raises the existing window.
             if (!e.Args.Contains("--minimized"))
             {
@@ -142,7 +142,7 @@ public partial class App : Application
         catch (Exception ex) { Log("restore-apply failed: " + ex); }
 
         _settings = Settings.Load();
-        Aegis.Core.Audio.AudioOutput.DeviceId = _settings.OutputDeviceId; // speaker AEGIS talks through
+        Aegis.Core.Audio.AudioOutput.DeviceId = _settings.OutputDeviceId; // speaker Marvin talks through
 
         // One-time switch to the green Command Deck theme so the cockpit sub-views + phone match the home
         // deck. A different theme can still be chosen afterwards in Settings (this only runs once).
@@ -229,7 +229,7 @@ public partial class App : Application
         // Wave B wall mode: bring the projector HUD back if it was on. (Metrics are live from Cockpit.Start above.)
         _wallMonitorOverride = _settings.WallMonitor;
         _wallMonitorId = _settings.WallMonitorId;
-        // The projector often wakes up AFTER AEGIS does (or gets switched off later): re-place the wall window
+        // The projector often wakes up AFTER Marvin does (or gets switched off later): re-place the wall window
         // whenever the desktop's displays change, so it lands on the projector instead of sitting on a monitor.
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(() =>
         {
@@ -291,7 +291,7 @@ public partial class App : Application
         // Background jobs: when one finishes, ping Zach — tray card + phone push, and speak it if he's free.
         _services.BackgroundTasks.Completed += job => Dispatcher.Invoke(() =>
         {
-            var title = job.Status == "done" ? "AEGIS — task done" : $"AEGIS — task {job.Status}";
+            var title = job.Status == "done" ? "Marvin — task done" : $"Marvin — task {job.Status}";
             var msg = job.Result.Length > 0 ? $"{job.Goal} — {job.Result}" : job.Goal;
             _trayIcon?.ShowBalloonTip(title, msg, BalloonIcon.Info);
             PushToPhone(msg, title);
@@ -309,7 +309,7 @@ public partial class App : Application
             () => _settings.Save());
         _dayRhythm.Start();
 
-        // Reliability: a silent rolling backup of everything AEGIS holds (schedule, reminders, memory,
+        // Reliability: a silent rolling backup of everything Marvin holds (schedule, reminders, memory,
         // conversation, settings). Runs off-thread so it never delays boot; skips if a backup was already
         // made in the last 6h so frequent restarts don't churn; keeps the last 10. This is the real safety
         // net — the data has no other copy.
@@ -326,7 +326,7 @@ public partial class App : Application
             catch (Exception ex) { Log("auto-backup failed: " + ex.Message); }
         });
 
-        // TASK-38: observe the boot-window app cluster so AEGIS keeps learning the startup routine. We tag
+        // TASK-38: observe the boot-window app cluster so Marvin keeps learning the startup routine. We tag
         // logon launches with --autostart (Startup shortcut) / --minimized (resume task); either means
         // "started at logon" → record, regardless of the (Fast-Startup-unreliable) uptime clock.
         var launchedAtLogon = e.Args.Contains("--autostart") || e.Args.Contains("--minimized");
@@ -342,7 +342,7 @@ public partial class App : Application
             ShowCockpit();
         // TASK-MORN1: the warm morning sequence (greeting + weather + yesterday's notes + the launch offer)
         // fires once per day on the first boot. It must run REGARDLESS of whether the cockpit is shown — at a
-        // real PC boot AEGIS is launched minimized — so it doesn't need a visible cockpit.
+        // real PC boot Marvin is launched minimized — so it doesn't need a visible cockpit.
         MaybeRunMorningSequence();
         SyncOverlay();
     }
@@ -514,7 +514,7 @@ public partial class App : Application
                 BootDiag("StartListener: StartAsync failed: " + ex.Message);
                 Dispatcher.BeginInvoke(() => MessageBox.Show(
                     $"Remote server failed to start on port {_settings.RemotePort}: {ex.Message}",
-                    "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning));
+                    "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning));
             }
         });
         // StartListener now runs on the reconciler's BACKGROUND thread; EnsureTailnetWatch spins a DispatcherTimer,
@@ -522,7 +522,7 @@ public partial class App : Application
         Dispatcher.BeginInvoke(new Action(EnsureTailnetWatch));
     }
 
-    // BOOT RACE FIX: at logon AEGIS often starts BEFORE Tailscale connects, so the phone door binds
+    // BOOT RACE FIX: at logon Marvin often starts BEFORE Tailscale connects, so the phone door binds
     // loopback-only (machine-name fallback) and the phone can't reach it → the "re-scan every startup"
     // pain. Poll until the 100.x address appears, then rebind the listener to it — the paired phone
     // reconnects on its own (token unchanged), no re-scan. (Same door the voice hand-off uses.)
@@ -573,18 +573,18 @@ public partial class App : Application
         ShowQrWindow(); // fresh QR for re-pairing (server already aligned to the new token above)
     }
 
-    // A due reminder: always a tray balloon; speak it too if AEGIS is idle and voice is on
+    // A due reminder: always a tray balloon; speak it too if Marvin is idle and voice is on
     // (so it never talks over an in-flight turn).
     private void FireReminder(string text)
     {
-        _trayIcon?.ShowBalloonTip("AEGIS — reminder", text, BalloonIcon.Info);
-        PushToPhone($"⏰ {text}", "AEGIS — reminder");
+        _trayIcon?.ShowBalloonTip("Marvin — reminder", text, BalloonIcon.Info);
+        PushToPhone($"⏰ {text}", "Marvin — reminder");
         var c = _services?.Controller;
         if (c is { SpeakEnabled: true, State: Aegis.Core.AssistantState.Idle })
             _ = _services!.Tts.SpeakAsync(OneLine($"Reminder: {text}"), System.Threading.CancellationToken.None);
     }
 
-    // Real phone push (Pushover) so a reminder/alert reaches the phone even with the AEGIS page closed.
+    // Real phone push (Pushover) so a reminder/alert reaches the phone even with the Marvin page closed.
     // Best-effort + opt-in: no-op unless the user enabled it AND saved their keys. PC must be on to send.
     private void PushToPhone(string message, string? title = null)
     {
@@ -601,8 +601,8 @@ public partial class App : Application
         var balloon = isAlarm
             ? $"{named} — {Aegis.Core.Reminders.SetReminderTool.FormatWhen(t.DueUtc.ToLocalTime())}"
             : (t.Label.Length > 0 ? $"\"{t.Label}\" timer is up." : "Timer's up.");
-        _trayIcon?.ShowBalloonTip(isAlarm ? "AEGIS — alarm ⏰" : "AEGIS — timer ⏲", balloon, BalloonIcon.Info);
-        PushToPhone((isAlarm ? "⏰ " : "⏲ ") + balloon, isAlarm ? "AEGIS — alarm" : "AEGIS — timer");
+        _trayIcon?.ShowBalloonTip(isAlarm ? "Marvin — alarm ⏰" : "Marvin — timer ⏲", balloon, BalloonIcon.Info);
+        PushToPhone((isAlarm ? "⏰ " : "⏲ ") + balloon, isAlarm ? "Marvin — alarm" : "Marvin — timer");
 
         var c = _services?.Controller;
         if (c is { SpeakEnabled: true } && !c.IsDnd)
@@ -617,7 +617,7 @@ public partial class App : Application
     private static async IAsyncEnumerable<string> OneLine(string s) { yield return s; await Task.CompletedTask; }
 
     // TASK-R2: ALWAYS drop the cockpit card (source of truth) + a subtle tray ping; speak ONLY if
-    // Zach is free — not gaming, not DND, AEGIS idle, and actually at the desk. Never interrupt.
+    // Zach is free — not gaming, not DND, Marvin idle, and actually at the desk. Never interrupt.
     private Aegis.Core.Briefing.Briefing? _lastBriefing;
     private static string LastBriefingPath => System.IO.Path.Combine(Aegis.Core.AegisPaths.DataDir, "last_briefing.json");
 
@@ -628,7 +628,7 @@ public partial class App : Application
         try { System.IO.File.WriteAllText(LastBriefingPath, System.Text.Json.JsonSerializer.Serialize(b)); } catch { }
         // Don't auto-pop the briefing card over the cockpit (it was in the way) — it's still spoken, shown as a
         // tray notification, and available on demand via tray → "Show last briefing".
-        _trayIcon?.ShowBalloonTip($"AEGIS · {b.Slot} briefing", b.Spoken, BalloonIcon.Info);
+        _trayIcon?.ShowBalloonTip($"Marvin · {b.Slot} briefing", b.Spoken, BalloonIcon.Info);
         if (FreeToSpeak())
             _ = _services!.Tts.SpeakAsync(OneLine(b.Spoken), System.Threading.CancellationToken.None);
     }
@@ -696,9 +696,9 @@ public partial class App : Application
     private void ShowSecretWarning(string message)
     {
         if (_trayIcon is not null)
-            _trayIcon.ShowBalloonTip("AEGIS — secret store", message, BalloonIcon.Warning);
+            _trayIcon.ShowBalloonTip("Marvin — secret store", message, BalloonIcon.Warning);
         else
-            MessageBox.Show(message, "AEGIS — secret store", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(message, "Marvin — secret store", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void ShowDiagnostics()
@@ -707,7 +707,7 @@ public partial class App : Application
         new DiagnosticsWindow(() => Aegis.Core.Diag.DiagnosticsReport.Build(s.Diagnostics, s.Memory, s.Usage)).Show();
     }
 
-    // Reliability: open the cockpit to the "what AEGIS knows about you" tab.
+    // Reliability: open the cockpit to the "what Marvin knows about you" tab.
     private void ShowKnowledge()
     {
         ShowMainWindow();
@@ -722,16 +722,16 @@ public partial class App : Application
         if (next is not { } n)
         {
             MessageBox.Show("There's nothing to undo — no reversible change has been saved.",
-                "AEGIS — undo", MessageBoxButton.OK, MessageBoxImage.Information);
+                "Marvin — undo", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         var ok = MessageBox.Show($"Undo the last change?\n\nI {n.Label}.\n\nThis restores the previous state.",
-            "AEGIS — undo", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            "Marvin — undo", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (ok != MessageBoxResult.Yes) return;
         var label = s.Memory.UndoLast();
         _cockpitWindow?.RefreshKnowledgeIfVisible();
         MessageBox.Show(label is null ? "Nothing to undo." : $"Undone: {label}.",
-            "AEGIS — undo", MessageBoxButton.OK, MessageBoxImage.Information);
+            "Marvin — undo", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void TryRegisterBrowserHost()
@@ -802,7 +802,7 @@ public partial class App : Application
 
     // Self-heal the autostart entry every startup: re-point it at THIS exe with the correct minimized flag, so a
     // rebuild to a new output path (or a changed StartMinimized) never leaves a stale/wrong-mode launcher (the
-    // "it launched the OLD AEGIS / stayed hidden" bug). SetEnabled writes BOTH the Startup-folder shortcut and
+    // "it launched the OLD Marvin / stayed hidden" bug). SetEnabled writes BOTH the Startup-folder shortcut and
     // the HKCU Run key — two independent non-admin logon mechanisms, so a login where one doesn't fire (a
     // Startup item disabled in Task Manager, a folder-item hiccup) is covered by the other. The single-instance
     // mutex makes a double-launch a silent no-op.
@@ -885,7 +885,7 @@ public partial class App : Application
             {
                 Dispatcher.Invoke(() => MessageBox.Show(
                     $"Whisper model download failed: {ex.Message}\nVoice input won't work until it succeeds (restart to retry).",
-                    "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning));
+                    "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning));
             }
         });
     }
@@ -902,10 +902,10 @@ public partial class App : Application
     {
         var menu = new System.Windows.Controls.ContextMenu();
 
-        // Everything AEGIS can be told to do now lives in the cockpit's SETTINGS tab (rendered from
+        // Everything Marvin can be told to do now lives in the cockpit's SETTINGS tab (rendered from
         // GetSettingsControls()), and the most-used toggles are one left-click away in the quick-controls
         // flyout — so the tray menu is just the two things that have to exist outside the app: open it, quit it.
-        var show = new WpfMenuItem { Header = "Show AEGIS" };
+        var show = new WpfMenuItem { Header = "Show Marvin" };
         show.Click += (_, _) => ShowMainWindow();
 
         var settings = new WpfMenuItem { Header = "Settings…" };
@@ -922,12 +922,12 @@ public partial class App : Application
         menu.Opened += (_, _) =>
         {
             var usage = _services!.Usage;
-            if (_trayIcon is not null) _trayIcon.ToolTipText = $"AEGIS — ${usage.CostToday():0.####} today / ${usage.CostThisMonth():0.##} this month";
+            if (_trayIcon is not null) _trayIcon.ToolTipText = $"Marvin — ${usage.CostToday():0.####} today / ${usage.CostThisMonth():0.##} this month";
         };
 
         _trayIcon = new TaskbarIcon
         {
-            ToolTipText = "AEGIS",
+            ToolTipText = "Marvin",
             IconSource = new System.Windows.Media.Imaging.BitmapImage(
                 new Uri("pack://application:,,,/Assets/aegis.ico")),
             ContextMenu = menu,
@@ -1074,7 +1074,7 @@ public partial class App : Application
         };
         var actions = new List<ControlsWindow.Act>
         {
-            new("Show AEGIS", ShowMainWindow),
+            new("Show Marvin", ShowMainWindow),
             new("Show phone QR…", ShowPhoneQr),
         };
         _controls = new ControlsWindow(toggles, actions);
@@ -1083,7 +1083,7 @@ public partial class App : Application
         _controls.Activate();
     }
 
-    /// <summary>Live, data-driven list of every AEGIS control (what the tray menu holds today) for the cockpit's
+    /// <summary>Live, data-driven list of every Marvin control (what the tray menu holds today) for the cockpit's
     /// Settings view to RENDER in the theme. Call it each time the panel opens. Claude Design owns the look; this
     /// owns the behavior. Grouped for section headers. (A few rare items — browser-hands setup, premium-voice
     /// key, export/restore, LAN toggle — are still tray-only; add them here as they're wired.)</summary>
@@ -1185,7 +1185,7 @@ public partial class App : Application
             new SettingsAction("Export a copy…", "Data", ExportBackup),
             new SettingsAction("Restore from backup…", "Data", RestoreBackup),
             new SettingsAction("Open backups folder", "Data", OpenBackupsFolder),
-            new SettingsAction("What AEGIS knows…", "Data", ShowKnowledge),
+            new SettingsAction("What Marvin knows…", "Data", ShowKnowledge),
             new SettingsAction("Show last briefing", "Data", ShowLastBriefing),
             new SettingsAction("Undo last change", "Data", UndoLastChange),
             new SettingsAction("Diagnostics…", "Data", ShowDiagnostics),
@@ -1195,9 +1195,9 @@ public partial class App : Application
 
     private async void SendTestPush()
     {
-        if (!Aegis.Core.Notify.PhonePush.Configured) { MessageBox.Show("Set up your Pushover keys first.", "AEGIS"); return; }
-        var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Test from AEGIS — phone notifications are working. 📲", "AEGIS");
-        MessageBox.Show(ok ? "Sent! Check your phone." : "Couldn't reach Pushover — check the keys and your connection.", "AEGIS");
+        if (!Aegis.Core.Notify.PhonePush.Configured) { MessageBox.Show("Set up your Pushover keys first.", "Marvin"); return; }
+        var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Test from Marvin — phone notifications are working. 📲", "Marvin");
+        MessageBox.Show(ok ? "Sent! Check your phone." : "Couldn't reach Pushover — check the keys and your connection.", "Marvin");
     }
 
     private IReadOnlyList<SettingsOption> DisplayOptions(string? current, string autoLabel, Action<string?> choose)
@@ -1224,11 +1224,11 @@ public partial class App : Application
         // openWakeWord: fully local, no key. First enable downloads ~3.7MB of ONNX models.
         if (!Aegis.Core.Activation.OpenWakeWordModels.Exist)
         {
-            _trayIcon?.ShowBalloonTip("AEGIS", "Downloading wake-word models (one time, ~3.7MB)…", BalloonIcon.Info);
+            _trayIcon?.ShowBalloonTip("Marvin", "Downloading wake-word models (one time, ~3.7MB)…", BalloonIcon.Info);
             try { await Aegis.Core.Activation.OpenWakeWordModels.DownloadAsync(); }
             catch (Exception ex)
             {
-                MessageBox.Show($"Couldn't download wake-word models: {ex.Message}", "AEGIS",
+                MessageBox.Show($"Couldn't download wake-word models: {ex.Message}", "Marvin",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -1242,7 +1242,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"Wake word failed to start: {ex.Message}", "AEGIS",
+            MessageBox.Show($"Wake word failed to start: {ex.Message}", "Marvin",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
@@ -1356,7 +1356,7 @@ public partial class App : Application
             "2. Enable Developer mode (left side in Edge, top-right in Chrome)\n" +
             "3. Click 'Load unpacked' and pick the folder I'm about to open.\n\n" +
             "The native host is registered for both Edge and Chrome. Open the extension folder now?",
-            "AEGIS — Browser hands", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            "Marvin — Browser hands", MessageBoxButton.YesNo, MessageBoxImage.Information);
         if (result == MessageBoxResult.Yes && Directory.Exists(folder))
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
     }
@@ -1367,7 +1367,7 @@ public partial class App : Application
     private void ShowPhoneVoiceSetup()
     {
         var result = MessageBox.Show(
-            "Talking to AEGIS from your phone:\n\n" +
+            "Talking to Marvin from your phone:\n\n" +
             "• Replies SPEAK BACK now (tap 🔊 on the page) — works today.\n" +
             "• Typing + your keyboard's 🎤 dictation work today.\n\n" +
             "Hold-to-talk (the in-page 🎤) needs the page over HTTPS, because browsers only allow mic\n" +
@@ -1376,7 +1376,7 @@ public partial class App : Application
             "2. Then run, in a terminal:  tailscale serve --bg 5800\n" +
             $"3. On your phone, open:  https://{TailnetHost()}/  (instead of the http link).\n\n" +
             "Until then, dictation + speak-back cover voice both ways. Open the Tailscale admin page now?",
-            "AEGIS — Phone voice setup", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            "Marvin — Phone voice setup", MessageBoxButton.YesNo, MessageBoxImage.Information);
         if (result == MessageBoxResult.Yes)
             Process.Start(new ProcessStartInfo("https://login.tailscale.com/admin/dns") { UseShellExecute = true });
     }
@@ -1403,7 +1403,7 @@ public partial class App : Application
             // passes through and closes it). Go directly to the key dialogs, exactly like the ElevenLabs
             // key flow that works. The two hints below tell Zach where each key comes from.
             var tokenDlg = new KeyWindow("Pushover API token",
-                "From pushover.net/apps/build (your 'AEGIS' app). Stored DPAPI-encrypted; only ever sent to Pushover.")
+                "From pushover.net/apps/build (your 'Marvin' app). Stored DPAPI-encrypted; only ever sent to Pushover.")
             { Topmost = true, WindowStartupLocation = WindowStartupLocation.CenterScreen };
             Log("showing token dialog");
             var tok = tokenDlg.ShowDialog();
@@ -1429,17 +1429,17 @@ public partial class App : Application
             _settings.Save();
 
             Log("sending test");
-            var ok = await Aegis.Core.Notify.PhonePush.SendAsync("AEGIS is now connected to your phone. 📲", "AEGIS");
+            var ok = await Aegis.Core.Notify.PhonePush.SendAsync("Marvin is now connected to your phone. 📲", "Marvin");
             Log($"test sent ok={ok}");
             MessageBox.Show(ok
                 ? "Saved and tested — check your phone for the test notification. Reminders, timers, and alerts will now push here too (while the PC is on)."
                 : "Keys saved, but the test push didn't go through. Double-check the token + user key and your connection, then use \"Phone notifications → Send a test\".",
-                "AEGIS — Phone notifications", MessageBoxButton.OK, MessageBoxImage.Information);
+                "Marvin — Phone notifications", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             Log("EXCEPTION: " + ex);
-            MessageBox.Show("Setup hit an error: " + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show("Setup hit an error: " + ex.Message, "Marvin", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -1456,7 +1456,7 @@ public partial class App : Application
             ? (lan is null ? $"Home-network access ON — open http://<PC Wi-Fi IP>:{_settings.RemotePort} on a device on your Wi-Fi."
                            : $"Home-network access ON — open http://{lan}:{_settings.RemotePort} on any device on your Wi-Fi (scan the QR to pair).")
             : "Home-network access OFF — remote is Tailscale-only again.";
-        _trayIcon?.ShowBalloonTip("AEGIS — remote", msg, BalloonIcon.Info);
+        _trayIcon?.ShowBalloonTip("Marvin — remote", msg, BalloonIcon.Info);
     }
 
     // The PC's private LAN IPv4 (192.168.x / 10.x / 172.16-31.x), for the home-access URL. Null if none found.
@@ -1515,7 +1515,7 @@ public partial class App : Application
             _settings.UsePremiumVoice = false; _settings.Save();
             MessageBox.Show($"Couldn't turn on the ElevenLabs voice:\n\n{message}\n\n" +
                 "The key wasn't kept — toggle it again to try another. Staying on the built-in voice for now.",
-                "AEGIS — Premium voice", MessageBoxButton.OK, MessageBoxImage.Warning);
+                "Marvin — Premium voice", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
@@ -1561,13 +1561,13 @@ public partial class App : Application
                 $"Backed up {r.Files.Count} data file(s) ({Human(r.Bytes)}).\n\nSaved to:\n{r.Path}\n\n" +
                 "This includes your schedule, reminders, memory, and conversation history — but not your API/phone " +
                 "keys (those never travel in a backup).\n\nOpen the backups folder?",
-                "AEGIS — backup complete", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                "Marvin — backup complete", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (open == MessageBoxResult.Yes) OpenBackupsFolder();
         }
         catch (Exception ex)
         {
             Log("BackupNow failed: " + ex);
-            MessageBox.Show("Couldn't complete the backup:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("Couldn't complete the backup:\n\n" + ex.Message, "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1576,9 +1576,9 @@ public partial class App : Application
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "Export an AEGIS backup",
+            Title = "Export an Marvin backup",
             FileName = $"aegis-backup-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
-            Filter = "AEGIS backup (*.zip)|*.zip",
+            Filter = "Marvin backup (*.zip)|*.zip",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };
         if (dlg.ShowDialog() != true) return;
@@ -1587,12 +1587,12 @@ public partial class App : Application
             var r = new Aegis.Core.Backup.BackupService().Create(dlg.FileName);
             MessageBox.Show(
                 $"Exported {r.Files.Count} data file(s) ({Human(r.Bytes)}) to:\n{r.Path}",
-                "AEGIS — export complete", MessageBoxButton.OK, MessageBoxImage.Information);
+                "Marvin — export complete", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             Log("ExportBackup failed: " + ex);
-            MessageBox.Show("Couldn't export the backup:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("Couldn't export the backup:\n\n" + ex.Message, "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1603,8 +1603,8 @@ public partial class App : Application
         var svc = new Aegis.Core.Backup.BackupService();
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Restore AEGIS from a backup",
-            Filter = "AEGIS backup (*.zip)|*.zip",
+            Title = "Restore Marvin from a backup",
+            Filter = "Marvin backup (*.zip)|*.zip",
             InitialDirectory = svc.BackupsDir,
             CheckFileExists = true,
         };
@@ -1613,17 +1613,17 @@ public partial class App : Application
         var files = svc.PeekFiles(dlg.FileName);
         if (files is null)
         {
-            MessageBox.Show("That file isn't an AEGIS backup — no backup manifest inside it.",
-                "AEGIS — restore", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("That file isn't an Marvin backup — no backup manifest inside it.",
+                "Marvin — restore", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
         var confirm = MessageBox.Show(
             $"Restore from:\n{System.IO.Path.GetFileName(dlg.FileName)}\n\n" +
             $"This will REPLACE your current data ({string.Join(", ", files)}) with the backup's copy.\n\n" +
-            "AEGIS will take a safety backup of your current state first, then restart to apply the restore. " +
+            "Marvin will take a safety backup of your current state first, then restart to apply the restore. " +
             "Continue?",
-            "AEGIS — restore", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Marvin — restore", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (confirm != MessageBoxResult.Yes) return;
 
         try
@@ -1632,16 +1632,16 @@ public partial class App : Application
             Log($"restore staged from {dlg.FileName}; safety backup {r.SafetyBackupPath}; files {string.Join(", ", r.Files)}");
             var restart = MessageBox.Show(
                 $"Ready to restore {r.Files.Count} file(s). Your current state was safely backed up to:\n{r.SafetyBackupPath}\n\n" +
-                "Restart AEGIS now to apply it?",
-                "AEGIS — restore ready", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                "Restart Marvin now to apply it?",
+                "Marvin — restore ready", MessageBoxButton.YesNo, MessageBoxImage.Information);
             if (restart == MessageBoxResult.Yes) RelaunchAfterExit();
-            else MessageBox.Show("The restore will be applied the next time AEGIS starts.", "AEGIS",
+            else MessageBox.Show("The restore will be applied the next time Marvin starts.", "Marvin",
                 MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
         {
             Log("RestoreBackup failed: " + ex);
-            MessageBox.Show("Couldn't stage the restore:\n\n" + ex.Message, "AEGIS", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show("Couldn't stage the restore:\n\n" + ex.Message, "Marvin", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1655,7 +1655,7 @@ public partial class App : Application
         catch (Exception ex) { Log("OpenBackupsFolder failed: " + ex.Message); }
     }
 
-    // Restart AEGIS cleanly: a detached waiter holds until THIS process exits (so the single-instance mutex
+    // Restart Marvin cleanly: a detached waiter holds until THIS process exits (so the single-instance mutex
     // is free and the pending restore applies before any store opens), then relaunches minimized.
     private void RelaunchAfterExit()
     {
@@ -1686,13 +1686,13 @@ public partial class App : Application
     private void ClearMemory()
     {
         var confirm = MessageBox.Show(
-            "Wipe everything AEGIS remembers — aliases, preferences, routines, and the action log?\n\n" +
+            "Wipe everything Marvin remembers — aliases, preferences, routines, and the action log?\n\n" +
             "This can't be undone.",
-            "AEGIS — Clear memory", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            "Marvin — Clear memory", MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (confirm == MessageBoxResult.Yes)
         {
             _services!.Memory.ClearAll();
-            MessageBox.Show("Memory cleared.", "AEGIS", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("Memory cleared.", "Marvin", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -1845,7 +1845,7 @@ public partial class App : Application
         if (body.Length == 0) return;
 
         // A reviewable card (in case the audio was missed), then speak it once and go quiet.
-        _trayIcon?.ShowBalloonTip("AEGIS — good morning", body, BalloonIcon.Info);
+        _trayIcon?.ShowBalloonTip("Marvin — good morning", body, BalloonIcon.Info);
 
         var canSpeak = _settings.MorningSequenceSpoken && c.SpeakEnabled && !c.IsDnd
                        && c.State == Aegis.Core.AssistantState.Idle;

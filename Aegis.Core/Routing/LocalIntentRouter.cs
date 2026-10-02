@@ -277,7 +277,7 @@ public sealed class LocalIntentRouter
             // "open Netflix on the bedroom TV" is a TV command and "start a grocery list" is a LIST command —
             // neither is a website or an app to launch. Hand both to the brain (control_tv / manage_list).
             // Without this, "…tv" collapsed into a fake domain + opened a browser, and "…list" tried to launch
-            // an app ("did you mean AEGIS, Access…").
+            // an app ("did you mean Marvin, Access…").
             if (System.Text.RegularExpressions.Regex.IsMatch(app, @"\b(tv|list)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 return null;
 

@@ -11,7 +11,7 @@ namespace Aegis.Core.Voice;
 /// pipes the sentence in on stdin, and reads raw 16-bit mono PCM back on stdout — all on-device. NO
 /// network call happens to synthesize (the model was downloaded once); nothing spoken leaves the
 /// machine. Same ITtsEngine contract as the other engines (amplitude + SpeakingStarted), so the rest
-/// of AEGIS is unchanged.
+/// of Marvin is unchanged.
 /// </summary>
 public sealed class PiperTts : ITtsEngine
 {

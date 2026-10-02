@@ -71,7 +71,7 @@ public sealed class FindFileTool : ITool
 /// <summary>
 /// Resolve a file's absolute PATH by fuzzy name WITHOUT opening it — the missing link for "open this file on
 /// my computer and add/change X" (from the phone or the desk). find_file opens for a human to look at;
-/// locate_file hands the path back to AEGIS so it can then read_file and edit_file/write_file it. Read-only.
+/// locate_file hands the path back to Marvin so it can then read_file and edit_file/write_file it. Read-only.
 /// A clear winner returns its path; genuinely comparable matches come back as a short numbered list to pick
 /// from; nothing matched says so. Paths are the user's own filesystem — reported plainly.
 /// </summary>

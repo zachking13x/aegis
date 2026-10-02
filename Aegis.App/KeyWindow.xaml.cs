@@ -9,7 +9,7 @@ public partial class KeyWindow : Window
     public KeyWindow(string title, string hint)
     {
         InitializeComponent();
-        Title = $"AEGIS — {title}";
+        Title = $"Marvin — {title}";
         TitleText.Text = title;
         HintText.Text = hint;
         Loaded += (_, _) => KeyBox.Focus();

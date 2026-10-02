@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Aegis.Core.Tools;
 
 /// <summary>
-/// get_location — hand back Zach's CURRENT location so AEGIS never has to ask "where are you?". Uses his
+/// get_location — hand back Zach's CURRENT location so Marvin never has to ask "where are you?". Uses his
 /// pinned home town if set, else coarse IP geolocation (no key, no permission). The location is also injected
 /// into every turn's context, so most of the time the model already knows it; this is the explicit tool for
 /// "where am I", and the way it can always PULL the location whenever a task needs it.
