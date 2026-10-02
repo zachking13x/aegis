@@ -407,9 +407,11 @@ spine that gates every harmful or outward action.
 
 ## Dashboards & monitoring
 - **Command Deck** — the home cockpit: a top command bar ("What can I do for you?"), a left rail, five live
-  system gauges (CPU/GPU/MEMORY/DISK/NETWORK with rings + sparklines), a central animated orb with recent
-  chat and a mic ring that mirrors the voice state, a right column (**AGENDA** from your schedule with a
-  next-event countdown, **TASK FOCUS**, and **ENVIRONMENT** — weather with humidity/wind/UV), and a bottom
+  system gauges (CPU/GPU/MEMORY/DISK/NETWORK with rings + sparklines), a central animated orb that now owns
+  the whole middle column, a right column (**AGENDA** from your schedule with a next-event countdown,
+  **TASK FOCUS**, **ENVIRONMENT** — weather with humidity/wind/UV — and under them **CONVERSATION**: the
+  recent exchange with the mic ring that mirrors the voice state beneath it, clicking through to the full
+  Chat view), and a bottom
   **DAY RHYTHM** rail (morning brief → focus block → next event → evening recap). All wired to real, local
   data; the agenda is your local schedule (calendar sync is future account work). Every region sits in its
   own framed panel; labels are Bahnschrift spaced caps, readings/prose are Sitka serif (both ship with

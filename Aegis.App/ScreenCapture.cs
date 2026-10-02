@@ -31,6 +31,21 @@ internal static class ScreenCapture
         catch { return null; }
     }
 
+    /// <summary>Full-resolution PNG of a monitor (1-based) or the active one — for a screenshot the user KEEPS
+    /// (take_screenshot writes it to disk). No downscale; still just returns bytes (the tool does the saving).</summary>
+    public static byte[]? CaptureFullPng(int? monitorOneBased)
+    {
+        try
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(Grab(ResolveBounds(monitorOneBased))));
+            using var ms = new MemoryStream();
+            enc.Save(ms);
+            return ms.ToArray();
+        }
+        catch { return null; }
+    }
+
     private static Monitors.RECT ResolveBounds(int? oneBased)
     {
         var all = Monitors.All();

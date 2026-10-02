@@ -6,6 +6,7 @@ namespace Aegis.App;
 
 public sealed class Settings
 {
+    public string AssistantName { get; set; } = "Marvin";   // what the assistant calls itself and answers to
     public string? MicDeviceId { get; set; }
     public string? OutputDeviceId { get; set; } // speaker/output AEGIS talks through; null = system default
     public bool AllowLanAccess { get; set; } // also serve the phone remote on the home Wi-Fi (token still required)

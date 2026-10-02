@@ -77,7 +77,8 @@ public partial class CommandDeckView : UserControl
         BuildNav();
         BuildGauges();
         BuildMicRing();
-        foreach (var tb in new[] { TitleText, SubtitleText, OrbTitle, OrbSubtitle, RhythmTitle, MicState }) tb.Text = Track(tb.Text);
+        foreach (var tb in new[] { TitleText, SubtitleText, OrbTitle, OrbSubtitle, RhythmTitle, MicState, ChatCardTitle }) tb.Text = Track(tb.Text);
+        WireChatCard();
         Pulse(OnlineDot, 2.4);
         Loaded += (_, _) => { InitOrbAsync(); RefreshAll(); HookHostWindow(); };
         // Stop the heavy orb renderer whenever the deck isn't actually on screen (Zach's PC is CPU/RAM-tight).
@@ -889,6 +890,20 @@ public partial class CommandDeckView : UserControl
 
     /// <summary>Set by the cockpit: opens the week's weather (the Environment card's detail view).</summary>
     public Action? OpenWeather { get; set; }
+
+    // The conversation card lives in the rail with the others, so it behaves like them: hover lights the edge,
+    // clicking opens the full Chat view. (Its chrome is XAML, since the transcript and mic ring are named there.)
+    private void WireChatCard()
+    {
+        ChatCard.Cursor = Cursors.Hand;
+        ChatCard.MouseEnter += (_, _) => ChatCard.BorderBrush = CardHoverBorder;
+        ChatCard.MouseLeave += (_, _) => ChatCard.BorderBrush = CardBorder;
+        ChatCard.MouseLeftButtonUp += (_, _) =>
+        {
+            SetActiveNav("chat");
+            if (_navActions.TryGetValue("chat", out var a)) a();
+        };
+    }
 
     // Agenda + Task Focus both come from the schedule, so both open the Calendar (on today).
     private void OpenCalendar()

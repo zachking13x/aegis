@@ -104,6 +104,8 @@ public sealed class AegisServices : IDisposable
 
     public AegisServices(string apiKey, Settings settings)
     {
+        // The assistant's name (what it calls itself and answers to) — flows into the system prompt + vision prompt.
+        Aegis.Core.Personality.Name = string.IsNullOrWhiteSpace(settings.AssistantName) ? "Marvin" : settings.AssistantName.Trim();
         Usage = new UsageLogger(AegisPaths.DataDir);
         Guard = new SpendGuard(Usage);
         _anthropic = new AnthropicClient(apiKey, Usage);
@@ -259,6 +261,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new SettingsTool(() => SettingsControls?.Invoke() ?? [], Confirm)); // work its own switches by voice
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
+        tools.Register(new ScreenshotTool());                   // "take a screenshot" → saves a PNG (benign)
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
         tools.Register(new Aegis.Core.Backup.BackupTool());      // export/list local backups (restore is tray-only)
