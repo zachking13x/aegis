@@ -18,10 +18,13 @@ public sealed class OpenWakeWordDetector : IDisposable
     private const int MelBins = 32;
     private const int EmbWindow = 76;      // mel frames per embedding
     private const int EmbDim = 96;
-    private const int WakeWindow = 16;     // embeddings per prediction (~1.28 s)
+    private const int DefaultWakeWindow = 16; // embeddings per prediction (~1.28 s) — the stock models' size
 
     private readonly InferenceSession _mel, _emb, _wake;
     private readonly string _melIn, _embIn, _wakeIn;
+    // Read from the classifier's input shape [1, N, 96]: a custom-trained model's N follows its training clip
+    // length, so hard-coding the stock 16 would feed a "Hey Marvin" model the wrong number of frames.
+    private readonly int WakeWindow;
 
     private readonly List<float> _raw = new();     // int16-scale samples
     private readonly List<float[]> _mels = new();  // mel frames (32 each)
@@ -39,7 +42,12 @@ public sealed class OpenWakeWordDetector : IDisposable
         _melIn = _mel.InputMetadata.Keys.First();
         _embIn = _emb.InputMetadata.Keys.First();
         _wakeIn = _wake.InputMetadata.Keys.First();
+        var dims = _wake.InputMetadata[_wakeIn].Dimensions;
+        WakeWindow = dims.Length >= 2 && dims[1] > 0 ? dims[1] : DefaultWakeWindow;
     }
+
+    /// <summary>Embeddings the loaded classifier scores per prediction (16 for the stock models).</summary>
+    public int Window => WakeWindow;
 
     public void Reset()
     {

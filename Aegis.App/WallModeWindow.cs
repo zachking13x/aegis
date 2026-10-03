@@ -195,7 +195,7 @@ public sealed class WallModeWindow : Window
             AssistantState.Transcribing => ("…", true),
             AssistantState.Thinking => ("Thinking…", true),
             AssistantState.Speaking => ("Speaking…", true),
-            _ => ("Say “Hey Jarvis”", false),
+            _ => ($"Say “{Aegis.Core.Activation.OpenWakeWordModels.Phrase}”", false),
         };
         _state.Text = label;
         _state.Foreground = on ? Text : Dim;

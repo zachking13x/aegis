@@ -52,6 +52,7 @@ public partial class ChatView : UserControl
     public ChatView()
     {
         InitializeComponent();
+        WakePhraseText.Text = $"“{Aegis.Core.Activation.OpenWakeWordModels.Phrase}”"; // custom model when trained
         // A screenshot of a rota/itinerary can be pasted or dropped straight in: it's saved locally and handed
         // to the same turn a typed command would run, so the events come back for approval before anything is
         // written to the schedule.

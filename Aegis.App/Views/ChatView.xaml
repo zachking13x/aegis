@@ -166,7 +166,7 @@
                     <Border Height="1" Background="#14231A" Margin="0,10" />
                     <Grid Margin="0,0,0,6">
                         <TextBlock Text="Wake word" Foreground="#93A89A" FontSize="15" />
-                        <TextBlock Text="“Hey Jarvis”" Foreground="#E4EEE7" FontSize="15" HorizontalAlignment="Right" />
+                        <TextBlock x:Name="WakePhraseText" Text="“Hey Jarvis”" Foreground="#E4EEE7" FontSize="15" HorizontalAlignment="Right" />
                     </Grid>
                     <Grid>
                         <TextBlock Text="Push to talk" Foreground="#93A89A" FontSize="15" />

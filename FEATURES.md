@@ -9,10 +9,15 @@ spine that gates every harmful or outward action.
 ---
 
 ## Voice & interaction
-- **Wake word** ("Hey Jarvis") — hands-free activation; suppressed only during fullscreen games and
+- **Wake word** ("Hey Marvin") — hands-free activation; suppressed only during fullscreen games and
   while AEGIS is speaking. (Do Not Disturb does NOT disable it — DND only stops proactive interruptions.)
+  Custom openWakeWord model trained locally on Zach's own voice (20 takes + 980 synthetic voices, decoys,
+  LibriSpeech and the ACAV100M real-world-audio set — the same recipe as the stock models). It lives at
+  `AegisData\models\hey_marvin.onnx`; if that file is ever missing, the stock "Hey Jarvis" takes over
+  automatically, so the wake word never just dies. Held-out check: 0 false triggers on 300 clips of strangers'
+  speech (same as Hey Jarvis); it rejects sound-alikes like "market"/"Margaret" but does answer to plain "Marvin".
 - **Push-to-talk** — Ctrl+CapsLock hold; kill all with Ctrl+Shift+CapsLock.
-- **Barge-in (cut it off)** — interrupt AEGIS mid-sentence: say the wake word ("Hey Jarvis") while it's
+- **Barge-in (cut it off)** — interrupt AEGIS mid-sentence: say the wake word ("Hey Marvin") while it's
   talking, tap push-to-talk to jump in, hit the kill hotkey, or tap **Stop** on the phone. It stops
   speaking instantly and (for wake/PTT) starts listening for your next thing.
 - **Conversational follow-up** — when AEGIS asks a question, the mic reopens so you just answer.
@@ -200,7 +205,7 @@ spine that gates every harmful or outward action.
 - **Talk over it to interrupt (voice barge-in)** — while AEGIS is speaking, just **start talking** and it
   stops and listens — no wake word, no key. It tells your voice apart from its own by requiring you to be
   louder than its playback and to speak for a moment, so its own voice can't cut itself off. (Needs the mic
-  live during replies, i.e. the "Hey Jarvis" always-listening mode; rock-solid on a headset, best-effort on
+  live during replies, i.e. the "Hey Marvin" always-listening mode; rock-solid on a headset, best-effort on
   open speakers until echo-cancellation lands. Toggle: tray → "Talk over me to interrupt.") Saying the wake
   word or pressing push-to-talk mid-reply also still interrupts.
 - **Background jobs ("keep working, ping me")** — hand AEGIS a slow task ("research X and tell me when you're

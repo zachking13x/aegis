@@ -1067,7 +1067,7 @@ public partial class App : Application
         if (_controls is not null) { try { _controls.Activate(); } catch { } return; }
         var toggles = new List<ControlsWindow.Toggle>
         {
-            new("Wake word (Hey Jarvis)", () => _services!.Controller.WakeWordEnabled, () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
+            new($"Wake word ({Aegis.Core.Activation.OpenWakeWordModels.Phrase})", () => _services!.Controller.WakeWordEnabled, () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
             new("Hand control", () => _stageWindow is not null && _stageDrive, () => HandMode(!(_stageWindow is not null && _stageDrive))),
             new("Wall mode (projector)", () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
             new("Do not disturb", () => _services!.Controller.IsDnd, () => SetDnd(!_services!.Controller.IsDnd)),
@@ -1093,7 +1093,7 @@ public partial class App : Application
         return new SettingsControl[]
         {
             // ── Voice ──
-            new SettingsToggle("Wake word (“Hey Jarvis”)", "Voice",
+            new SettingsToggle($"Wake word (“{Aegis.Core.Activation.OpenWakeWordModels.Phrase}”)", "Voice",
                 () => _services!.Controller.WakeWordEnabled,
                 () => SetWakeWord(!_services!.Controller.WakeWordEnabled)),
             new SettingsToggle("Talk over me to interrupt", "Voice",

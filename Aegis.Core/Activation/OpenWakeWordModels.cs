@@ -10,7 +10,15 @@ public static class OpenWakeWordModels
 
     public static string MelPath => Path.Combine(Dir, "melspectrogram.onnx");
     public static string EmbPath => Path.Combine(Dir, "embedding_model.onnx");
-    public static string WakePath => Path.Combine(Dir, "hey_jarvis_v0.1.onnx");
+
+    // Custom-trained "Hey Marvin" classifier (easy-oww, trained on Zach's voice + synthetic samples). Dropped into
+    // the models folder by hand — it isn't downloadable. Preferred when present; the stock Hey Jarvis stays as the
+    // fallback so a missing/removed custom file never leaves the wake word dead.
+    public static string CustomWakePath => Path.Combine(Dir, "hey_marvin.onnx");
+    private static string StockWakePath => Path.Combine(Dir, "hey_jarvis_v0.1.onnx");
+    public static bool UsingCustom => File.Exists(CustomWakePath);
+    public static string WakePath => UsingCustom ? CustomWakePath : StockWakePath;
+    public static string Phrase => UsingCustom ? "Hey Marvin" : "Hey Jarvis";
 
     public static bool Exist => Files.All(f => File.Exists(Path.Combine(Dir, f)));
 

@@ -350,6 +350,87 @@ if (args.Length >= 1 && args[0] == "--test-wake")
     return;
 }
 
+// Custom wake-model check on real recordings, through the SAME streaming detector the app uses:
+// dotnet run -- --test-wake-files <model.onnx> <threshold> <dir> [dir...]
+// Scores every .wav per folder (peak score) — e.g. Zach's "Hey Marvin" takes vs his negatives vs held-out speech.
+if (args.Length >= 4 && args[0] == "--test-wake-files")
+{
+    var model = args[1];
+    var thr = float.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+    int wakeWindow;
+    using (var probe = new Aegis.Core.Activation.OpenWakeWordDetector(
+               Aegis.Core.Activation.OpenWakeWordModels.MelPath, Aegis.Core.Activation.OpenWakeWordModels.EmbPath, model))
+        wakeWindow = probe.Window;
+    Console.WriteLine($"model={Path.GetFileName(model)}  window={wakeWindow} embeddings  threshold={thr}");
+
+    float Peak(string wavPath)
+    {
+        float[] clip;
+        using (var reader = new NAudio.Wave.WaveFileReader(wavPath))
+        {
+            var raw = new byte[reader.Length];
+            var read = 0; int n;
+            while (read < raw.Length && (n = reader.Read(raw, read, raw.Length - read)) > 0) read += n;
+            clip = Aegis.Core.Audio.Resampler.To16kMonoFloat(raw, reader.WaveFormat);
+        }
+        // Warm-up silence long enough to fill the mel + embedding windows for THIS model's window, then a short tail.
+        var warm = (76 + 8 * wakeWindow) * 160 + 1280;
+        var stream = new float[warm + clip.Length + 8000];
+        Array.Copy(clip, 0, stream, warm, clip.Length);
+        using var det = new Aegis.Core.Activation.OpenWakeWordDetector(
+            Aegis.Core.Activation.OpenWakeWordModels.MelPath, Aegis.Core.Activation.OpenWakeWordModels.EmbPath, model);
+        var peak = 0f;
+        for (var i = 0; i < stream.Length; i += 1280)
+            peak = Math.Max(peak, det.Accept(stream.AsSpan(i, Math.Min(1280, stream.Length - i))));
+        return peak;
+    }
+
+    foreach (var dir in args.Skip(3))
+    {
+        var files = Directory.GetFiles(dir, "*.wav").OrderBy(f => f).ToArray();
+        var scores = files.Select(Peak).ToArray();
+        var sorted = scores.OrderBy(s => s).ToArray();
+        var hits = scores.Count(s => s >= thr);
+        Console.WriteLine($"\n{dir}\n  n={scores.Length}  min={sorted[0]:0.000}  median={sorted[sorted.Length / 2]:0.000}  " +
+                          $"max={sorted[^1]:0.000}  >=threshold: {hits}/{scores.Length}");
+    }
+    return;
+}
+
+// What's actually on a set of recordings: dotnet run -- --transcribe-wavs <file.wav|dir> [...]
+// Whisper text + length/loudness/speech-onset, to tell a bad take (clipped, quiet, late start) from a model miss.
+if (args.Length >= 2 && args[0] == "--transcribe-wavs")
+{
+    if (!Aegis.Core.Stt.WhisperStt.ModelExists) { Console.WriteLine("Whisper model missing."); return; }
+    using var stt = new Aegis.Core.Stt.WhisperStt();
+    var files = args.Skip(1).SelectMany(p => Directory.Exists(p)
+        ? Directory.GetFiles(p, "*.wav").OrderBy(f => f).ToArray()
+        : new[] { p });
+    foreach (var f in files)
+    {
+        float[] s;
+        using (var r = new NAudio.Wave.WaveFileReader(f))
+        {
+            var raw = new byte[r.Length]; var read = 0; int n;
+            while (read < raw.Length && (n = r.Read(raw, read, raw.Length - read)) > 0) read += n;
+            s = Aegis.Core.Audio.Resampler.To16kMonoFloat(raw, r.WaveFormat);
+        }
+        var peak = s.Length == 0 ? 0 : s.Max(Math.Abs);
+        var rms = s.Length == 0 ? 0 : Math.Sqrt(s.Average(v => (double)v * v));
+        // Speech onset/offset: first/last 20 ms frame whose RMS clears 10% of the take's peak.
+        int frame = 320, on = -1, off = -1;
+        for (var i = 0; i + frame <= s.Length; i += frame)
+        {
+            double e = 0; for (var j = i; j < i + frame; j++) e += s[j] * s[j];
+            if (Math.Sqrt(e / frame) > peak * 0.1) { if (on < 0) on = i; off = i + frame; }
+        }
+        var (text, _) = await stt.TranscribeAsync(s);
+        Console.WriteLine($"{Path.GetFileName(f),-18} len={s.Length / 16000.0:0.00}s peak={peak:0.00} rms={rms:0.000} " +
+                          $"speech={(on < 0 ? "none" : $"{on / 16000.0:0.00}-{off / 16000.0:0.00}s")}  \"{text.Trim()}\"");
+    }
+    return;
+}
+
 // Mic diagnostic: dotnet run -- --test-mic   (records 3s through the real PTT path)
 if (args.Length >= 1 && args[0] == "--test-mic")
 {
