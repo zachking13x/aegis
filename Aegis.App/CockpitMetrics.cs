@@ -20,7 +20,11 @@ public sealed record CockpitSnapshot(
     double? WeatherTempC, string WeatherDesc,
     string NowPlaying,
     IReadOnlyList<string> ActionFeed,
-    double? WeatherHumidity = null, double? WeatherWindKph = null, double? WeatherUv = null);
+    double? WeatherHumidity = null, double? WeatherWindKph = null, double? WeatherUv = null,
+    IReadOnlyList<DriveStat>? Drives = null);
+
+/// <summary>One fixed drive's space, for a cockpit disk card. System drive is flagged (it gets the main DISK card).</summary>
+public sealed record DriveStat(string Name, double FreePct, double FreeGb, double TotalGb, bool IsSystem);
 
 /// <summary>
 /// TASK-41/42: aggregates all live sources on a throttled UI timer. Hardware/net/disk/
@@ -61,6 +65,37 @@ public sealed class CockpitMetrics
 
     public void Stop() => _timer.Stop();
 
+    /// <summary>Every ready fixed drive, system drive first — feeds one cockpit disk card each.</summary>
+    internal static List<DriveStat> FixedDrives()
+    {
+        var sys = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+        var list = new List<DriveStat>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || d.TotalSize == 0) continue;
+                list.Add(new DriveStat(d.Name.TrimEnd('\\'), 100.0 * d.AvailableFreeSpace / d.TotalSize,
+                    d.AvailableFreeSpace / 1_000_000_000.0, d.TotalSize / 1_000_000_000.0,
+                    string.Equals(d.Name, sys, StringComparison.OrdinalIgnoreCase)));
+            }
+            catch { /* a drive that vanishes mid-query just isn't listed this tick */ }
+        }
+        return list.OrderBy(x => !x.IsSystem).ThenBy(x => x.Name).ToList();
+    }
+
+    /// <summary>"C: 75 GB · D: 812 GB free" — every ready fixed drive, system drive first.</summary>
+    internal static string FixedDrivesLabel()
+    {
+        var sys = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+        var parts = DriveInfo.GetDrives()
+            .Where(d => d.DriveType == DriveType.Fixed && d.IsReady)
+            .OrderBy(d => !string.Equals(d.Name, sys, StringComparison.OrdinalIgnoreCase)).ThenBy(d => d.Name)
+            .Select(d => $"{d.Name.TrimEnd('\\')} {d.AvailableFreeSpace / 1_000_000_000.0:0} GB")
+            .ToList();
+        return parts.Count == 0 ? sys : string.Join(" · ", parts) + " free";
+    }
+
     private void Pump()
     {
         // Weather — refresh at most every 15 minutes.
@@ -75,6 +110,8 @@ public sealed class CockpitMetrics
         var r = _hw.Read();
         var (down, up) = _net.Sample();
 
+        // The gauge tracks the system drive (that's the one that runs Windows out of space); the label lists every
+        // fixed drive so a second disk (D:) is visible too — it used to only ever query C:.
         var sysRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
         double diskPct = 100;
         var diskLabel = sysRoot;
@@ -82,7 +119,7 @@ public sealed class CockpitMetrics
         {
             var drive = new DriveInfo(sysRoot);
             diskPct = 100.0 * drive.AvailableFreeSpace / drive.TotalSize;
-            diskLabel = $"{sysRoot.TrimEnd('\\')} {drive.AvailableFreeSpace / 1_000_000_000.0:0} GB free";
+            diskLabel = FixedDrivesLabel();
         }
         catch { /* drive query can fail; show 100% rather than crash the cockpit */ }
 
@@ -101,7 +138,8 @@ public sealed class CockpitMetrics
             _cachedWeather?.TempC, _cachedWeather is { } w ? $"{w.Description}, {w.City}" : "—",
             _nowPlaying,
             feed,
-            _cachedWeather?.Humidity, _cachedWeather?.WindKph, _cachedWeather?.Uv);
+            _cachedWeather?.Humidity, _cachedWeather?.WindKph, _cachedWeather?.Uv,
+            FixedDrives());
         Last = snapshot;
         Updated?.Invoke(snapshot);
     }

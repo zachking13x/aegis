@@ -66,6 +66,16 @@ public sealed class BriefingComposer(
             diskLabel = root.TrimEnd('\\');
             lines.Add($"Disk {diskLabel}: {freePct:0}% free ({d.AvailableFreeSpace / 1_000_000_000.0:0} GB)");
             if (freePct < 12) notes.Add($"disk getting tight at {freePct:0}% free");
+
+            // Every other fixed drive (e.g. D:) too — the briefing used to only ever look at the system drive.
+            foreach (var other in DriveInfo.GetDrives().Where(x => x.DriveType == DriveType.Fixed && x.IsReady
+                         && !string.Equals(x.Name, root, StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Name))
+            {
+                var pct = 100.0 * other.AvailableFreeSpace / other.TotalSize;
+                var name = other.Name.TrimEnd('\\');
+                lines.Add($"Disk {name}: {pct:0}% free ({other.AvailableFreeSpace / 1_000_000_000.0:0} GB)");
+                if (pct < 12) notes.Add($"{name} getting tight at {pct:0}% free");
+            }
         }
         catch { }
 

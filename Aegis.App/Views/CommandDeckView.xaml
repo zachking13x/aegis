@@ -58,7 +58,7 @@
                     <Ellipse x:Name="OnlineDot" Width="8" Height="8" Fill="#45D483" VerticalAlignment="Center" Margin="0,0,8,0">
                         <Ellipse.Effect><DropShadowEffect Color="#45D483" BlurRadius="8" ShadowDepth="0" Opacity="0.9" /></Ellipse.Effect>
                     </Ellipse>
-                    <TextBlock Text="Aegis online" Foreground="#8FE0AD" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <TextBlock Text="Marvin online" Foreground="#8FE0AD" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,16,0" />
                     <Border Width="1" Height="22" Background="#1D3226" Margin="0,0,6,0" />
                     <Button x:Name="BtnMin" Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Width="40" Height="36" Background="Transparent" BorderThickness="0"
                             Foreground="#93A89A" FontSize="10" Cursor="Hand" Click="OnMin" ToolTip="Minimize" />

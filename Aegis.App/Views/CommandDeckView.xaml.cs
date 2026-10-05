@@ -61,13 +61,16 @@ public partial class CommandDeckView : UserControl
     private Func<string, Task>? _submit;
     private Action? _min, _max, _close, _drag, _home;
 
-    // ---- live gauge refs (0=CPU 1=GPU 2=MEM 3=DISK 4=NET) ----
-    private readonly TextBlock[] _pct = new TextBlock[5];
-    private readonly TextBlock[] _sub = new TextBlock[5];
-    private readonly Path[] _arc = new Path[5];
-    private readonly Polyline[] _spark = new Polyline[5];
-    private readonly double[][] _hist = { new double[40], new double[40], new double[40], new double[40], new double[40] };
-    private readonly int[] _histN = new int[5];
+    // ---- live gauge refs (0=CPU 1=GPU 2=MEM 3=DISK system drive 4=DISK second drive 5=NET) ----
+    // Named slots: the network card is special-cased (no % ring, no amber, own sparkline), so its index must
+    // never be a bare literal again — inserting the second disk card would silently re-wire it.
+    private const int DiskSlot = 3, Disk2Slot = 4, NetSlot = 5, Slots = 6;
+    private readonly TextBlock[] _pct = new TextBlock[Slots];
+    private readonly TextBlock[] _sub = new TextBlock[Slots];
+    private readonly Path[] _arc = new Path[Slots];
+    private readonly Polyline[] _spark = new Polyline[Slots];
+    private readonly double[][] _hist = Enumerable.Range(0, Slots).Select(_ => new double[40]).ToArray();
+    private readonly int[] _histN = new int[Slots];
 
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
@@ -245,7 +248,7 @@ public partial class CommandDeckView : UserControl
     {
         (string label, string icon)[] cards =
         {
-            ("CPU", "▤"), ("GPU", "◪"), ("MEMORY", "▥"), ("DISK", "▧"), ("NETWORK", "⇅"),
+            ("CPU", "▤"), ("GPU", "◪"), ("MEMORY", "▥"), ("DISK", "▧"), ("DISK", "▧"), ("NETWORK", "⇅"),
         };
         for (var i = 0; i < cards.Length; i++)
             StatColumn.Children.Add(BuildGauge(i, cards[i].label, cards[i].icon));
@@ -293,10 +296,10 @@ public partial class CommandDeckView : UserControl
     }
 
     private static readonly Brush RingTrack = Frozen("#15271C");
-    private readonly Border[] _card = new Border[5];
-    private readonly TextBlock[] _label = new TextBlock[5];
-    private readonly TextBlock[] _ringSmall = new TextBlock[5];
-    private readonly Polygon[] _sparkFill = new Polygon[5];
+    private readonly Border[] _card = new Border[Slots];
+    private readonly TextBlock[] _label = new TextBlock[Slots];
+    private readonly TextBlock[] _ringSmall = new TextBlock[Slots];
+    private readonly Polygon[] _sparkFill = new Polygon[Slots];
 
     private void OnUpdated(CockpitSnapshot s)
     {
@@ -310,22 +313,34 @@ public partial class CommandDeckView : UserControl
         // MEMORY (derive total from used/load)
         double? memTotal = s.RamUsedGb is { } u && s.RamLoad is { } l && l > 1 ? u / (l / 100.0) : null;
         SetGauge(2, s.RamLoad, Pct(s.RamLoad), s.RamUsedGb is { } ru ? $"{ru:0.0} / {(memTotal ?? 0):0} GB" : "");
-        // DISK (used% = 100 - free%)
+        // DISK — one card per fixed drive: the system drive here, the first other drive (e.g. D:) in its own card.
+        var sysDrive = s.Drives?.FirstOrDefault(d => d.IsSystem);
         var used = 100 - s.DiskFreePct;
-        SetGauge(3, used, $"{used:0}%", s.DiskLabel);
+        if (sysDrive is not null) _label[DiskSlot].Text = Track($"DISK {sysDrive.Name}");
+        SetGauge(DiskSlot, used, $"{used:0}%", sysDrive is { } sd ? DriveSub(sd) : s.DiskLabel);
+        var second = s.Drives?.FirstOrDefault(d => !d.IsSystem);
+        _card[Disk2Slot].Visibility = second is null ? Visibility.Collapsed : Visibility.Visible; // no 2nd drive → no card
+        if (second is not null)
+        {
+            _label[Disk2Slot].Text = Track($"DISK {second.Name}");
+            var used2 = 100 - second.FreePct;
+            SetGauge(Disk2Slot, used2, $"{used2:0}%", DriveSub(second));
+        }
         // NETWORK (scale ring by relative throughput; label KB/s)
         var netFrac = Math.Min(100, s.DownKbps / 10.0);
-        SetGauge(4, netFrac, $"{Rate(s.DownKbps)}", $"↑ {Rate(s.UpKbps)}");
-        _pct[4].FontSize = 21; // network value is longer text
+        SetGauge(NetSlot, netFrac, $"{Rate(s.DownKbps)}", $"↑ {Rate(s.UpKbps)}");
+        _pct[NetSlot].FontSize = 21; // network value is longer text
 
-        Push(4, s.DownKbps);
+        Push(NetSlot, s.DownKbps);
     }
+
+    private static string DriveSub(DriveStat d) => $"{d.FreeGb:0} GB free"; // ring shows the %; "of 999" got clipped
 
     // Gauge-ring tween: the arc SWEEPS smoothly to each new reading instead of snapping, so the gauges feel
     // alive. Eased on a 30fps timer that stops itself once every ring has settled (no idle cost).
-    private readonly double[] _arcCur = new double[5];
-    private readonly double[] _arcTarget = new double[5];
-    private readonly bool[] _arcAmber = new bool[5];
+    private readonly double[] _arcCur = new double[Slots];
+    private readonly double[] _arcTarget = new double[Slots];
+    private readonly bool[] _arcAmber = new bool[Slots];
     private DispatcherTimer? _arcTween;
 
     private void SetGauge(int i, double? loadPct, string bigText, string sub)
@@ -335,7 +350,7 @@ public partial class CommandDeckView : UserControl
         _arcAmber[i] = frac > 0.85;
         // A load past the warning line turns its whole card amber (e.g. a nearly-full disk), not just the ring.
         // Network is excluded: fast throughput isn't a problem.
-        var warn = _arcAmber[i] && i != 4;
+        var warn = _arcAmber[i] && i != NetSlot;
         _card[i].Background = warn ? WarnBg : CardBg;
         _card[i].BorderBrush = warn ? WarnBorder : CardBorder;
         _label[i].Foreground = warn ? Amber : Dim;
@@ -349,10 +364,10 @@ public partial class CommandDeckView : UserControl
             _arc[i].Data = Arc(27, 27, 23, frac);
             _arc[i].Stroke = _arcAmber[i] ? Amber : Green;
         }
-        _ringSmall[i].Text = loadPct is { } v && i != 4 ? $"{v:0}%" : (i == 4 ? "⇅" : "");
+        _ringSmall[i].Text = loadPct is { } v && i != NetSlot ? $"{v:0}%" : (i == NetSlot ? "⇅" : "");
         _pct[i].Text = bigText;
         _sub[i].Text = sub;
-        if (i != 4) Push(i, loadPct ?? 0);
+        if (i != NetSlot) Push(i, loadPct ?? 0);
     }
 
     private DispatcherTimer NewArcTween()
@@ -361,7 +376,7 @@ public partial class CommandDeckView : UserControl
         t.Tick += (_, _) =>
         {
             var settled = true;
-            for (var i = 0; i < 5; i++)
+            for (var i = 0; i < Slots; i++)
             {
                 var d = _arcTarget[i] - _arcCur[i];
                 if (Math.Abs(d) < 0.004) _arcCur[i] = _arcTarget[i];
