@@ -32,7 +32,8 @@ public sealed class OpenUrlTool(MemoryStore memory) : ITool
         var url = Resolve(urlOrAlias.Trim());
         if (url is null) return $"I don't have a URL for '{urlOrAlias}' — give me the address or teach me the alias.";
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        return $"Opening {url}.";
+        // Name the browser so a follow-up "close it" targets the right app.
+        return DefaultBrowser.Name() is { } browser and not "your browser" ? $"Opening {url} in {browser}." : $"Opening {url}.";
     }
 
     /// <summary>Returns a navigable URL, or null if it isn't safely resolvable.</summary>

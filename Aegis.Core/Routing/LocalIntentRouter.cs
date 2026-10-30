@@ -25,19 +25,31 @@ public sealed class LocalIntentRouter
     private readonly List<Route> _routes = [];
     private readonly Random _rng = new();
     private readonly MemoryStore? _memory;
+    // The projector wall's commands ("next", "open 3", "wall to focus") — checked before every regex route so a
+    // recipe's "next" beats the media "next track". Returns null when it isn't the wall's moment.
+    private readonly Func<string, string, string?>? _wall;
 
     public LocalIntentRouter(
         AppResolver resolver, SetVolumeTool volume, MediaControlTool media, SystemStatsTool stats,
         MemoryStore? memory = null, WindowTool? window = null, Action<bool>? setDnd = null,
         OpenUrlTool? openUrl = null, Action<bool>? setCockpit = null, Action<bool>? setOverlay = null,
+        Func<bool, bool>? setWall = null,
         Func<string, string>? exitMode = null, Func<string>? handoffToPhone = null,
         Func<string, string?>? setTheme = null, Action? showSchedule = null, Action? showKnowledge = null,
         Aegis.Core.Reminders.ReminderStore? reminders = null, Aegis.Core.Tools.BedtimeSleep? bedtime = null,
         Action? showStage = null, Action<bool>? handMode = null,
         Action? summonPanel = null, Action? clearPanels = null, Action<string>? contentPanel = null,
-        Action<string>? windowAction = null, Action<bool>? showHologram = null, Action? clearHologram = null)
+        Action<string>? windowAction = null, Action<bool>? showHologram = null, Action? clearHologram = null,
+        Func<string>? enterStreamMode = null, Func<string, string, string?>? wall = null)
     {
         _memory = memory;
+        _wall = wall;
+
+        // "stream mode" / "let's stream" — deterministic setup (audio devices + Stream Command + Fortnite), so it
+        // fires instantly and never gets mistaken for launching an app called "stream". Additive/reversible only.
+        if (enterStreamMode is not null)
+            Add(@"^((go|switch|get) (in)?to |enter |start |launch |activate |turn on )?(the )?stream(ing)? mode( on)?$|^let[’']?s (stream|go live|start streaming|start (the |a )?stream)$|^time to (stream|go live)$",
+                _ => enterStreamMode());
 
         // Voice-cancel the bedtime auto-sleep countdown. Only fires WHILE a sleep is pending — otherwise it
         // returns null so "cancel"/"stop" fall through to their normal meaning.
@@ -79,9 +91,10 @@ public sealed class LocalIntentRouter
         // real cursor); "hand mode off" turns it back off. Deterministic so it never mis-routes.
         if (handMode is not null)
         {
-            Add(@"^(activate|enable|turn on|start|begin)( the)? hand ?(mode|control|cursor|tracking)$",
-                _ => { handMode(true); return "Hand mode on — make a fist over any window to grab and move it, open to drop. Say \"hand mode off\" to stop."; });
-            Add(@"^(deactivate|disable|turn off|stop|end|exit|kill)( the)? hand ?(mode|control|cursor|tracking)$",
+            // Bare "hand mode on/off" too — it reached the model, which answered "Hand mode is off" with no tool call (live 2026-10-30).
+            Add(@"^(activate|enable|turn on|start|begin)( the)? hand ?(mode|control|cursor|tracking)$|^hand ?(mode|control|cursor|tracking) on$",
+                _ => { handMode(true); return "Hand mode on."; }); // Zach knows the gestures — no spoken tutorial (2026-10-30)
+            Add(@"^(deactivate|disable|turn off|stop|end|exit|kill)( the)? hand ?(mode|control|cursor|tracking)$|^hand ?(mode|control|cursor|tracking) off$",
                 _ => { handMode(false); return "Hand mode off."; });
         }
 
@@ -211,6 +224,16 @@ public sealed class LocalIntentRouter
             Add(@"^(what('s| is) (on )?(this |the )?week('s schedule)?|what does my week look like|how('s| is) my week( look(ing)?)?|what('s| is) (on )?my week|my week( ahead)?)$",
                 _ => ScheduleHelper.AnswerWeek(memory));
 
+            // "what's on the schedule for this weekend" / "what do I have this weekend" → Sat + Sun only
+            Add(@"^(what('s| is)|whats|what do i have|what have i got)( on| going on| happening| planned)?( for)?( my| the)?( schedule| agenda| calendar)?( for| on)?( this| the)? weekend$",
+                _ => ScheduleHelper.AnswerWeekend(memory));
+
+            // "when is Jay's performance" / "when's my dentist" / "what day is band practice" → find it by name.
+            // No match → null → falls through to the brain (clock, "when is the Super Bowl" = web).
+            Add(@"^(when('s|’s| is| are| does| do)|what (time|day) (is|does|do))( my| the)? (?<what>.+?)( start| starts| begin| happen)?$",
+                m => m.Groups["what"].Value is "it" or "today" or "tomorrow" ? null
+                    : ScheduleHelper.AnswerWhen(memory, m.Groups["what"].Value));
+
             // "what (time) do I work today/tomorrow/<weekday>" → work/shift events for that day
             Add(@"^what( time)? do i work( (on|this))?" + Day + "$",
                 m => ScheduleHelper.AnswerDay(memory, DayVal(m), workOnly: true));
@@ -253,6 +276,18 @@ public sealed class LocalIntentRouter
                 setOverlay(false);
                 return Ack("Overlay off.", "HUD hidden.");
             });
+        }
+
+        // Wall mode on/off — DETERMINISTIC (the local model fabricated "Wall mode is on" without calling the tool,
+        // and the projector stayed blank). The callback returns the ACTUAL resulting state, so the ack can't lie:
+        // "on" only if a wall window really came up.
+        if (setWall is not null)
+        {
+            Add(@"^(turn on|enable|start|open|show|bring up|put up|activate)( the)? wall( mode)?$|^wall( mode)? on$|^(put|bring)( the)? wall( mode)? up$|^(turn on|enable|start)( the)? projector( wall| mode)?$", _ =>
+                setWall(true) ? Ack("Wall mode on.", "Wall's up on the projector.")
+                              : "I turned wall mode on but no projector screen came up — check the projector's on and connected.");
+            Add(@"^(turn off|disable|stop|close|hide|dismiss|take down|kill)( the)? wall( mode)?$|^wall( mode)? off$|^(turn off|disable|stop)( the)? projector( wall| mode)?$", _ =>
+                { setWall(false); return Ack("Wall mode off.", "Projector wall's down."); });
         }
 
         // TASK-40: summon/dismiss the cockpit by voice, instantly.
@@ -414,6 +449,12 @@ public sealed class LocalIntentRouter
         // before regex routes; not re-entrant (a routine's steps can't be routines).
         if (allowRoutines && _memory is not null && TryRunRoutine(normalized, out response))
             return true;
+
+        if (_wall?.Invoke(normalized, utterance) is { } wallReply)
+        {
+            response = wallReply;
+            return true;
+        }
 
         foreach (var route in _routes)
         {

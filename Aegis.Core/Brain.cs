@@ -16,9 +16,10 @@ public sealed class Brain(
     AppResolver? appResolver = null, MemoryStore? memory = null,
     LiveContext? liveContext = null, UsageLogger? usage = null,
     ConversationStore? conversation = null, Screen.ScreenSession? screenSession = null,
-    IModelClient? fallback = null)
+    IModelClient? fallback = null, Routing.IToolPicker? toolPicker = null)
 {
     private HashSet<string>? _turnLocalTools; // this turn's local tool set (null → static curated set)
+    private HashSet<string> _lastTurnTools = new(StringComparer.Ordinal); // carried into the next turn for follow-ups
 
     // ---- self-fixing loop (last-resort Claude rescue that TEACHES the local model) ----
     // The client used for the CURRENT send: normally `client`, but temporarily the Claude `fallback` for the
@@ -27,6 +28,7 @@ public sealed class Brain(
     private IModelClient Send => _sendOverride ?? client;
     private int _turnStartCount;          // _messages count right after the user turn — the rescue rollback point
     private int _turnToolOk, _turnToolErr; // this turn's tool outcomes → failure detection
+    private int _turnToolBounced;          // local calls the guard rejected before running (still a struggle signal)
     private readonly List<string> _turnToolNames = new(); // tools the current loop invoked (for learning the path)
 
     /// <summary>Fires after every tool call (name, input, isError) — the chat turns the ones that changed
@@ -91,11 +93,21 @@ public sealed class Brain(
         await SelectLocalToolsAsync(utterance, ct);
 
         string? finalText = null;
+        var nudged = false;
         for (var hop = 0; hop < HopBudget(); hop++)
         {
             var resp = await client.SendAsync(BuildRequest(stream: false), ct);
             if (await AdvanceLoopAsync(resp)) continue;
             finalText = ExtractText(resp);
+            // Local guard, once per turn: "Got it, added!" with no tool behind it, or a live-data question answered
+            // from stale history → push the model to actually call the tool.
+            if (!nudged && LocalNudge(utterance, finalText) is { } nudge)
+            {
+                nudged = true;
+                _messages.Add(new Msg("user", nudge, false));
+                finalText = null;
+                continue;
+            }
             break;
         }
         var spiraled = finalText is null;
@@ -117,6 +129,15 @@ public sealed class Brain(
     public async IAsyncEnumerable<string> ConverseStreamAsync(
         string utterance, [EnumeratorCancellation] CancellationToken ct = default)
     {
+        // Local brain: run the GUARDED loop (validator + fake-completion nudge + Claude rescue) and hand back the
+        // final reply. Streaming would speak "Done!" before we could check a tool actually ran; replies are 1–2
+        // sentences, so the wait is ~a second, and the sentence chunker still splits it for TTS.
+        if (client.IsLocal)
+        {
+            yield return await ConverseAsync(utterance, ct);
+            yield break;
+        }
+
         TrimHistory();
         _messages.Add(new Msg("user", BuildUserTurn(utterance), IsPlainUserText: true));
         BeginTurn();
@@ -186,6 +207,14 @@ public sealed class Brain(
             if (block.TryGetProperty("name", out var nameEl) && block.TryGetProperty("input", out var inputEl))
             {
                 toolName = nameEl.GetString();
+                // Local guard: a malformed call (missing input, made-up action, unknown tool) goes back to the
+                // model with the exact fix and does NOT run. Not counted as a tool error — it never executed.
+                if (Send.IsLocal && LocalCallProblem(toolName!, inputEl) is { } problem)
+                {
+                    results.Add(new { type = "tool_result", tool_use_id = id, content = problem, is_error = true });
+                    _turnToolBounced++;
+                    continue;
+                }
                 (result, isError) = await tools.ExecuteAsync(toolName!, inputEl);
                 ToolExecuted?.Invoke(toolName!, inputEl, isError);
             }
@@ -209,17 +238,19 @@ public sealed class Brain(
     // Reset per-turn state used by the self-fixing loop. Called after the user turn is appended.
     private void BeginTurn()
     {
+        _lastTurnTools = new HashSet<string>(_turnToolNames, StringComparer.Ordinal); // before the per-turn reset
         _sendOverride = null;
         _turnStartCount = _messages.Count;
         _turnToolOk = 0;
         _turnToolErr = 0;
+        _turnToolBounced = 0;
         _turnToolNames.Clear();
     }
 
     // A turn "struggled" (worth a rescue / issue log) when it spiralled OR it tried tools and EVERY one
     // errored with nothing succeeding. A normal clarifying question (no tools) is NOT a failure — so a
     // rescue never fires on a legitimate "which one did you mean?".
-    private bool TurnStruggled(bool spiraled) => spiraled || (_turnToolErr > 0 && _turnToolOk == 0);
+    private bool TurnStruggled(bool spiraled) => spiraled || (_turnToolErr + _turnToolBounced > 0 && _turnToolOk == 0);
 
     // Last-resort Claude rescue. Only when a LOCAL brain failed, a Claude fallback exists, and we're not over
     // budget. Rolls the failed local attempt out of history, re-runs the SAME request on Claude, and — on
@@ -288,10 +319,72 @@ public sealed class Brain(
         model = AnthropicClient.Model,
         max_tokens = guard.MaxTokens,
         stream,
-        system = BuildSystemBlocks(),
+        system = Send.IsLocal ? BuildLocalSystemBlocks() : BuildSystemBlocks(),
         tools = BuildTools(),
-        messages = _messages.Select(m => new { role = m.Role, content = m.Content }).ToArray(),
+        messages = (Send.IsLocal ? LocalWindow(_messages) : _messages)
+            .Select(m => new { role = m.Role, content = m.Content }).ToArray(),
     };
+
+    // ---- local brain (layers 2–3): slim prompt, short memory, guarded calls ----
+
+    // A local model gets the last few exchanges, not 40 messages: every extra token is latency, and a long tail is
+    // what made it "fixate" on an old task in Sept. Cut only at a plain user turn so tool_use/tool_result pairs stay
+    // intact (an orphaned tool_result is rejected).
+    private const int LocalHistory = 10;
+    internal static IReadOnlyList<T> LocalWindowOf<T>(IReadOnlyList<T> all, Func<T, bool> isUserText, int max = LocalHistory)
+    {
+        if (all.Count <= max) return all;
+        var start = all.Count - max;
+        while (start < all.Count && !isUserText(all[start])) start++;
+        if (start >= all.Count) // the whole window is one tool-heavy turn — keep from its user message
+        {
+            start = all.Count - 1;
+            while (start > 0 && !isUserText(all[start])) start--;
+        }
+        return all.Skip(start).ToList();
+    }
+    private static IReadOnlyList<Msg> LocalWindow(List<Msg> all) => LocalWindowOf(all, m => m.IsPlainUserText);
+
+    private object[] BuildLocalSystemBlocks()
+    {
+        var offered = OfferedLocalTools();
+        var text = new System.Text.StringBuilder(LocalPrompt.Build(offered));
+        // The installed-app list is long; only a launch/close turn needs it.
+        if (appResolver is not null && offered.Overlaps(["launch_app", "close_app", "restart_app"]))
+            text.Append("\nINSTALLED APPS (launch_app's 'app' must be one of these): ").Append(string.Join(", ", appResolver.AppNames)).Append('\n');
+        if (MemoryBlock() is { } mem) text.Append('\n').Append(mem);
+        return [new Dictionary<string, object?> { ["type"] = "text", ["text"] = text.ToString() }];
+    }
+
+    private HashSet<string> OfferedLocalTools() =>
+        tools.All.Select(t => t.Name).Where((_turnLocalTools ?? LocalTools).Contains).ToHashSet(StringComparer.Ordinal);
+
+    private string? LocalCallProblem(string name, JsonElement input)
+    {
+        var tool = tools.All.FirstOrDefault(t => t.Name == name);
+        if (tool is null)
+            return $"There's no tool called '{name}'. Your tools this turn: {string.Join(", ", OfferedLocalTools())}. Use one of those, or tell Zach you can't do it yet.";
+        return Routing.LocalGuard.Validate(tool, input);
+    }
+
+    // Only a LOCAL turn that ran NO tool and was an actionable request (trigger phrases hit) can be nudged — so
+    // "thanks" → "anytime" is never mistaken for a dodge. Live-data first (its message names the exact tool), then
+    // a claimed completion.
+    private string? LocalNudge(string utterance, string reply)
+    {
+        if (!Send.IsLocal || _turnToolOk + _turnToolErr + _turnToolBounced != 0 || _turnLocalTools is not { Count: > 0 })
+            return null;
+        // A shrug at an outside-world question when it could have searched — checked even without a trigger hit,
+        // since "do you know X" phrasings are endless.
+        if (_turnLocalTools.Contains("web_search") && Routing.LocalGuard.ShouldHaveSearched(utterance, reply))
+            return Routing.LocalGuard.SearchNudge;
+        var hits = Routing.ToolTriggers.Hits(utterance);
+        if (hits.Count == 0) return null;
+        var live = hits.Where(h => Routing.LocalGuard.LiveDataTools.Contains(h.Key) && _turnLocalTools.Contains(h.Key))
+            .OrderByDescending(h => h.Value).Select(h => h.Key).FirstOrDefault();
+        if (live is not null) return Routing.LocalGuard.StaleAnswerNudge(live);
+        return Routing.LocalGuard.ClaimsAction(reply) ? Routing.LocalGuard.FakeCompletionNudge : null;
+    }
 
     private object[] BuildSystemBlocks()
     {
@@ -368,6 +461,7 @@ public sealed class Brain(
     {
         ["launch_app"] = "Open/launch an installed app or program by name.",
         ["open_url"] = "Open a website or URL in the browser.",
+        ["web_search"] = "Search the web and READ the results, to ANSWER a question you don't know for sure (times, hours, news, local events, facts). open=true also opens the best page on screen.",
         ["close_app"] = "Close a running app by name.",
         ["set_volume"] = "Set the system volume level (0-100) or mute.",
         ["media_control"] = "Play, pause, or skip media playback on the PC.",
@@ -432,7 +526,7 @@ public sealed class Brain(
     // The reliable everyday core (~18) — the retriever normally supplies this turn's set from ALL tools instead.
     private static readonly HashSet<string> LocalTools = new(StringComparer.Ordinal)
     {
-        "launch_app", "open_url", "close_app", "media_control", "get_weather", "manage_schedule",
+        "launch_app", "open_url", "web_search", "close_app", "media_control", "get_weather", "manage_schedule",
         "set_reminder", "list_reminders", "set_timer", "manage_list", "manage_notes", "manage_contacts",
         "find_file", "remember_preference", "recall", "remember_skill", "recall_skill", "recall_conversation",
     };
@@ -446,6 +540,7 @@ public sealed class Brain(
         foreach (var tool in tools.All)
         {
             if (local && !allow!.Contains(tool.Name)) continue; // keep a local model focused
+            if (!local && tool.Name == "web_search") continue;  // Claude gets the server tool below (same name)
             var description = local ? ShortDesc(tool) : tool.Description; // crisp for local, full for Claude
             list.Add(new { name = tool.Name, description, input_schema = tool.InputSchema });
         }
@@ -455,12 +550,21 @@ public sealed class Brain(
         return [.. list];
     }
 
-    // The Ollama-embedding RAG router was removed with the local brain. A local client (only the fake ones in
-    // tests now) falls back to the static curated set in BuildTools; Claude (IsLocal == false) gets every tool.
-    private Task SelectLocalToolsAsync(string utterance, CancellationToken ct)
+    // Local brain, layer 1: the picker chooses this turn's tools. The previous turn's tools ride along so a
+    // follow-up ("move it to 5", "yes, do it") can still reach the tool the conversation is about. No picker (or
+    // a picker failure) → the static curated set in BuildTools. Claude (IsLocal == false) always gets every tool.
+    private async Task SelectLocalToolsAsync(string utterance, CancellationToken ct)
     {
         _turnLocalTools = null;
-        return Task.CompletedTask;
+        if (!client.IsLocal || toolPicker is null) return;
+        try
+        {
+            var picked = await toolPicker.PickAsync(utterance, tools.All, ct);
+            _turnLocalTools = new HashSet<string>(picked, StringComparer.Ordinal);
+            _turnLocalTools.UnionWith(_lastTurnTools);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { _turnLocalTools = null; } // degrade to the curated set — never fail the turn over picking
     }
 
     // A crisp description for a local model: the hand-tuned one-liner if we have it, else the tool's first

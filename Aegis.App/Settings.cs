@@ -7,6 +7,13 @@ namespace Aegis.App;
 public sealed class Settings
 {
     public string AssistantName { get; set; } = "Marvin";   // what the assistant calls itself and answers to
+    // Brain: "local" (Ollama, free — the default since 2026-10-26) or "claude" (API credits). With "local", Claude
+    // is still the last-resort rescue for a turn the local model fumbles, whenever credits exist.
+    public string Brain { get; set; } = "local";
+    public string LocalModel { get; set; } = "qwen3:14b";           // picked by the eval harness: 93% / 0 fakes / ~2s / fits 16GB VRAM
+    public string LocalVisionModel { get; set; } = "qwen3-vl:4b-instruct"; // eyes: small enough to stay loaded BESIDE the brain; the -instruct build (plain 4b ignores think:false and reasons for ~10s per look)
+    public int LocalContextTokens { get; set; } = 8192;            // prompts avg ~2.2k tokens; 8k frees ~1.5GB VRAM so vision fits alongside
+    public string OllamaUrl { get; set; } = Aegis.Core.Api.OllamaUrl.Default; // 127.0.0.1, never "localhost" (IPv6-first = +2s/connection)
     public string? MicDeviceId { get; set; }
     public string? OutputDeviceId { get; set; } // speaker/output Marvin talks through; null = system default
     public bool AllowLanAccess { get; set; } // also serve the phone remote on the home Wi-Fi (token still required)
@@ -28,6 +35,9 @@ public sealed class Settings
     public string? WallMonitor { get; set; }                // Wave B wall mode: the projector's display slot (\.DISPLAYn); null = first non-primary
     public string? WallMonitorId { get; set; }              // ...and its hardware id, which survives replugging (preferred)
     public bool WallModeEnabled { get; set; }               // restore the projector wall HUD on startup
+    public bool ConversationMode { get; set; } = true;      // keep listening after each spoken reply (no wake word for follow-ups)
+    public bool WallPresence { get; set; }                 // the wall's camera watches for "someone's here" (off by default — it's a camera)
+    public bool WallHands { get; set; }                     // point at the wall: hand ring + dwell-to-pick numbered items
     public Aegis.Core.Gestures.GestureCalibration? HandCalibrationLeft { get; set; }  // per-hand hand-control fit
     public Aegis.Core.Gestures.GestureCalibration? HandCalibrationRight { get; set; }
     public string VoiceEngine { get; set; } = "Windows";    // TASK-V1: "Windows" | "ElevenLabs"

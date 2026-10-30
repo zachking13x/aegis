@@ -19,7 +19,7 @@ namespace Aegis.App;
 /// </summary>
 public partial class CockpitWindow : Window
 {
-    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Settings, Weather }
+    private enum View { Dashboard, Chat, Diagnostics, Voice, Schedule, Knowledge, Files, Settings, Weather, Wall }
 
     private static readonly Color Cyan = Color.FromRgb(0x00, 0xD4, 0xFF);
     private static readonly Color Amber = Color.FromRgb(0xFF, 0xB0, 0x20);
@@ -118,6 +118,7 @@ public partial class CockpitWindow : Window
         FilesPanel.Bind(services.FileIndex);                            // file search + recent files
         WeatherPanel.Bind(services.Cockpit);                            // the week's forecast (deck Environment card)
         DeckPanel.OpenWeather = () => ShowView(View.Weather);
+        WallPanel.Bind(services, app.SearchSceneryAsync);  // (query, rank) — previews skip the brightness ranking              // the projector picker (scenes, ambient, favorites)
         // Command Deck (home surface) — live data + its own nav/top bar drive the cockpit's ShowView/window ops.
         DeckPanel.Bind(services.Cockpit, services.Controller, services.Memory, services.Conversation, settings,
             text => services.Controller.SubmitTextAsync(text),
@@ -132,6 +133,7 @@ public partial class CockpitWindow : Window
             maximizeToggle: () => Monitors.FillWindowWorkArea(this), // fill the screen but leave the taskbar visible
             close: Hide,
             drag: DragDeck);
+        DeckPanel.AddNavAction("wall", () => ShowView(View.Wall));
         OverlayToggle.Visibility = System.Windows.Visibility.Collapsed; // HUD orb retired — hide its toggle
 
         // TASK-F2: drive the core from the voice state machine (events fire on worker threads).
@@ -168,6 +170,9 @@ public partial class CockpitWindow : Window
 
     /// <summary>Bring the "what Marvin knows about you" tab up.</summary>
     public void ShowKnowledge() => ShowView(View.Knowledge);
+
+    /// <summary>Bring the Wall picker up ("open the wall picker").</summary>
+    public void ShowWallPicker() => ShowView(View.Wall);
 
     /// <summary>Re-render the knowledge tab if it's the one showing (e.g. after an undo elsewhere).</summary>
     public void RefreshKnowledgeIfVisible() { if (_current == View.Knowledge) KnowledgePanel.Refresh(); }
@@ -211,6 +216,7 @@ public partial class CockpitWindow : Window
         FilesPanel.Visibility = view == View.Files ? Visibility.Visible : Visibility.Collapsed;
         WeatherPanel.Visibility = view == View.Weather ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = view == View.Settings ? Visibility.Visible : Visibility.Collapsed;
+        WallPanel.Visibility = view == View.Wall ? Visibility.Visible : Visibility.Collapsed;
 
         if (view == View.Diagnostics) DiagPanel.Refresh();
         if (view == View.Schedule) SchedulePanel.Refresh(); // always show the latest events
@@ -227,7 +233,7 @@ public partial class CockpitWindow : Window
         DeckPanel.SetActiveNav(view switch
         {
             View.Chat => "chat", View.Schedule => "calendar", View.Knowledge => "knowledge",
-            View.Files => "files", View.Voice => "voice", View.Settings => "settings", _ => "home",
+            View.Files => "files", View.Voice => "voice", View.Settings => "settings", View.Wall => "wall", _ => "home",
         });
 
         // nav highlight

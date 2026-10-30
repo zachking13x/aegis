@@ -11,8 +11,11 @@ namespace Aegis.Core.Confirm;
 /// </summary>
 public sealed class ConfirmationGate(
     MemoryStore memory,
-    Func<ActionPayload, CancellationToken, Task<ConfirmOutcome>>? desktopPrompt = null)
+    Func<ActionPayload, CancellationToken, Task<ConfirmOutcome>>? desktopPrompt = null,
+    VoiceApproval? voice = null)
 {
+    public VoiceApproval? Voice => voice;
+
     public async Task<ConfirmOutcome> ConfirmAsync(ActionPayload payload, CancellationToken ct = default)
     {
         var remote = RemoteGuard.Current;
@@ -65,6 +68,24 @@ public sealed class ConfirmationGate(
     public async Task<(bool Approved, string Message, ApprovalToken? Token)> RequireAsync(
         ActionPayload payload, CancellationToken ct = default)
     {
+        // Desk VOICE turn: ask out loud, approve on his spoken yes (see VoiceApproval for why that's still a gate).
+        if (RemoteGuard.Current is null && voice is not null)
+        {
+            if (voice.TryConsume(payload, DateTime.UtcNow))
+            {
+                memory.LogAction($"confirm:{payload.Kind}:voice", payload.Hash(), ok: true);
+                return (true, "", Mint(payload));
+            }
+            if (VoiceTurn.IsVoice)
+            {
+                voice.Ask(payload, DateTime.UtcNow);
+                return (false, $"CONFIRM_BY_VOICE: {payload.Title}. Nothing has happened yet. Ask Zach OUT LOUD in a few " +
+                               "words and END your reply with that question (e.g. \"" + payload.Title + " — okay?\"); the mic " +
+                               "opens for his answer. If he says yes, CALL THIS TOOL AGAIN with identical input — that " +
+                               "second call performs it. If he says no, drop it.", null);
+            }
+        }
+
         var outcome = await ConfirmAsync(payload, ct);
         if (outcome.Approved) return (true, "", outcome.Token);
         // The remote confirm tap re-sends the SAME turn with confirmed=true, so the model has to call this tool

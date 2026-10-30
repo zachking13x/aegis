@@ -4,11 +4,18 @@
     <ProjectReference Include="..\Aegis.Core\Aegis.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="eval\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- Dev/test harness only: roll forward so it runs even while this machine is mid .NET 8→10 transition
+         (the net8 apphost probe intermittently sees only the .NET 10 runtime). Not a shipped artifact. -->
+    <RollForward>LatestMajor</RollForward>
   </PropertyGroup>
 
 </Project>

@@ -101,6 +101,7 @@ public sealed class ConversationController : IDisposable
         catch { /* a TTS hiccup shouldn't strand the boot flow */ }
         finally { _tts.SpeakingStarted -= OnSpeakingStartedNoop; SetState(AssistantState.Idle); }
         _pendingFollowUp = true; // the question ends with '?'; open the mic for the answer
+        _softFollowUp = false;
         MaybeBeginFollowUp();
     }
 
@@ -110,8 +111,36 @@ public sealed class ConversationController : IDisposable
     // produced it — so a local-router ack (e.g. launch disambiguation "which Xbox app?") arms
     // the follow-up mic exactly like a brain reply does. Voice-only, never in DND. The phone
     // path deliberately never calls this, so a remote turn can't open the desk mic.
-    private void ArmFollowUpIfQuestion(string spoken) =>
-        _pendingFollowUp = SpeakEnabled && !IsDnd && EndsWithQuestion(spoken);
+    // Conversation mode: after a VOICE reply the mic stays open briefly even when Marvin didn't ask anything, so a
+    // back-and-forth doesn't need "Hey Marvin" before every line. Typed turns only open it for an actual question.
+    private void ArmFollowUpIfQuestion(string spoken, bool voice = false)
+    {
+        var question = EndsWithQuestion(spoken);
+        _pendingFollowUp = SpeakEnabled && !IsDnd && (question || (voice && ConversationMode));
+        _softFollowUp = !question;
+    }
+
+    /// <summary>Keep listening after every spoken reply (no wake word for follow-ups). On by default.</summary>
+    public bool ConversationMode { get; set; } = true;
+
+    /// <summary>Every desk turn's words (voice or typed — never the phone), so a pending spoken approval can hear "yes".</summary>
+    public Action<string>? DeskUtterance { get; set; }
+
+    private bool _softFollowUp;      // the open mic is conversation mode, not an answer to a question
+    private bool _captureSoft;       // the capture in flight came from a soft follow-up window
+    private static readonly TimeSpan SoftFollowUpGrace = TimeSpan.FromSeconds(5);
+
+    /// <summary>What an open mic hears when nobody's really talking to it: Whisper's classic silence hallucinations and
+    /// conversation-closers. Dropped (no turn, no re-arm) only in a soft follow-up window — so the conversation ends
+    /// quietly instead of Marvin answering the room's background noise forever.</summary>
+    internal static bool IsIdleChatter(string text)
+    {
+        var t = text.Trim().TrimEnd('.', '!', '?', ',').Trim().ToLowerInvariant();
+        return t.Length < 2 || t is "you" or "thank you" or "thanks" or "thank you so much" or "thanks for watching"
+            or "thank you for watching" or "bye" or "mm" or "mhm" or "hmm" or "uh" or "um"
+            or "that's all" or "that's it" or "never mind" or "nevermind" or "stop listening" or "all good" or "cool"
+            or "nice" or "got it" or "perfect" or "great" or "awesome" or "sounds good";
+    }
 
     // TASK-F4 conversational follow-up: after Marvin asks a question, open the mic for the
     // reply with NO wake word/PTT — but time-boxed and never while it's still speaking.
@@ -299,6 +328,7 @@ public sealed class ConversationController : IDisposable
         _wakeWordWantsMic = false;
         if (_wakeWord is not null)
         {
+            Activation.WakeDiag.Log("wake listener stopped");
             _wakeWord.WakeDetected -= OnWakeDetected;
             _wakeWord.Dispose();
             _wakeWord = null;
@@ -434,6 +464,15 @@ public sealed class ConversationController : IDisposable
             return;
         }
 
+        var soft = _captureSoft;
+        _captureSoft = false;
+        if (soft && IsIdleChatter(text))
+        {
+            StatusLine?.Invoke($"heard \"{text.Trim()}\" — taking that as the end of the conversation");
+            SetState(AssistantState.Idle);
+            return;
+        }
+
         NoteWakeOutcome(usable: true); // wake produced a real command
         Heard?.Invoke(text); // show what it THINKS you said before acting on it
         await RunTurnAsync(text, sttMs);
@@ -442,6 +481,9 @@ public sealed class ConversationController : IDisposable
     private async Task RunTurnAsync(string text, long? sttMs)
     {
         var userText = text; // the user's actual words, before any startup-offer rewrite — for the transcript
+        // A spoken turn: gated actions ask out loud and take a spoken yes (VoiceApproval) instead of a screen card.
+        using var voiceScope = sttMs is not null ? Confirm.VoiceTurn.Begin() : null;
+        DeskUtterance?.Invoke(text);  // may be the "yes" to a question the gate just asked
         _screenSession?.End(); // a new turn ends any leftover autonomous screen task (re-approved tasks reopen)
         _turnCts = new CancellationTokenSource();
         var ct = _turnCts.Token;
@@ -503,7 +545,7 @@ public sealed class ConversationController : IDisposable
                 }
                 // A router ack can be a question too (disambiguation) — arm the follow-up mic
                 // the same way the brain path does, so it doesn't ask and then go deaf.
-                ArmFollowUpIfQuestion(ack);
+                ArmFollowUpIfQuestion(ack, voice: sttMs is not null);
                 LastReply = ack;
                 _conversation?.Append("user", userText);   // persist so Marvin remembers across restarts
                 _conversation?.Append("assistant", ack);
@@ -574,7 +616,7 @@ public sealed class ConversationController : IDisposable
                 firstAudioMs >= 0 ? firstAudioMs : null, turnWatch.ElapsedMilliseconds, ok: true);
             // TASK-F4: if Marvin just asked the user something (voice context), auto-listen for
             // the reply after it finishes speaking. Same rule as the router path above.
-            ArmFollowUpIfQuestion(reply.ToString());
+            ArmFollowUpIfQuestion(reply.ToString(), voice: sttMs is not null);
             LastReply = reply.ToString();
             _conversation?.Append("user", userText);       // persist the exchange (cross-restart memory)
             _conversation?.Append("assistant", reply.ToString());
@@ -688,7 +730,8 @@ public sealed class ConversationController : IDisposable
             _lastLoudTimestamp = _captureStartTimestamp;
             _followUpListen = true;
             _hasSpoken = false;
-            _speechGrace = FollowUpGrace;
+            _speechGrace = _softFollowUp ? SoftFollowUpGrace : FollowUpGrace;
+            _captureSoft = _softFollowUp;
             _captureFromWake = false;
             SetState(AssistantState.Listening);
         }

@@ -87,19 +87,49 @@ will hide committed writes and make it look like nothing saved).
 
 ---
 
-## The brain (Claude only)
+## The brain (local-first since 2026-10-26, Claude as backup)
 - `IModelClient` (`Aegis.Core/Api/IModelClient.cs`) is the LLM seam: `Label`, `IsLocal`, `SendAsync`,
-  `SendStreamingAsync`. The only implementation AEGIS runs on is `AnthropicClient` (Claude).
-- `SwitchableModelClient` holds the active client (always Claude now). The old tray "Brain" toggle, the
-  `Settings.Brain`/`Ollama*` keys, and the local-model auto-start were removed — there is nothing to switch to.
-- **The local Ollama backend was removed** (Sept 2026): the local 14B kept flubbing basic tasks day-to-day, so
-  Zach asked to run on Claude only. Deleted: `OllamaClient`, `OllamaRoutingClient`, `OllamaVisionClient`,
-  `OllamaEmbedder`, `ToolRetriever` (the RAG tool-router — only needed to keep a small model focused). Claude
-  gets **all** tools, so there's no per-turn tool curation to maintain anymore. (`Brain.LocalDescriptions` /
-  the static `LocalTools` set survive only to feed the fake-local self-fixing-loop unit tests; inert at runtime.)
-- Visuals (cockpit/HUD/pill) are pure WPF — they never use any LLM.
-- The **`ccr code`** local-coding setup above is a *developer* convenience (editing this repo on a local model)
-  and is unrelated to the AEGIS runtime brain — it was left untouched.
+  `SendStreamingAsync`. Two implementations: `AnthropicClient` (Claude) and `OllamaClient` (local).
+- **Default is LOCAL** (`Settings.Brain = "local"`): free, runs on Ollama. Claude needs API credits and Zach ran
+  out — so the local path must work *on its own*, with Claude only as a last-resort rescue when credits exist.
+- **Why local is hard, and the layered answer** (a 9–14B model drowns in all 97 tools — Sept 2026 proof: it
+  mis-picked tools, invented file paths, faked "done"). The layers, all in `Aegis.Core`:
+  - **Layer 1 — tool picker** (`Routing/IToolPicker`, `ToolTriggers`, `ToolPickers.HybridToolPicker`): per turn,
+    hand-written trigger regexes (guaranteed) + `OllamaEmbedder` cosine similarity rank the tools; the Brain
+    sends only the top ~8. `Brain.SelectLocalToolsAsync` also unions in the *previous* turn's tools (follow-ups).
+  - **Layer 2 — slim prompt** (`LocalPrompt.cs`): short core + one **rule card per picked tool**, NOT the
+    ~27k-char `Personality.SystemPrompt`. `Brain.BuildLocalSystemBlocks`. **When you change a rule in
+    `Personality.cs`, change its card in `LocalPrompt.cs` too.** History is a 10-msg window (`Brain.LocalWindow`).
+  - **Layer 3 — guard** (`Routing/LocalGuard`): `Brain` validates each local call against the tool's schema and
+    bounces a bad one back *before* it runs; a claim-of-done with no tool call gets one nudge to actually call it.
+  - **Rescue**: `Brain(fallback: _anthropic)` retries a fumbled local turn on Claude *iff credits* (the old
+    self-fixing loop, now live again). Claude turns ignore the picker/guard and get the full toolset + full prompt.
+  - **Web search**: Claude's `web_search` is a SERVER tool a local model can't call, so the local brain has its own
+    client tool with the same name (`Tools/WebSearchTool`, DuckDuckGo HTML + top-page excerpts, untrusted-wrapped).
+    `Brain.BuildTools` skips the client one on Claude turns (duplicate name). `LocalGuard.ShouldHaveSearched` nudges
+    an "I don't know" shrug into a search. Any new Anthropic server tool needs the same local twin or local loses it.
+  - **Vision stays local**: `OllamaVisionClient` (`qwen3-vl:4b-instruct`, explicit num_ctx 6144 + num_predict 300) backs `look_at_screen`/screen agent when local;
+    `AegisServices.ActiveVision()` follows the active brain.
+  - **Models (picked by the eval, 2026-10-26)**: brain `qwen3:14b` @ 8k ctx (~10GB) + eyes `qwen3-vl:4b-instruct` (~4GB) +
+    `nomic-embed-text` all fit RESIDENT on the 16GB card (~15.7/16.3GB). Vision MUST pass num_ctx — the box has
+    OLLAMA_CONTEXT_LENGTH=32768 set, which otherwise blows the budget. Use `-instruct` VL tags (plain ones think). Don't raise ctx or swap in a bigger vision model without
+    re-checking `ollama ps` — if they don't co-reside, every screen look costs a ~70s model swap.
+  - **Stale-answer guard**: `LocalGuard.LiveDataTools` — a live-data question (screen/list/weather/…) answered with
+    no tool call gets one nudge to call the tool (the model re-reads old answers from seeded history otherwise).
+- **Startup/reboot**: `App.EnsureOllamaRunning` runs `ollama.exe serve` via **ShellExecute** (not the tray GUI —
+  it doesn't reliably bind the port when started programmatically) and polls; then `AegisServices.WarmUpLocalBrain`
+  pre-loads the model + picker embeddings. **Always 127.0.0.1, never `localhost`** (`Api/OllamaUrl.Normalize`):
+  Windows resolves localhost to IPv6 first and Ollama is IPv4-only → +2s per new connection and failing 1s polls.
+- **Switch live**: `AegisServices.UseBrain("local"|"claude")`, surfaced at Settings → Data → **Brain**. Ollama is
+  auto-started on boot (`App.EnsureOllamaRunning`). Keys: `Settings.LocalModel` / `LocalVisionModel` / `OllamaUrl`.
+- **Eval harness (pick the model by NUMBERS, not blogs)**: `dotnet run --project Aegis.Console -- --eval-local
+  <model> --tools picker|core|all [--limit N] [--only cat]`. It runs the REAL Brain against an Ollama model over
+  `Aegis.Console/eval/local-eval.jsonl` (~245 real commands) with DRY-RUN tools built from `tool-catalog.json`
+  (written to AegisData at every app startup by `ToolCatalog.cs`), on a throwaway copy of `memory.db`. Scores the
+  first tool + args, flags FAKE COMPLETION, reports accuracy/latency/prompt-size by category. `--tools core` is
+  the September baseline (the config that failed).
+- Visuals (cockpit/HUD/pill) are pure WPF — never any LLM.
+- The **`ccr code`** local-coding setup above is a *developer* convenience and is unrelated to the runtime brain.
 
 ## The self-fixing loop ("Claude rescue") — now dormant
 In `Brain.cs`: each turn tracks tool outcomes and a turn "struggled" if it **spiralled** (hit the hop cap) OR
@@ -114,7 +144,11 @@ is ever wired back in. A normal clarifying question is NOT a struggle.
 
 ## Security spine (non-negotiable — never weaken)
 - **ConfirmationGate** (`Aegis.Core/Confirm/`): every destructive/outward action (write/delete/move, install,
-  send, TV, screen-commit) passes through it. Deny-by-default. On the phone it becomes a confirm tap.
+  send, TV, screen-commit) passes through it. Deny-by-default. On the phone it becomes a confirm tap. On a desk
+  VOICE turn (`VoiceTurn`) `RequireAsync` returns `CONFIRM_BY_VOICE` and the brain asks aloud; Zach's next utterance
+  "yes" approves exactly that payload hash, once, within 2 min (`VoiceApproval`). Typed desk turns keep the card.
+  One-off REVERSIBLE screen actions (plain click/type/scroll/focus) run without a gate unless the screen shows
+  instruction-like text — irreversible ones always gate.
 - **Deny-by-default file ops**: `FileActions` requires an `ApprovalToken` minted only by the gate — a new
   destructive tool that skips the gate won't compile. `PathGuard` blocks protected locations even with a
   token.

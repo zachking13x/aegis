@@ -37,6 +37,8 @@ public sealed class StageWindow : Window
     public Action<bool>? HoloGrab;
     public Action<double, double>? HoloRotate;
     public Action<double>? HoloScaleTo;
+    public Func<nint, bool>? FlingToWall;   // hand-throw a grabbed window onto the projector (false = no wall up)
+    public Func<int>? WallSide;             // -1/+1 = which side of the main screen the projector is on, 0 = none
     private bool _holoGrab;
     private double _holoScale = 1, _holoScaleBase = 1;
 
@@ -142,7 +144,8 @@ public sealed class StageWindow : Window
                 }
                 else // open hand: on the release edge, a fast flick snaps the window
                 {
-                    if (_grabHwnd != 0 && IsWindow(_grabHwnd) && Math.Abs(_flickVX) + Math.Abs(_flickVY) > SnapSpeed)
+                    if (_grabHwnd != 0 && IsWindow(_grabHwnd) && TryFlingToWall(_grabHwnd, _flickVX, _flickVY)) { }
+                    else if (_grabHwnd != 0 && IsWindow(_grabHwnd) && Math.Abs(_flickVX) + Math.Abs(_flickVY) > SnapSpeed)
                         SnapWindow(_grabHwnd, _flickVX, _flickVY);
                     if (_holoGrab) { _holoGrab = false; HoloGrab?.Invoke(false); } // resume the idle spin
                     _grabHwnd = 0; _hasPrev = false; _resizing = false; _overlay?.EndPanelGrab();
@@ -196,6 +199,21 @@ public sealed class StageWindow : Window
         var nx = _grabWinX + (pt.X - _grabHandX);
         var ny = _grabWinY + (pt.Y - _grabHandY);
         SetWindowPos(_grabHwnd, 0, nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // Throw it at the projector: a HARD sideways fling toward the wall's side (~2.5× a snap flick), or a window
+    // already dragged past the main screen's edge on that side. A normal flick still snaps to a half.
+    private bool TryFlingToWall(nint hwnd, int vx, int vy)
+    {
+        var side = WallSide?.Invoke() ?? 0;
+        if (FlingToWall is null || side == 0) return false;
+        var wa = System.Windows.Forms.Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        double nvx = (double)vx / Math.Max(1, wa.Width), nvy = (double)vy / Math.Max(1, wa.Height);
+        var hard = nvx * side >= 0.035 && Math.Abs(nvx) > Math.Abs(nvy) * 1.5;
+        var pastEdge = GetWindowRect(hwnd, out var r) && (side > 0 ? (r.Left + r.Right) / 2 > wa.Right : (r.Left + r.Right) / 2 < wa.Left);
+        if (!hard && !pastEdge) return false;
+        Log($"fling to wall 0x{hwnd:X} nvx={nvx:0.000} pastEdge={pastEdge}");
+        return FlingToWall(hwnd);
     }
 
     // Flick a grabbed window: left/right → snap that half, up → maximize, down → minimize.

@@ -153,7 +153,17 @@ public partial class App : Application
             _settings.Save();
         }
 
+        // Local brain needs its Ollama server up. Start it (best-effort, non-blocking) BEFORE services so the
+        // first turn — and the tool picker's one-time embed — don't race a cold server.
+        var ollamaUp = _settings.Brain != "claude"
+            ? System.Threading.Tasks.Task.Run(() => EnsureOllamaRunning(_settings.OllamaUrl))
+            : null;
+
         _services = new AegisServices(apiKey, _settings);
+
+        // Once the server is up, load the model + tool embeddings in the background so the first command after a
+        // boot answers in ~2s instead of paying a ~40s cold model load.
+        ollamaUp?.ContinueWith(_ => _services.WarmUpLocalBrain(), System.Threading.Tasks.TaskScheduler.Default);
 
         // TASK-34/36: HUD is a SEPARATE overlay surface (floats over games), not part of the
         // home base. SyncOverlay() shows it only when the cockpit is minimized/hidden.
@@ -198,6 +208,9 @@ public partial class App : Application
         });
         // TASK-MODE1: mode steps + voice ("overlay off") drive the same overlay toggle as the tray/hotkey.
         _services.OverlayToggleRequested += on => Dispatcher.Invoke(() => SetOverlayEnabled(on));
+        // "wall mode on/off" by voice — on the UI thread (creates the projector window); returns whether a wall
+        // window actually came up, so the router's ack reflects reality instead of claiming success blindly.
+        _services.WallToggleRequested = on => Dispatcher.Invoke(() => { SetWallMode(on); return _wallWindow is not null; });
         // TASK-THEME0: "switch to <theme> theme" by voice.
         _services.ThemeChangeRequested = SetThemeByName;
         // "show my schedule" — bring the cockpit up on its Schedule tab.
@@ -208,7 +221,7 @@ public partial class App : Application
         _services.ClearPanelsRequested = () => Dispatcher.Invoke(ClearPanels);
         _services.ContentPanelRequested = kind => Dispatcher.Invoke(() => ContentPanel(kind));
         _services.WindowActionRequested = a => Dispatcher.Invoke(() => WindowActionUnderRing(a));
-        _services.ShowHologramRequested = onWall => Dispatcher.Invoke(() => ShowHologram(where: onWall ? "wall" : null));
+        _services.ShowHologramRequested = onWall => Dispatcher.Invoke(() => { System.Threading.Interlocked.Increment(ref _holoGen); ShowHologram(where: onWall ? "wall" : null); });
         _services.ShowHologramModelRequested = (glbUrl, label, where) => Dispatcher.Invoke(() => ShowHologramModel(glbUrl, label, where));
         _services.ClearHologramRequested = () => Dispatcher.Invoke(CloseHologram);
         _services.ShowScheduleRequested = () => Dispatcher.Invoke(() =>
@@ -233,9 +246,10 @@ public partial class App : Application
         // whenever the desktop's displays change, so it lands on the projector instead of sitting on a monitor.
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.InvokeAsync(() =>
         {
-            if (_wallWindow is not null) Monitors.FillWindow(_wallWindow, ResolveWallMonitor());
+            if (_wallWindow is not null) { Monitors.FillWindow(_wallWindow, ResolveWallMonitor()); _wallWindows?.YieldToThrown(); }
         });
         if (_settings.WallModeEnabled) ShowWall();
+        WireWall();
 
         // TASK-43: desktop confirmation card, owned by the cockpit when it's up.
         _services.DesktopConfirm = (payload, _) => Dispatcher.InvokeAsync(() =>
@@ -287,6 +301,15 @@ public partial class App : Application
         // Watch for app + Windows updates → phone push + a subtle desktop popup that asks if/when to install.
         _updateWatcher = new UpdateWatcher(_services, _settings, _settings.Save, Dispatcher);
         _updateWatcher.Start();
+
+        // API account failover: tell Zach once, on the tray + phone, so a drained account doesn't go unnoticed.
+        _services.KeyPool.Switched += (from, to) => Dispatcher.Invoke(() =>
+        {
+            var msg = $"Account {from} is out of API credits — switched to account {to}. Top up account {from} when you can.";
+            Log("api-keys: " + msg);
+            _trayIcon?.ShowBalloonTip("Marvin — API credits", msg, BalloonIcon.Warning);
+            PushToPhone(msg, "Marvin — API credits");
+        });
 
         // Background jobs: when one finishes, ping Zach — tray card + phone push, and speak it if he's free.
         _services.BackgroundTasks.Completed += job => Dispatcher.Invoke(() =>
@@ -458,6 +481,52 @@ public partial class App : Application
 
     // General append-only trail (%APPDATA%\Aegis\error.log) for boot-time events worth keeping — restore
     // applies, backup failures, and the like. Best-effort; never throws into startup.
+    // Bring the Ollama SERVER up if the endpoint isn't reachable (the local brain needs it on boot). Verified on a
+    // reboot-simulation: launching the tray GUI ("ollama app.exe") does NOT reliably bind port 11434 when started
+    // programmatically, so we run `ollama.exe serve` directly (the CLI server, which binds), then POLL until it's
+    // actually up — so the first turn + the tool-picker's one-time embed don't race a cold server. Best-effort:
+    // if it never comes up, the first local turn reports "Ollama isn't reachable", which is honest.
+    internal static bool EnsureOllamaRunning(string baseUrl)
+    {
+        if (OllamaReachable(baseUrl, TimeSpan.FromSeconds(2))) return true;
+
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var serve = Path.Combine(local, "Programs", "Ollama", "ollama.exe");           // CLI — binds the port
+        var gui = Path.Combine(local, "Programs", "Ollama", "ollama app.exe");          // GUI — fallback only
+        var started = false;
+        try
+        {
+            if (System.IO.File.Exists(serve))
+            // ShellExecute, NOT UseShellExecute=false: the latter makes the server inherit Marvin's std handles; when
+            // those are a pipe nobody reads, Ollama's startup logging fills it and the server stalls for minutes.
+            { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(serve, "serve") { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden }); started = true; Log("starting Ollama: ollama.exe serve"); }
+            else if (System.IO.File.Exists(gui))
+            { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(gui) { UseShellExecute = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden }); started = true; Log("starting Ollama: ollama app.exe (fallback)"); }
+            else { Log("Ollama not found under " + Path.Combine(local, "Programs", "Ollama")); return false; }
+        }
+        catch (Exception ex) { Log("Ollama start failed: " + ex.Message); return false; }
+
+        // Poll up to ~90s for the server to bind (cold GPU start; a just-killed server can leave the port briefly busy).
+        for (var i = 0; i < 90 && started; i++)
+        {
+            if (OllamaReachable(baseUrl, TimeSpan.FromSeconds(1))) { Log("Ollama is up"); return true; }
+            System.Threading.Thread.Sleep(1000);
+        }
+        Log("Ollama did not become reachable in time");
+        return false;
+    }
+
+    private static bool OllamaReachable(string baseUrl, TimeSpan timeout)
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = timeout };
+            var resp = http.GetAsync(new Uri(new Uri(Aegis.Core.Api.OllamaUrl.Normalize(baseUrl)), "/api/tags")).GetAwaiter().GetResult();
+            return resp.IsSuccessStatusCode;
+        }
+        catch { return false; }
+    }
+
     private static void Log(string msg)
     {
         try
@@ -894,8 +963,10 @@ public partial class App : Application
     {
         if (!_settings.WakeWordEnabled) return;
         if (!Aegis.Core.Activation.OpenWakeWordModels.Exist) return; // download happens on manual toggle
+        // Not surfaced as a popup at boot, but never swallowed silently: a failed mic open here left the wake word
+        // deaf with nothing in the log. MicCapture's watchdog keeps retrying the open on its own.
         try { _services!.Controller.EnableWakeWord(); }
-        catch { /* surfaced when toggled manually */ }
+        catch (Exception ex) { Aegis.Core.Activation.WakeDiag.Log($"wake word enable failed at startup: {ex.GetBaseException().Message}"); }
     }
 
     private void CreateTrayIcon()
@@ -952,11 +1023,14 @@ public partial class App : Application
         _stageWindow.HoloGrab = on => Air.Hologram?.SetGrab(on);
         _stageWindow.HoloRotate = (yaw, pitch) => Air.Hologram?.Rotate(yaw, pitch);
         _stageWindow.HoloScaleTo = m => Air.Hologram?.ScaleTo(m);
+        _stageWindow.FlingToWall = FlingToWall;   // fling a grabbed window toward the projector → it goes up there
+        _stageWindow.WallSide = WallSide;
         // Only clear the field if IT is still the current window — closing an OLD stage (e.g. when restarting
         // hand mode) must not null out the reference to the NEW one and orphan it (orphan = phantom claps nobody
         // can stop via the toggle).
         var stage = _stageWindow;
-        stage.Closed += (_, _) => { if (ReferenceEquals(_stageWindow, stage)) _stageWindow = null; };
+        stage.Closed += (_, _) => { if (ReferenceEquals(_stageWindow, stage)) _stageWindow = null; _services?.Wall.Touch(); };
+        _services?.Wall.Touch(); // the wall lets go of the webcam while hand mode has it (and takes it back after)
         stage.Show();
         if (!drive) { try { _stageWindow.Activate(); } catch { } } // hand-pad stays non-activating so clicks land elsewhere
     }
@@ -984,6 +1058,12 @@ public partial class App : Application
         // On the wall the panels get their own overlay filling the projector — the hand-mode overlay has to stay
         // on the main screen, since the tracker maps the hand into THAT screen's coordinates.
         var spec = new Core.Panels.PanelSpec(title, body ?? "", where, kind);
+        // With the wall up, a wall panel IS a wall card — one canvas, numbered, read from the couch.
+        if (_wallWindow is not null && string.Equals(where, "wall", StringComparison.OrdinalIgnoreCase))
+        {
+            _services!.Wall.ShowCard(Core.Wall.WallCard.From(title, kind ?? "text", body));
+            return;
+        }
         if (Air.SummonOnWall(spec, ResolveWallMonitor())) return;
         if (_stageWindow is not null && _stageDrive) { _stageWindow.SummonPanel(title, body, kind); Air.Restack(); return; }
         HandMode(true);
@@ -1011,9 +1091,15 @@ public partial class App : Application
     private void ShowHologram(string? modelPath = null, string? label = null, string? where = null) =>
         Air.ShowHologram(modelPath, label, TargetScreen(where));
 
+    // Bumped by every show AND every close. A model download that finishes after a newer request (or after a
+    // dismiss) must NOT appear — live bug 2026-10-26: "dismiss the hologram" landed mid-download, reported
+    // "dismissed", then the earth popped up anyway and stuck.
+    private int _holoGen;
+
     // Download a glb model (from Poly Pizza) into the stage assets so it loads same-origin, then show it.
     private async void ShowHologramModel(string glbUrl, string label, string? where = null)
     {
+        var gen = System.Threading.Interlocked.Increment(ref _holoGen);
         try
         {
             var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "stage", "holo");
@@ -1025,14 +1111,19 @@ public partial class App : Application
                 var bytes = await http.GetByteArrayAsync(glbUrl);
                 await System.IO.File.WriteAllBytesAsync(System.IO.Path.Combine(dir, name), bytes);
             }
-            Dispatcher.Invoke(() => ShowHologram("holo/" + name, label, where));
+            Dispatcher.Invoke(() => { if (gen == _holoGen) ShowHologram("holo/" + name, label, where); });
         }
         catch
         {
-            Dispatcher.Invoke(() => ShowHologram(null, label, where)); // couldn't fetch the model → geodesic fallback
+            // couldn't fetch the model → geodesic fallback (unless it was dismissed/replaced meanwhile)
+            Dispatcher.Invoke(() => { if (gen == _holoGen) ShowHologram(null, label, where); });
         }
     }
-    private void CloseHologram() => Air.CloseHologram();
+    private void CloseHologram()
+    {
+        System.Threading.Interlocked.Increment(ref _holoGen); // cancels any hologram still downloading
+        Air.CloseHologram();
+    }
 
     // Panic escape hatch (Ctrl+Alt+H, and folded into the Kill hotkey): force-clear EVERY barehands overlay —
     // holograms, glass panels, and the hand-mode ring/tracker. They're transparent + click-through, so you can't
@@ -1043,6 +1134,7 @@ public partial class App : Application
         foreach (var w in Application.Current.Windows.OfType<StageWindow>().ToList())
             try { w.Close(); } catch { }   // the StageWindow hosts the ring overlay + the main screen's panels
         _stageWindow = null;
+        System.Threading.Interlocked.Increment(ref _holoGen); // a hologram still downloading must not reappear
         Air.KillAll();                     // the projection + any wall-panel overlay, orphans included
     }
 
@@ -1099,6 +1191,10 @@ public partial class App : Application
             new SettingsToggle("Talk over me to interrupt", "Voice",
                 () => _settings.VoiceBargeIn,
                 () => { _settings.VoiceBargeIn = !_settings.VoiceBargeIn; Save(); if (_services is not null) _services.Controller.VoiceBargeIn = _settings.VoiceBargeIn; }),
+            new SettingsToggle("Conversation mode", "Voice",
+                () => _settings.ConversationMode,
+                () => { _settings.ConversationMode = !_settings.ConversationMode; Save(); if (_services is not null) _services.Controller.ConversationMode = _settings.ConversationMode; },
+                "keep listening for a few seconds after every reply — no \"Hey Marvin\" for follow-ups"),
             new SettingsToggle("Speak the morning greeting", "Voice",
                 () => _settings.MorningSequenceSpoken,
                 () => { _settings.MorningSequenceSpoken = !_settings.MorningSequenceSpoken; Save(); }),
@@ -1120,6 +1216,12 @@ public partial class App : Application
                 "control your real windows with bare hands — fist to grab & move, hover to click"),
             new SettingsToggle("Wall mode (projector)", "Display",
                 () => _wallWindow is not null, () => SetWallMode(_wallWindow is null)),
+            new SettingsToggle("Wall presence (camera)", "Display",
+                () => _settings.WallPresence, () => SetWallVision(presence: !_settings.WallPresence),
+                "the wall's webcam notices when you're in the room — no 'away' screen while you watch from the couch; frames stay on this PC"),
+            new SettingsToggle("Wall hands (camera)", "Display",
+                () => _settings.WallHands, () => SetWallVision(hands: !_settings.WallHands),
+                "point at the wall: a ring follows your hand, hold it on a numbered item to open it"),
             new SettingsChoice("Wall display", "Display", () =>
             {
                 var current = ResolveWallMonitor();
@@ -1170,6 +1272,15 @@ public partial class App : Application
             new SettingsAction("Show phone QR…", "Phone", ShowPhoneQr),
             new SettingsAction("Regenerate phone token…", "Phone", RegeneratePhoneToken),
             new SettingsAction("Phone notifications setup…", "Phone", SetUpPhonePush),
+            new SettingsChoice("Brain", "Data",
+                () => new List<SettingsOption>
+                {
+                    new($"Local — free ({_settings.LocalModel})", _settings.Brain != "claude", () => SetBrain("local")),
+                    new("Claude — needs API credits", _settings.Brain == "claude", () => SetBrain("claude")),
+                },
+                "Local runs on your PC for free; Claude is smarter but spends API credits (and backs up a fumbled local turn when credits exist)."),
+            new SettingsAction("Backup API account key…", "Data", SetUpBackupApiKey,
+                "a 2nd Anthropic Console account's key — used automatically when the first runs out of credits"),
             new SettingsToggle("Push notifications", "Phone",
                 () => _settings.PhonePushEnabled, () => { _settings.PhonePushEnabled = !_settings.PhonePushEnabled; Save(); },
                 "reminders and alerts reach your phone even with the page closed"),
@@ -1384,6 +1495,50 @@ public partial class App : Application
     // Collect the two Pushover credentials, store them DPAPI-encrypted, and fire a test push. The dialogs
     // are shown TOPMOST + centered so they can't get buried behind the browser (and every step is logged so
     // a "an error flashed and vanished" report is diagnosable).
+    // Switch the active brain live (local Ollama ⇄ Claude). Persists the choice; ensures Ollama is up when going local.
+    private void SetBrain(string which)
+    {
+        _settings.Brain = which;
+        _settings.Save();
+        if (which != "claude") System.Threading.Tasks.Task.Run(() => EnsureOllamaRunning(_settings.OllamaUrl));
+        _services?.UseBrain(which);
+        var label = which == "claude" ? "Claude (API credits)" : $"local ({_settings.LocalModel})";
+        _trayIcon?.ShowBalloonTip("Marvin — brain", $"Now thinking on {label}.", BalloonIcon.Info);
+        Log("brain switched to " + which);
+    }
+
+    // Second Anthropic Console account: check the key works (free call), store it DPAPI-encrypted, and hand it to
+    // the live key pool so failover is armed immediately.
+    private async void SetUpBackupApiKey()
+    {
+        try
+        {
+            var dlg = new KeyWindow("Backup Anthropic API key",
+                "A key from your OTHER console.anthropic.com account. Marvin uses it only when your main account runs " +
+                "out of credits. Stored DPAPI-encrypted.")
+            { Topmost = true, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+            if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.ApiKey)) return;
+            var key = dlg.ApiKey.Trim();
+
+            if (await Aegis.Core.Api.AnthropicClient.CheckKeyAsync(key) is { } problem)
+            {
+                MessageBox.Show($"That key didn't work — nothing was saved.\n\n{problem}",
+                    "Marvin — backup API key", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (!SecretStore.Set(AegisServices.BackupApiKeyName, key))
+            {
+                ShowSecretWarning("Couldn't save the backup API key — the secret store isn't writable right now.");
+                return;
+            }
+            _services!.KeyPool.SetBackup(key);
+            Log("api-keys: backup key saved + armed");
+            MessageBox.Show("Backup key works and is saved. Marvin will switch to it automatically if your main account runs out of credits, and tell you when it does.",
+                "Marvin — backup API key", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex) { Log("backup-key setup failed: " + ex); }
+    }
+
     private async void SetUpPhonePush()
     {
         void Log(string s)
@@ -1768,10 +1923,11 @@ public partial class App : Application
     private void ShowWall()
     {
         if (_wallWindow is not null || _services is null) return;
-        _wallWindow = new WallModeWindow(_services.Cockpit, _services.Memory, _services.Controller);
+        _wallWindow = new WallModeWindow(_services, WallVision, WallPick, WallSay);
         _wallWindow.Closed += (_, _) => _wallWindow = null;
         _wallWindow.Show();
         Monitors.FillWindow(_wallWindow, ResolveWallMonitor()); // DPI-proof fullscreen on the projector
+        _wallWindows?.YieldToThrown();                           // anything already put on the projector stays visible
     }
 
     private void HideWall()

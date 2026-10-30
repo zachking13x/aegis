@@ -34,32 +34,19 @@ public sealed class ScreenActor : IScreenActor
                 {
                     // The foreground window itself is the scroll target.
                     Add(result, ref n, fgEl, fg, ScreenElementKind.Scrollable, SafeName(fgEl, "the foreground window"));
-
-                    // Buttons + links + editable fields (Edit AND Document, e.g. a Notepad/editor text area)
-                    // inside the foreground window (capped — big apps have hundreds).
-                    foreach (var (ctype, kind) in new[] { (ControlType.Button, ScreenElementKind.Button), (ControlType.Hyperlink, ScreenElementKind.Link), (ControlType.Edit, ScreenElementKind.Field), (ControlType.Document, ScreenElementKind.Field) })
-                    {
-                        AutomationElementCollection found;
-                        try { found = fgEl.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ctype)); }
-                        catch { continue; }
-                        var added = 0;
-                        foreach (AutomationElement el in found)
-                        {
-                            if (added >= 40) break;
-                            if (!IsOnScreen(el)) continue;
-                            // SAFETY: never expose a PASSWORD field as typeable — Marvin must never enter
-                            // credentials, so a password box is invisible to the actor entirely.
-                            if (kind == ScreenElementKind.Field && IsPassword(el)) continue;
-                            // A text area often has NO accessible name — still targetable ("the text area"),
-                            // but buttons/links without a label are useless to name, so skip those.
-                            var fallback = kind == ScreenElementKind.Field ? "text area" : "";
-                            var name = SafeName(el, fallback);
-                            if (name.Length == 0) continue;
-                            Add(result, ref n, el, fg, kind, name);
-                            added++;
-                        }
-                    }
+                    ScanControls(result, ref n, fgEl, fg, "");
                 }
+            }
+
+            // The windows on Zach's OTHER screens (and the projector wall). He talks to Marvin while working on one screen,
+            // so the window he means is often not the foreground — scanning only the foreground made "press Apps and
+            // games on the wall" unfindable.
+            // Labelled so a "Back" on both screens is a clear choice, not a silent guess.
+            foreach (var (h, where) in ExtraWindows?.Invoke() ?? [])
+            {
+                if (h == fg || SafeFromHandle(h) is not { } wEl) continue;
+                Add(result, ref n, wEl, h, ScreenElementKind.Scrollable, SafeName(wEl, "the window") + $" ({where})");
+                ScanControls(result, ref n, wEl, h, $" ({where})");
             }
 
             // Top-level windows (for close/focus) — visible, titled, capped.
@@ -211,6 +198,53 @@ public sealed class ScreenActor : IScreenActor
         keybd_event(VK_RETURN, 0, 0, 0);
         keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, 0);
         return true;
+    }
+
+    /// <summary>Extra windows to scan besides the foreground one — the window on top of each other screen and whatever's on
+    /// the projector wall — each with a label ("on screen 2", "on the wall") so same-named controls stay distinguishable.</summary>
+    public Func<IReadOnlyList<(nint Hwnd, string Where)>>? ExtraWindows { get; set; }
+
+    // Buttons + links + editable fields (Edit AND Document, e.g. a Notepad/editor text area) inside a window (capped —
+    // big apps have hundreds). ListItem: Edge's favorites-bar entries are ListItems, not buttons or links — leaving them
+    // out made "open my Application overview favorite" impossible to find. Tabs + menu items too.
+    private void ScanControls(List<ScreenElement> result, ref int n, AutomationElement root, nint hwnd, string suffix)
+    {
+        foreach (var (ctype, kind) in new[]
+        {
+            (ControlType.Button, ScreenElementKind.Button), (ControlType.Hyperlink, ScreenElementKind.Link),
+            (ControlType.ListItem, ScreenElementKind.Link), (ControlType.TabItem, ScreenElementKind.Button),
+            (ControlType.MenuItem, ScreenElementKind.Button),
+            (ControlType.Edit, ScreenElementKind.Field), (ControlType.Document, ScreenElementKind.Field),
+        })
+        {
+            AutomationElementCollection found;
+            try { found = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ctype)); }
+            catch { continue; }
+            var added = 0;
+            foreach (AutomationElement el in found)
+            {
+                if (added >= 40) break;
+                if (!IsOnScreen(el)) continue;
+                // A list item only counts if it DOES something: web nav menus wrap each link in a non-clickable list
+                // item of the same name ("Apps and games" twice), which just made Marvin ask "which one?".
+                if (ctype == ControlType.ListItem && !Supports(el, InvokePattern.Pattern)) continue;
+                // SAFETY: never expose a PASSWORD field as typeable — Marvin must never enter
+                // credentials, so a password box is invisible to the actor entirely.
+                if (kind == ScreenElementKind.Field && IsPassword(el)) continue;
+                // A text area often has NO accessible name — still targetable ("the text area"),
+                // but buttons/links without a label are useless to name, so skip those.
+                var fallback = kind == ScreenElementKind.Field ? "text area" : "";
+                var name = SafeName(el, fallback);
+                if (name.Length == 0) continue;
+                Add(result, ref n, el, hwnd, kind, name + suffix);
+                added++;
+            }
+        }
+    }
+
+    private static bool Supports(AutomationElement el, AutomationPattern p)
+    {
+        try { return el.TryGetCurrentPattern(p, out _); } catch { return false; }
     }
 
     // ---- helpers ----

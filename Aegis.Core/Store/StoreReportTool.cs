@@ -67,6 +67,11 @@ public sealed partial class StoreReportTool : ITool
         }
     }
 
+    /// <summary>The app names Store analytics knows, or empty when it isn't connected (the wall's Business scene).</summary>
+    public static IReadOnlyList<string> ConfiguredApps() =>
+        string.IsNullOrWhiteSpace(SecretStore.Get(TenantKey)) || string.IsNullOrWhiteSpace(SecretStore.Get(ClientIdKey))
+            || string.IsNullOrWhiteSpace(SecretStore.Get(ClientSecretKey)) ? [] : LoadAppMap().Keys.ToList();
+
     private static Dictionary<string, string> LoadAppMap()
     {
         var json = SecretStore.Get(AppMapKey);

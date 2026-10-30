@@ -31,6 +31,16 @@ public sealed class AppResolver
         ["mail"] = ("Outlook", NewOutlookAumid),
     };
 
+    // Apps where Zach has several builds installed (Store vs dev): launch whichever one is pinned to the taskbar
+    // RIGHT NOW (read fresh each launch), so re-pinning switches builds. Fallback = the Store AUMID if unpinned.
+    private static readonly Dictionary<string, (string Name, string PinHint, string FallbackAumid)> PinnedPreferred =
+        new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["stream command"] = ("Stream Command", "streamcommand", StreamCommandStoreAumid),
+        ["streamcommand"] = ("Stream Command", "streamcommand", StreamCommandStoreAumid),
+    };
+    private const string StreamCommandStoreAumid = "590453723.StreamCommand_gpwryr45emrqa!StreamCommand";
+
     /// <summary>26c: installed app names, sorted for byte-stable prompt injection.</summary>
     public IReadOnlyList<string> AppNames =>
         Catalog().Select(e => e.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
@@ -70,6 +80,14 @@ public sealed class AppResolver
         //     its AUMID via the reliable activation path. No ambiguity question, launches the one he uses.
         if (PreferredUwp.TryGetValue(query, out var pref))
             return ActivateUwp(pref.Name, pref.Aumid);
+
+        if (PinnedPreferred.TryGetValue(query, out var pinned))
+            return TaskbarPins.Find(pinned.PinHint) switch
+            {
+                { IsUwp: true } p => ActivateUwp(pinned.Name, p.Spec),
+                { } p => Issue(pinned.Name, () => StartShell(p.Spec, "")),
+                null => ActivateUwp(pinned.Name, pinned.FallbackAumid),
+            };
 
         // 1. Curated alias table — exact, fastest, never wrong.
         if (LaunchAppTool.Aliases.TryGetValue(query, out var aliased))

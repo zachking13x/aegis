@@ -26,6 +26,7 @@ public sealed class MicCapture : IDisposable
     private int _backoffMs = MinBackoffMs;
     private bool _silent;                     // currently in a dead/silent spell (for transition logging)
     private const int MinBackoffMs = 3000, MaxBackoffMs = 30000;
+    private const int OpenTimeoutMs = 8000;   // a healthy WASAPI open takes well under a second
     private const int NoDataMs = 5000;        // no buffers at all for this long = stream stopped
     private const int ZerosMs = 3000;         // only exact zeros for this long = zombie stream (e.g. a wireless
                                               // mic switched off/on: endpoint stays "OK" but feeds silence)
@@ -63,42 +64,62 @@ public sealed class MicCapture : IDisposable
             // retrying while the device is still away. Started before opening so a failed open is retried too.
             _watchdog ??= new Timer(_ => CheckAlive(), null, 1000, 1000);
 
-            using var enumerator = new MMDeviceEnumerator();
-            MMDevice device;
-            try
+            // Opened on a pool (MTA) thread with a deadline. A WASAPI open can hang inside the driver (seen 2026-10-06:
+            // a relaunch went deaf with NO log line) — and since it hung while holding _lock, the watchdog's Reopen
+            // blocked on the same lock forever. Now a hung open is abandoned (its capture is disposed if it ever
+            // returns) and the watchdog retries on its normal backoff.
+            var open = Task.Run(Open);
+            if (!open.Wait(OpenTimeoutMs))
             {
-                device = _deviceId is not null
-                    ? enumerator.GetDevice(_deviceId)
-                    : enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+                open.ContinueWith(t => { if (t.Status == TaskStatus.RanToCompletion) Close(t.Result.Capture); });
+                throw new TimeoutException($"mic open hung > {OpenTimeoutMs / 1000} s");
             }
-            catch
-            {
-                // Selected device unplugged — fall back to the default comms device.
-                device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
-            }
-
-            try
-            {
-                _capture = new WasapiCapture(device);
-                _resampler = new Resampler.Streaming(_capture.WaveFormat);
-                _capture.DataAvailable += OnDataAvailable;
-                _capture.RecordingStopped += OnRecordingStopped;
-                _capture.StartRecording();
-            }
-            catch
-            {
-                TearDown(); // don't leave a half-open capture behind; the watchdog retries
-                throw;
-            }
+            var (capture, resampler, name) = open.GetAwaiter().GetResult();   // rethrows if the open failed
+            _capture = capture;
+            _resampler = resampler;
             IsRunning = true;
+            Activation.WakeDiag.Log($"mic opened: {name} ({capture.WaveFormat.SampleRate} Hz, {capture.WaveFormat.Channels} ch)");
             var now = Environment.TickCount64;
             Interlocked.Exchange(ref _lastDataTicks, now);
             Interlocked.Exchange(ref _lastSoundTicks, now);   // grace period before judging the new stream
         }
     }
 
+    private (WasapiCapture Capture, Resampler.Streaming Resampler, string Name) Open()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        MMDevice device;
+        try
+        {
+            device = _deviceId is not null
+                ? enumerator.GetDevice(_deviceId)
+                : enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+        }
+        catch
+        {
+            // Selected device unplugged — fall back to the default comms device.
+            device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+        }
+
+        var capture = new WasapiCapture(device);
+        try
+        {
+            var resampler = new Resampler.Streaming(capture.WaveFormat);
+            capture.DataAvailable += OnDataAvailable;
+            capture.RecordingStopped += OnRecordingStopped;
+            capture.StartRecording();
+            return (capture, resampler, device.FriendlyName);
+        }
+        catch
+        {
+            Close(capture); // don't leave a half-open capture behind; the watchdog retries
+            throw;
+        }
+    }
+
     private void OnRecordingStopped(object? sender, StoppedEventArgs e)
     {
+        if (!ReferenceEquals(sender, _capture)) return;   // an abandoned (timed-out) open, not our stream
         // Our own Stop() unsubscribes first, so reaching here while wanted means the stream died under us. Don't
         // reopen inline (this can run on the capture thread, and disposing the capture joins it — deadlock); mark
         // the stream stale and let the 1 s watchdog reopen it, serialized and backed off.
@@ -146,12 +167,17 @@ public sealed class MicCapture : IDisposable
     private void TearDown()
     {
         if (_capture is null) return;
-        _capture.DataAvailable -= OnDataAvailable;
-        _capture.RecordingStopped -= OnRecordingStopped;
-        try { _capture.StopRecording(); } catch { }
-        _capture.Dispose();
+        Close(_capture);
         _capture = null;
         _resampler = null;
+    }
+
+    private void Close(WasapiCapture capture)
+    {
+        capture.DataAvailable -= OnDataAvailable;
+        capture.RecordingStopped -= OnRecordingStopped;
+        try { capture.StopRecording(); } catch { }
+        try { capture.Dispose(); } catch { }
     }
 
     public void Stop()
@@ -162,11 +188,13 @@ public sealed class MicCapture : IDisposable
             if (!IsRunning) return;
             IsRunning = false;
             TearDown();
+            Activation.WakeDiag.Log("mic stopped (released by its owner)");
         }
     }
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
+        if (!ReferenceEquals(sender, _capture)) return;   // a late-starting abandoned open must not feed frames
         var resampler = _resampler;
         if (resampler is null || e.BytesRecorded == 0) return;
         Interlocked.Exchange(ref _lastDataTicks, Environment.TickCount64);

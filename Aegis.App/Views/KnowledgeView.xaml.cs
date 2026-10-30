@@ -55,6 +55,14 @@ public partial class KnowledgeView : UserControl
                 i.Failure)).ToList(),
             "Nothing logged. When a task trips me up, I record it here and try to learn the fix.");
 
+        // Capability gaps: things Marvin had to say "can't do that yet" to — most-asked first, ✎ = fix plan drafted.
+        var gaps = _memory.GetGaps(limit: 12);
+        Section("CAN'T DO YET", "things you asked for that I don't have — say \"draft a fix\"",
+            gaps.Select(g => (
+                (g.Status == "proposed" ? "✎ " : "• ") + g.Capability + (g.Asks > 1 ? $" ×{g.Asks}" : ""),
+                g.Proposal.Length > 0 ? Shorten(g.Proposal) : Shorten(g.Request))).ToList(),
+            "Nothing missing. When you ask for something I can't do yet, I note it here and can draft the fix.");
+
         // Facts Marvin has remembered about you.
         var prefs = _memory.GetPreferences();
         Section("FACTS I REMEMBER", "say \"forget …\" to drop one",

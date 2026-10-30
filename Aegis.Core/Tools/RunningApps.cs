@@ -45,6 +45,13 @@ public static class RunningApps
     public static (string? Name, List<int> Pids) Resolve(string query)
     {
         var apps = List();
+        // Spoken name → process name for apps whose exe doesn't match ("edge" is msedge, and Edge's titles say
+        // "Microsoft​ Edge" with a zero-width space). Live 2026-10-30: "close it" after a search → "couldn't find Edge".
+        if (LaunchAppTool.Aliases.TryGetValue(query.Trim(), out var exe) && !exe.Contains('\\') && !exe.Contains(':')
+            && apps.Any(a => a.ProcessName.Equals(exe, StringComparison.OrdinalIgnoreCase)))
+            query = exe;
+        else if (query.Trim() is "browser" or "the browser" or "my browser" && DefaultBrowser.ProcessName() is { } b)
+            query = b;
         // Match by process name OR window title via the shared fuzzy scorer.
         var names = apps.Select(a => a.ProcessName)
             .Concat(apps.Select(a => a.Title))

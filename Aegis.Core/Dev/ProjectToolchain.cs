@@ -24,6 +24,21 @@ public sealed record Toolchain(
 
 public static class ProjectToolchain
 {
+    /// <summary>Marvin building ITS OWN repo: a full solution build fails on the live app's locked DLLs ("file in
+    /// use"), so target just the test project — it compiles the core logic + runs the suite without touching the
+    /// running exe. The new code goes live on Marvin's next restart. Any other repo is returned unchanged.</summary>
+    public static Toolchain AvoidSelfLock(Toolchain tc, string repoDir, string runningFrom)
+    {
+        if (tc.Language != "C#/.NET") return tc;
+        var root = Path.GetFullPath(repoDir).TrimEnd('\\') + "\\";
+        if (!Path.GetFullPath(runningFrom).StartsWith(root, StringComparison.OrdinalIgnoreCase)) return tc;
+        var tests = Directory.EnumerateFiles(repoDir, "*.Tests.csproj",
+            new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1 }).FirstOrDefault();
+        if (tests is null) return tc;
+        var rel = Path.GetRelativePath(repoDir, tests);
+        return tc with { Marker = rel, BuildArgs = $"build \"{rel}\" -clp:ErrorsOnly", TestArgs = $"test \"{rel}\" --nologo" };
+    }
+
     /// <summary>Identify the build/test toolchain for a repo directory, or null if unrecognized.</summary>
     public static Toolchain? Detect(string dir)
     {

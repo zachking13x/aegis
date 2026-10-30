@@ -31,6 +31,7 @@
                 <views:KnowledgeView x:Name="KnowledgePanel" Visibility="Collapsed" />
                 <views:FilesView x:Name="FilesPanel" Visibility="Collapsed" />
                 <views:WeatherView x:Name="WeatherPanel" Visibility="Collapsed" />
+                <views:WallView x:Name="WallPanel" Visibility="Collapsed" />
             </Grid>
 
             <!-- left nav rail (legacy — the Command Deck supplies its own; kept hidden but still populated) -->

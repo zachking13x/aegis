@@ -112,12 +112,14 @@ public sealed class CloseAppTool(ConfirmationGate gate) : ITool
         return CountAlive(pids);
     }
 
+    // "Still open" = its window is still up. Edge (startup boost) and others keep the process alive with no window
+    // after a clean close — counting the process said "still open, unsaved changes?" when it had closed (live 2026-10-30).
     private static int CountAlive(List<int> pids)
     {
         var alive = 0;
         foreach (var pid in pids)
         {
-            try { using var p = Process.GetProcessById(pid); if (!p.HasExited) alive++; }
+            try { using var p = Process.GetProcessById(pid); p.Refresh(); if (!p.HasExited && p.MainWindowHandle != 0) alive++; }
             catch { /* exited */ }
         }
         return alive;

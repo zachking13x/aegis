@@ -11,16 +11,24 @@ spine that gates every harmful or outward action.
 ## Voice & interaction
 - **Wake word** ("Hey Marvin") — hands-free activation; suppressed only during fullscreen games and
   while AEGIS is speaking. (Do Not Disturb does NOT disable it — DND only stops proactive interruptions.)
-  Custom openWakeWord model trained locally on Zach's own voice (20 takes + 980 synthetic voices, decoys,
-  LibriSpeech and the ACAV100M real-world-audio set — the same recipe as the stock models). It lives at
-  `AegisData\models\hey_marvin.onnx`; if that file is ever missing, the stock "Hey Jarvis" takes over
-  automatically, so the wake word never just dies. Held-out check: 0 false triggers on 300 clips of strangers'
-  speech (same as Hey Jarvis); it rejects sound-alikes like "market"/"Margaret" but does answer to plain "Marvin".
+  Custom openWakeWord model trained locally (v4, 2026-10-06): 980 synthetic voices + Zach's own takes recorded on
+  the AIRHUG mic Marvin listens on (augmented ×80 and given a quarter of every positive batch), his sound-alikes
+  ("hey Martin", "Marvel"…) and normal talk as negatives, decoys, LibriSpeech and the ACAV100M real-world-audio
+  set. Threshold 0.7. Checks: 6/6 held-out real takes (scores ~0.99 — the v2 model it replaced got 0/6 on his
+  real voice), 0/10 sound-alikes, 0/28 of his normal speech, 0/300 strangers' clips, ~0.6 false wakes/hour on
+  11 h of podcasts/TV/music (stock Hey Jarvis ≈1.4). It lives at `AegisData\models\hey_marvin.onnx`; if that
+  file is ever missing, the stock "Hey Jarvis" takes over automatically. Retrain kit: `C:\Users\Zachk\
+  wake-training` (record_marvin_v3.py → make_real_features.py → train_marvin.py; see its docstrings).
+  The mic opens with an 8 s deadline — a hung WASAPI open is abandoned and retried instead of leaving the wake
+  word silently deaf — and every open/stop/listener start is logged to `AegisData\wake-diag.log`.
 - **Push-to-talk** — Ctrl+CapsLock hold; kill all with Ctrl+Shift+CapsLock.
 - **Barge-in (cut it off)** — interrupt AEGIS mid-sentence: say the wake word ("Hey Marvin") while it's
   talking, tap push-to-talk to jump in, hit the kill hotkey, or tap **Stop** on the phone. It stops
   speaking instantly and (for wake/PTT) starts listening for your next thing.
-- **Conversational follow-up** — when AEGIS asks a question, the mic reopens so you just answer.
+- **Conversational follow-up** — the mic stays open for a few seconds after every spoken reply (**conversation mode**,
+  on by default; a toggle in Settings), so a back-and-forth doesn't need "Hey Marvin" each time. When Marvin asks a
+  question it waits a bit longer for your answer. Silence, or a closer like "thanks" / "that's all", ends it quietly
+  (Whisper's noise-hallucinations like "you" / "thanks for watching" are ignored instead of answered).
 - **Voice picker** — choose the TTS engine + voice, hear a test, swap live:
   - **Local neural (Piper)** — free, runs on your PC (no account/key/network), near-premium quality;
     downloads the voice model once. The recommended default.
@@ -86,6 +94,12 @@ spine that gates every harmful or outward action.
 - **Game mode** — launches Clean Aim Tracker + Apple Music, offers to close your browser tabs and Claude
   (asks first unless you say to go ahead/override), then asks "what do you want to play?" and listens for
   your answer to launch it.
+- **Stream mode** — "stream mode" / "let's stream" / "time to go live" (instant, zero-token router path; brain
+  tool `enter_stream_mode` for other phrasings). Sets the **Windows default** mic to the AIRHUG and output to the
+  USB 2.0 speaker (all roles, via IPolicyConfig — so OBS/Discord/Fortnite follow), opens **Stream Command** — whichever
+  build is pinned to the taskbar, read fresh on every launch (`TaskbarPins`: pinned .lnk, else the Taskband
+  pin's package → AppxManifest app id; falls back to the Store build if unpinned; "open stream command" uses it too), then boots
+  **Fortnite** through the Epic launcher. Reports honestly if a device is unplugged or a launch fails.
 - **New modes are one command** — "make a new mode called X."
 
 ## Proactive — reaches out on its own
@@ -165,6 +179,11 @@ spine that gates every harmful or outward action.
   - **Instant, no-model answers** — "what's on my schedule?", "what do I have today?", "what do I work
     tomorrow?", "what's next?", "what does my week look like?" are answered **straight from the database by
     the local router** — zero tokens, no API call.
+  - **Holidays always on the calendar** — US holidays (New Year's, MLK, Valentine's, Presidents', St. Patrick's,
+    Easter, Mother's/Father's Day, Memorial, Juneteenth, July 4th, Labor, Halloween, Veterans, Thanksgiving,
+    Christmas Eve/Day, New Year's Eve) are **computed per date, never stored** (`Schedule/Holidays.cs`), so they
+    recur every year, show in the month grid + every schedule answer + morning brief, and survive "clear my
+    schedule". Not repeated if you added one yourself ("Halloween party"). Not in the deck's timed agenda.
   - **Precise edits** — "move gym tomorrow from 6 to 7" (keeps the shift's duration), "make Friday's shift
     end at 4", "change dentist to 2:30", "rename band practice to rehearsal" — each edits the **one** matching
     event by id, and is **undoable** ("undo that" puts it back).
@@ -196,12 +215,57 @@ spine that gates every harmful or outward action.
   location) and keeps it in view every turn, so it never asks "where are you?" — ask "where am I?" or just let
   it use your location for whatever you need. No permission prompt, no key.
 
-## Brain — Claude
-- **Runs on Claude** — the brain is Claude, and only Claude. (The optional local Ollama model was removed in
-  Sept 2026: it wasn't reliable enough for everyday tasks, so AEGIS now runs on Claude exclusively. Visuals,
-  voice, memory, and all tools are unchanged.) Claude sees the full toolset every turn.
+## Brain — local-first (free), Claude as backup
+_Models: brain **qwen3:14b** (eval: 93% → settings 100%, wall 93% after rule cards; 0 fake completions; ~2s replies), eyes **qwen3-vl:4b-instruct**, picker embeddings **nomic-embed-text** — all resident together on the 16GB GPU (8k context) so nothing swaps. Picked by numbers over qwen3.5:9b (86%) and gpt-oss:20b (6–16s, too slow)._
+- **Runs locally on Ollama by default, free** (since 2026-10-26). To make a 9–14B model as reliable as Claude
+  on all 97 tools — where a naive setup drowns (Sept 2026: it mis-picked tools and faked "done") — the brain is
+  **layered**:
+  - **Tool picker** (`ToolPickers`/`ToolTriggers`): per turn it shows the model only the handful of tools that
+    fit, chosen by hand-written trigger phrases (guaranteed hits) **plus** local embedding similarity
+    (`nomic-embed-text`). Every tool stays reachable; the model never reads all 97 at once.
+  - **Slim prompt** (`LocalPrompt`): a short core + a **rule card per picked tool**, instead of Claude's
+    ~27k-char prompt — so the rules that matter are never buried. (Measured: prompt ~2.7k vs ~8.6k tokens,
+    replies ~4× faster.)
+  - **Guard** (`LocalGuard`): a malformed call (missing/invalid argument, made-up action) is bounced back with
+    the exact fix **before it runs**; a "done!" with no tool behind it is caught and the model is pushed to
+    actually call the tool. Short history window so it doesn't fixate on an old task.
+  - **Claude rescue**: a turn the local model still fumbles is retried once on Claude **when API credits exist**,
+    and the working path is saved as a lesson. With no credits, the local layers stand on their own.
+  - **Never answers "live" questions from memory** — screen, lists, weather, reminders, timers, PC stats: if the
+    local model answers one of those without calling the tool (re-reading an old answer from history), it's pushed
+    to actually look.
+  - **Web search, local and free** (`WebSearchTool`, added 2026-10-30) — Claude's `web_search` is an Anthropic
+    server tool, so the move to local had quietly taken away looking things up ("I don't have that information").
+    Now `web_search` queries DuckDuckGo (no key), reads the top 2 pages, keeps only the lines that mention the
+    question, and answers aloud naming the source (~6–14s). "Pull up the page for X" opens the best result
+    (`open: true`). Results are wrapped as untrusted data (planted instructions flagged). A shrug ("I don't know /
+    I'm not sure") at an outside-world question is pushed to search instead. Claude turns still use the server tool.
+  - **"This weekend" = Saturday + Sunday only** — a deterministic read (router + `day: "weekend"`), never the
+    whole week (it used to list Tuesday's work day as "this weekend").
+  - **"When is X" finds it by name** — "when is Jay's performance", "what time is the dentist", "when is
+    Thanksgiving" search the next 3 months (holidays included) by whole words; a deterministic router answer (~25ms)
+    plus `manage_schedule` action `find`. Not on the calendar → falls through to the brain, which web-searches
+    "when is THE X" (it used to read only today: "not scheduled for today"). Search results carry today's date and
+    rank this-year/next-year lines first, so a past or far-future date isn't passed off as the upcoming one.
+  - **"Close it" after opening a page** — `open_url` says which browser it used, "edge"/"the browser" resolve to the
+    real process (msedge / the default browser), and a close counts as done when the window is gone (Edge keeps a
+    windowless process alive, which used to read as "still open — unsaved changes?").
+  - **Eyes stay local too** — `look_at_screen`, the screen agent and schedule-image import run on `qwen3-vl:4b-instruct` (the plain tag ignores think:false and reasons ~10s per look),
+    small enough to stay loaded beside the brain (a bigger vision model forced a ~70s model swap per look); its
+    context is set explicitly (6k) — otherwise it inherits the machine's 32k default and stops fitting. A look ≈ 12s.
+    **Switch anytime**: Settings → Data → **Brain** (Local ⇄ Claude), live, no restart.
+  - **Survives a reboot**: Marvin starts the Ollama server itself (`ollama.exe serve`, ~3s), then pre-loads the
+    brain + tool embeddings in the background, so the first command after boot answers in ~2–3s (was ~40s cold).
+    Always talks to `127.0.0.1`, never `localhost` (Windows tries IPv6 first → +2s per connection, and it made
+    startup health checks fail).
 - **Correction lessons** — when you correct a mistake ("no, I meant…", "not that"), AEGIS saves the **lesson**
   and shows it at the top of every future turn so it won't repeat the slip. Visible in the KNOWS tab.
+- **Grows what it can do (capability gaps)** — whenever Marvin has to say "I can't do that yet" (no tool for
+  it), it logs the gap (`capability_gap`; repeat asks count up) and offers to draft the fix. On your yes it
+  reads its own code and saves a short plan (files, change, tests); only when you approve the plan does it
+  build it — gated `edit_file` + `code build/test`, fixing until green — then marks it built (live after a
+  restart). Never changes its own code without that approval. KNOWS tab → **CAN'T DO YET** (✎ = plan
+  drafted). Building its own repo targets `Aegis.Tests` so it doesn't fail on the running app's locked DLLs.
 - **Talk over it to interrupt (voice barge-in)** — while AEGIS is speaking, just **start talking** and it
   stops and listens — no wake word, no key. It tells your voice apart from its own by requiring you to be
   louder than its playback and to speak for a moment, so its own voice can't cut itself off. (Needs the mic
@@ -271,9 +335,19 @@ spine that gates every harmful or outward action.
 ## Screen agent — see, understand, act (step 4)
 - **Acts on the real UI** — AEGIS clicks buttons/links, types into fields, submits, closes/focuses windows, and
   scrolls, using Windows UI Automation (it invokes the real control; typing falls back to real keystrokes so it
-  works in editors and browsers, not just simple boxes).
+  works in editors and browsers, not just simple boxes). It sees list items, tabs and menu items too — Edge's
+  **favorites bar** entries are list items, so "open my Application overview favorite" used to find nothing.
+  It also works on **windows up on the projector wall** (labelled "on the wall"), not just the window in front —
+  you talk to Marvin while working on the main screen, so the wall is never the focused window.
 - **Two ways to use it:**
-  - **One-off** — "click Submit", "type my email in that field": each action asks first.
+  - **One-off** — "click Apps and games", "type my email in that field": a reversible action just runs; an
+    irreversible one (buy/pay/delete/send/submit/install/sign-in…) or anything on a screen with instruction-like text
+    asks first. On a **voice** turn it asks **out loud** and takes a spoken yes/no (the mic opens for the answer) —
+    the yes approves exactly that one action, once, within 2 minutes, and only your own next words can give it (screen
+    or web content can't). Typed turns still show the card; the phone still uses its confirm tap.
+  - **Every screen** — it can see and press things on all your screens, not just the focused window: each turn it gets
+    a map of your screens (which is main, which is the projector, what's on each), so "the Edge window on my other
+    screen" resolves to the right monitor; `look_at_screen` can look at one screen or all of them.
   - **Autonomous task** — "fill out this form", "click through this installer": you approve the GOAL once, then
     AEGIS looks at the screen and works through it step by step on its own — reversible steps (click/type/
     scroll/focus) run without re-asking, and it adapts to what it sees (e.g. dismissing an unexpected dialog).
@@ -313,8 +387,86 @@ spine that gates every harmful or outward action.
   drives it, with point-at-the-wall mapping added later.
 
 ## Wall mode (beta) — AEGIS on the projector
-- **A big, glanceable HUD for the wall** — project AEGIS fullscreen: a large clock + date, the current weather,
-  **today's agenda** (next event highlighted), and the living orb. Meant to be read across the room.
+The wall is a second surface Marvin **uses**, not a bigger cockpit: one fullscreen page with **scenes**, plus a
+numbered **canvas** Marvin puts things on. Logic in `Aegis.Core/Wall` (`WallDeck` = state + rules, unit-tested),
+the look in `Assets/wall/wall.html` (one WebView2, no airspace fights), `WallModeWindow` is just the bridge.
+- **The canvas — "put that on the wall"** — Marvin's `show_on_wall` tool shows lists, label/value rows, a big
+  metric, **bar charts**, **diagrams** (Mermaid, bundled offline — flowcharts, mind maps, timelines) or an image as
+  a big card readable from the couch. Items are **numbered**: say **"open 3"** to open a linked item (zero-token),
+  or "tell me more about the second one" — the brain sees what's on the wall in its per-turn context, so it never
+  has to ask which. "Clear the wall" takes it down. A `summon_panel` aimed at the wall becomes a wall card too.
+- **Throw anything at the wall — by voice or by hand** — "put this (window/video/tab) on the wall" moves the window
+  in front onto the projector, maximized; **"put Spotify on the wall"** throws any app by name (launching it first if
+  it isn't running); **"open Edge on the wall"** opens a *fresh* window straight onto the projector ("open" = new
+  window, so your main browser and its tabs stay put; "put" = the window already open). Speech-to-text's "on all"
+  counts as "on the wall"; **"bring it back"** returns it exactly where it was (stacked, so two throws unwind in order).
+  In hand mode, **fling a grabbed window hard toward the projector's side** (or drag it past that edge of your
+  screen) and it goes up there; a normal flick still snaps to a half. Bare "put *that* on the wall" goes to the
+  brain, since it usually means the answer just given. The wall sinks behind whatever's thrown (Windows won't let a
+  background app bring another app forward, so a thrown window used to land *behind* the wall) and comes back over
+  its display when the last one returns. Windows on the projector always outrank the wall page — after a restart or
+  the projector waking, the wall slides behind them. Marvin's context lists the real windows on the projector every
+  turn, so it never goes by chat history ("you closed it") instead of what's actually up there.
+- **Movie mode** — "movie mode" / "movie time" dims the wall and asks **which service**; answer "Netflix" (or Hulu,
+  Disney+, HBO Max, Prime Video, YouTube, Peacock, Paramount+, Apple TV, Crunchyroll, Plex, Tubi…) and it opens on
+  the projector — the installed Store app if you have it, else the site in its **own** Edge app window (never a tab
+  in your main browser) and fullscreen. "Put Hulu on the projector" works any time. Only the very next answer counts
+  (within 3 min), so a later "hulu" in another conversation isn't hijacked.
+- **Scenery** — "put on a fall scene", "show me a beach at sunset scene", or "scenery mode" (it asks what kind): finds
+  a 4K scenery video on YouTube (public results page, no API key — only video ids are taken from it) and plays it
+  full-bleed on the wall; "different one" cycles, "stop the scenery" ends it. A video that won't embed is skipped
+  automatically. The `wall_scenery` tool covers natural phrasing. **"Mute the scene"** makes scenery silent (so your
+  music isn't fighting the video) and it stays muted for later scenes until "unmute the scene". **Taste:** "I like this
+  one" saves the scene to your favorites ("put on one of my favorite scenes", "my favorite snowy scenes", "what are my
+  favorite scenes"); "never show this one again" bans it and skips ahead — banned videos are filtered out of every
+  future search. Likes/dislikes live in the `wall_taste` table. **Brightness:** projectors wash out dim footage, so
+  scenery is lifted 1.3× by default (brightness + a touch of contrast/colour); "make it brighter" / "darker" /
+  "reset brightness" (or the Wall tab slider) adjust and remember it. Searches also check each candidate's thumbnail
+  and play the bright ones first — unless you asked for something dark (night, storm, moon, neon…).
+- **Scenes** (auto-picked, or "switch the wall to X" / "X mode on the wall" — pinned for 3h, "wall on auto"):
+  - **Home** — big clock, weather, today's agenda, the orb (only rendered while visible — it's heavy WebGL).
+  - **Morning** (auto 5–10am) — greeting, "next thing in 40 min" countdown, weather, agenda, the board's *doing* column.
+  - **Focus** — "start a focus session for 45 minutes on X": a countdown ring + the task, and honest **drift
+    tracking** (time on YouTube/Reddit/games/etc. while the block runs — browser titles + game processes); the
+    ring turns amber while you drift, Marvin nudges **once** after 3 minutes, and speaks a summary at the end.
+    Runs even with the wall off.
+  - **Stream** (auto when you're **actually live**) — LIVE + uptime and your **Twitch chat** (anonymous read-only
+    login — no account/token; "my twitch channel is X" once). "Live" comes from OBS's own log markers
+    (Streaming Start/Stop), because OBS merely being open isn't streaming.
+  - **Kitchen / Workout** — hands-free step-by-step ("walk me through pancakes on the wall"): one huge step,
+    progress bar, next step preview, a timer hint pulled from the step ("set a 3-minute timer"). **"next" /
+    "back" / "repeat" / "step 4" / "all done"** are zero-token and win over media "next track" while it's up.
+  - **Movie** ("movie time") — near-black, a dim clock, captions only while Marvin's talking.
+  - **Ambient** (auto after 20 min idle) — generative art that **breathes with whatever music is playing** (WASAPI
+    loopback → 16 bands; only captured while the scene is on screen, nothing recorded). Five styles — **flow field,
+    aurora, starfield, waves, embers**: "aurora ambient" / "space visuals" / "fireplace ambient" picks one, "change
+    the ambient" moves on, and it rotates by itself every 15 min. "I like this" makes a style come up more; "I don't
+    like this" switches away and never picks it again (remembered).
+  - **Command Center** — your repos (branch, uncommitted, unpushed, last commit), Clean Aim Trainer telemetry
+    (App Insights — "set app insights key <app id> <api key>", stored encrypted) and Store numbers (when the
+    Partner Center keys are set). Each source fails on its own with a reason.
+  - **Board** — a voice kanban (to do / doing / done), real data in SQLite: "add X to the board", "move X to
+    doing", "mark X as done", "clear the done column" (zero-token), or the `board` tool for brainstorms.
+- **The wall's camera** (one on-device MediaPipe pipeline in the wall page; frames never stored or sent; it stands
+  down whenever hand mode owns the webcam):
+  - **Wall presence** (Settings / "turn on wall presence", off by default) — notices someone's in the room, so
+    watching from the couch with the keyboard idle doesn't flip the wall to Ambient; "Welcome back" after 20+ min away.
+  - **Rep counting** — on a workout step like "Do 15 squats" the wall counts squats / push-ups / curls / jumping
+    jacks from your pose (full down-and-up only — a half rep or a wobble doesn't count) and calls the target.
+  - **Wall hands** (Settings / "turn on wall hands") — a ring follows your fingertip on the wall; hold it on a
+    numbered item ~1s to pick it (same as saying "open N"). Picks stay inside the wall page — no OS clicks.
+- **Cockpit Wall tab** (nav rail → Wall, or say "open the wall picker") — click instead of remembering phrases:
+  what's on the wall now (+ stop scenery / wall on auto / the scenery-muted switch), your favorite scenes, scenes
+  picked for your taste with live preview thumbnails (cozy & fire, nature, Hogwarts — incl. Hufflepuff common room,
+  Great Hall, the castle —, Middle-earth, ACOTAR & Fourth Wing, books, LEDs & neon — click to play, ♥ to save;
+  previews are cached in `wall-previews.json` so opening the tab doesn't re-search ~30 scenes), the ambient styles (click to show, ♥ more often, ⊘ ban), and banned scenes
+  (unban). Same taste store as the voice commands. Look lives in `Views/WallView.xaml(.cs)` for a design pass.
+- **Listening / thinking / talking on the wall** — a colored glow around the whole projection plus a status pill at
+  the top (green "Listening…" pulsing with your voice, amber "Thinking…", teal "Speaking…" pulsing with Marvin's),
+  drawn above everything — scenery and movies included.
+- **Always on it** — **live captions** (what it heard, then what it's saying) readable across the room, running
+  **timers** as countdown chips, and a one-line "what Marvin just did" feed (receipts, screen-agent steps,
+  background jobs).
 - **Pick the display, then toggle it on** — tray → **Wall display** to choose the projector, then **Wall mode
   (projector)** to show it. It fills that screen edge-to-edge (DPI-proof) and comes back there after a restart.
   The menu lists each display by its **real name** (read from its EDID — Windows calls them all "Generic PnP
@@ -322,13 +474,12 @@ spine that gates every harmful or outward action.
   projector being unplugged and coming back on a different display slot. "Auto" (the default) just takes the
   first non-primary display, which is the wrong one when you have two monitors plus a projector — so pick it
   once. If displays change while wall mode is on (the projector wakes up later), it **moves itself** there.
-- **Point at it** — because Hand control drives the real cursor, you can point at the wall to move it; richer
-  point-and-say control on the wall comes next.
+- **Point at it** — Wall hands (above) for picking things on the wall; hand mode's fling for sending windows there.
 
 ## Barehands — control windows & holograms with your hands (beta)
 - **Hand mode** — a webcam tracks your hand over the real desktop through a transparent, click-through overlay
-  (a glowing ring follows your hand; the desktop stays clean, nothing is covered). Say **"activate hand mode"**
-  or hit **Hand control** (quick-controls or Settings). Make a **fist** to grab the window under the ring and
+  (a glowing ring follows your hand; the desktop stays clean, nothing is covered). Say **"activate hand mode"** /
+  **"hand mode on"** (reply is just "Hand mode on." — no gesture tutorial; "hand mode off" is instant too) or hit **Hand control** (quick-controls or Settings). Make a **fist** to grab the window under the ring and
   **move** it (wrist-tracked, no jump); open your hand to **drop** it. **Hover still ~0.7s** to click. **Two
   fists** resize. **Flick** a grabbed window on release to **snap** it (left/right half, up = maximize, down =
   minimize). **Clap** = show the desktop. Point and say **"close / maximize / minimize this"** to act on the
@@ -360,7 +511,8 @@ spine that gates every harmful or outward action.
   stays smooth under software compositing, and it **throttles itself when nothing's happening** — full rate
   while you're handling it, a slow drift otherwise, nothing at all while its display is asleep, which takes an
   idle projection from ~189% of a CPU core down to ~50%.) Glass panels stay readable on top of it. **"dismiss hologram"**
-  closes it. Needs a free Poly Pizza key once: **"set poly pizza key <key>"**.
+  closes it — even if you say it while the model is still downloading (a late download never pops up afterwards).
+  Needs a free Poly Pizza key once: **"set poly pizza key <key>"**.
 - **Grab the hologram and turn it** — in hand mode, make a **fist over the hologram** to grab it: it stops its
   idle spin and **orbits with your hand** (move sideways to spin it, up/down to tip it). Bring in a **second fist**
   and move your hands together/apart to **scale it** bigger or smaller. Open your hand to let go — it keeps the
@@ -387,7 +539,9 @@ spine that gates every harmful or outward action.
   backups folder, last briefing, what it knows, undo, diagnostics, clear memory).
 - **It can work its own switches** — "turn on hand control", "wall mode on", "do not disturb", "put the wall on
   the projector", "which mic are you using?", "what settings can you switch?" all go through the same list
-  (`control_setting`), from voice, chat or the phone — no opening Settings yourself. Toggles and pick-one
+  (`control_setting`), from voice, chat or the phone — no opening Settings yourself. An exact switch name wins,
+  and a vague one that fits several ("wall") gets "which one?" instead of flipping the first match (that used to
+  turn the projector off when "wall presence" was meant). Toggles and pick-one
   settings only; the one-shot buttons (clear memory, restore a backup, regenerate the token) stay hands-on, and
   the two that cost money or open a door (premium voice, home Wi-Fi access) ask first.
 - **The tray menu is gone** — right-click the tray icon and you get **Show AEGIS**, **Settings…** and **Exit**.
@@ -461,6 +615,12 @@ spine that gates every harmful or outward action.
   thinking / speaking) without the full cockpit open. Floats over any screen, drag to position (remembered),
   right-click to hide, toggle from the tray. Themed, never steals focus. Independent of the game overlay.
 - **Self-diagnostics** — "how are you running?" — latency, success rate, spend, crashes.
+- **Two API accounts (credit failover)** — Settings → Data → **Backup API account key…** takes a key from a
+  second console.anthropic.com account (checked free via `/v1/models` before saving, DPAPI-encrypted as
+  `anthropic_api_key_2`, armed live). Marvin stays on account 1 until Anthropic says it's **out of credits**,
+  then retries the same request on account 2 (normal + streaming) and tells you once — tray + phone push.
+  Only the credit error switches; bad key / rate limit / outage never bills the other account. Each launch
+  starts on account 1 again (`Api/ApiKeyPool.cs`).
 - **3×-daily briefing + "what's my day?"** — morning/afternoon/evening PC + health + FocusLens summary
   (silent during games), and **askable on demand**: "what's my day look like?" / "brief me" pulls the same
   sources plus today's reminders and your lists into one spoken rundown. The cockpit summary card is

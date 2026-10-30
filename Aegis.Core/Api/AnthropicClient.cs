@@ -19,13 +19,47 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
     private static readonly Uri Endpoint = new("https://api.anthropic.com/v1/messages");
     private readonly HttpClient _http;
     private readonly UsageLogger _usage;
+    private readonly ApiKeyPool _keys;
 
-    public AnthropicClient(string apiKey, UsageLogger usage)
+    public AnthropicClient(string apiKey, UsageLogger usage) : this(new ApiKeyPool([apiKey]), usage) { }
+
+    public AnthropicClient(ApiKeyPool keys, UsageLogger usage) : this(keys, usage, new HttpClientHandler()) { }
+
+    // Tests pass a fake handler to drive the credit-failover path without real accounts.
+    internal AnthropicClient(ApiKeyPool keys, UsageLogger usage, HttpMessageHandler handler)
     {
         _usage = usage;
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        _http.DefaultRequestHeaders.Add("x-api-key", apiKey);
+        _keys = keys;
+        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(90) };
+        // The key is set PER REQUEST (not a default header) so a mid-session failover to the next account applies.
         _http.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
+    }
+
+    /// <summary>Is this key accepted? GET /v1/models costs no credits, so it validates a key at save time
+    /// (a typo would otherwise only surface the day account #1 runs dry). Null = OK, else the reason.</summary>
+    public static async Task<string?> CheckKeyAsync(string key, CancellationToken ct = default)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.anthropic.com/v1/models?limit=1");
+        req.Headers.Add("x-api-key", key.Trim());
+        req.Headers.Add("anthropic-version", "2023-06-01");
+        try
+        {
+            using var resp = await http.SendAsync(req, ct);
+            if (resp.IsSuccessStatusCode) return null;
+            return $"{(int)resp.StatusCode}: {ExtractErrorMessage(await resp.Content.ReadAsStringAsync(ct))}";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return "couldn't reach Anthropic (" + ex.Message.Trim() + ")"; }
+    }
+
+    private HttpRequestMessage NewRequest(string json, string key)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("x-api-key", key);
+        return request;
     }
 
     public async Task<ApiResponse> SendAsync(object requestBody, CancellationToken ct = default)
@@ -34,11 +68,12 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
 
         for (var attempt = 0; ; attempt++)
         {
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+            var key = _keys.Current;
+            using var request = NewRequest(json, key);
             HttpResponseMessage resp;
             try
             {
-                resp = await _http.PostAsync(Endpoint, content, ct);
+                resp = await _http.SendAsync(request, ct);
             }
             catch (HttpRequestException) when (attempt < 2)
             {
@@ -68,7 +103,9 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
                     continue;
                 }
 
-                throw new AnthropicApiException(status, ExtractErrorMessage(body));
+                var error = ExtractErrorMessage(body);
+                if (ApiKeyPool.IsOutOfCredits(status, error) && _keys.FailOver(key)) { attempt--; continue; }
+                throw new AnthropicApiException(status, error);
             }
         }
     }
@@ -82,17 +119,22 @@ public sealed class AnthropicClient : IModelClient, IVisionClient
         object requestBody, Func<string, Task> onTextDelta, CancellationToken ct = default)
     {
         var json = JsonSerializer.Serialize(requestBody);
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
+        HttpResponseMessage resp;
+        while (true)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json"),
-        };
-        using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var key = _keys.Current;
+            using var request = NewRequest(json, key);
+            resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (resp.IsSuccessStatusCode) break;
 
-        if (!resp.IsSuccessStatusCode)
-        {
-            var body = await resp.Content.ReadAsStringAsync(ct);
-            throw new AnthropicApiException((int)resp.StatusCode, ExtractErrorMessage(body));
+            int status = (int)resp.StatusCode;
+            string error;
+            using (resp) error = ExtractErrorMessage(await resp.Content.ReadAsStringAsync(ct));
+            // Out of credits fails BEFORE any text streams, so retrying on the next account is invisible to Zach.
+            if (ApiKeyPool.IsOutOfCredits(status, error) && _keys.FailOver(key)) continue;
+            throw new AnthropicApiException(status, error);
         }
+        using var respScope = resp;
 
         var result = new ApiResponse();
         var builders = new List<object?>();

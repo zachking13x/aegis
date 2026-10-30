@@ -8,6 +8,14 @@ using Aegis.Core.Voice;
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 
+// Local-brain eval: before anything below opens the REAL memory store (the harness works on a throwaway copy).
+// dotnet run -- --eval-local qwen3.5:9b [--tools core|all|picker] [--limit N] [--only cat]
+if (args.Length >= 2 && args[0] == "--eval-local")
+{
+    await LocalEval.RunAsync(args[1..]);
+    return;
+}
+
 var resolver = new AppResolver();
 var launch = new LaunchAppTool(resolver);
 var volume = new SetVolumeTool();

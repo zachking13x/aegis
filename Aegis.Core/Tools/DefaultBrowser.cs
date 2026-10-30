@@ -24,6 +24,12 @@ public static class DefaultBrowser
         catch { return null; }
     }
 
+    /// <summary>The default browser's process name ("msedge", "chrome"…), for closing "the browser".</summary>
+    public static string? ProcessName() => ResolveExe() is { } exe ? Path.GetFileNameWithoutExtension(exe) : null;
+
+    /// <summary>Friendly name of the default browser ("Edge"), or null if unknown.</summary>
+    public static string? Name() => ResolveExe() is { } exe ? FriendlyName(exe) : null;
+
     private static string? ResolveExe()
     {
         // The user's explicit choice for https → its ProgId → the shell "open" command.

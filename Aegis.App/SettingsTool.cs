@@ -35,10 +35,13 @@ public sealed class SettingsTool(Func<IReadOnlyList<SettingsControl>> controls, 
 
     public string Description =>
         "Turn one of Marvin's own switches on/off, or choose an option in one of its settings — hand control " +
-        "(the webcam cursor), wall mode (the projector HUD), which display the wall or cockpit uses, do not " +
-        "disturb, the status pill, the game overlay, the wake word, talk-over-me, daily rhythm, proactive " +
+        "(the webcam cursor), wall mode (the projector wall itself), wall presence (the wall's camera noticing " +
+        "you're in the room), wall hands (point at the wall to pick items), which display the wall or cockpit uses, do not " +
+        "disturb, the status pill, the game overlay, the wake word, talk-over-me, conversation mode (listening for " +
+        "follow-ups without the wake word), daily rhythm, proactive " +
         "alerts and their categories, push notifications, the microphone, overlay animation. Use this whenever " +
-        "Zach says to turn something of Marvin's on or off — never tell him to open Settings himself. " +
+        "Zach says to turn something of Marvin's on or off — never tell him to open Settings himself. Pass the " +
+        "switch's own name ('wall presence', not 'wall') — several share a word, and a vague name gets a 'which one?'. " +
         "action 'list' returns every switch with its current state.";
 
     public object InputSchema => new
@@ -64,8 +67,15 @@ public sealed class SettingsTool(Func<IReadOnlyList<SettingsControl>> controls, 
         if (action == "list" || name.Length == 0) return Describe(list);
 
         var wanted = Resolve(name);
-        var toggle = list.OfType<SettingsToggle>().FirstOrDefault(c => Matches(c.Name, wanted));
-        var choice = list.OfType<SettingsChoice>().FirstOrDefault(c => Matches(c.Name, wanted));
+        // First-substring-wins flipped the WRONG switch: "wall" matched "Wall mode" when "Wall presence" was meant,
+        // turning the projector off. An exact name wins; otherwise one match is fine and several means ask.
+        var hits = list.Where(c => c is SettingsToggle or SettingsChoice && Matches(c.Name, wanted)).ToList();
+        var exact = hits.FirstOrDefault(c => Normalize(c.Name) == wanted || Normalize(StripParen(c.Name)) == wanted);
+        if (exact is null && hits.Count > 1)
+            return $"Which one — {string.Join(" or ", hits.Select(c => c.Name))}?";
+        var hit = exact ?? hits.FirstOrDefault();
+        var toggle = hit as SettingsToggle;
+        var choice = hit as SettingsChoice;
         if (toggle is null && choice is null)
             return $"I don't have a setting called \"{name}\". Say \"list my settings\" and I'll read them out.";
 
@@ -129,6 +139,8 @@ public sealed class SettingsTool(Func<IReadOnlyList<SettingsControl>> controls, 
             if (s.Contains(word)) return control;
         return s;
     }
+
+    private static string StripParen(string s) => s.Contains('(') ? s[..s.IndexOf('(')].Trim() : s;
 
     private static bool Matches(string controlName, string wanted)
     {

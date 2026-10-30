@@ -77,8 +77,11 @@ public class ScheduleTests : IDisposable
         Assert.Contains("call mom", week);
 
         await _tool.ExecuteAsync(J("""{ "action":"clear", "day":"today" }"""));
-        Assert.Empty(_memory.GetSchedule(DateTime.Today.ToString("yyyy-MM-dd")));
-        Assert.Single(_memory.GetSchedule(DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")));
+        // Built-in holidays are overlaid on reads (and can't be cleared) — count only real events.
+        static IEnumerable<string> Real(MemoryStore m, DateTime d) =>
+            m.GetSchedule(d.ToString("yyyy-MM-dd")).Select(e => e.Description).Except(Holidays.On(DateOnly.FromDateTime(d)));
+        Assert.Empty(Real(_memory, DateTime.Today));
+        Assert.Single(Real(_memory, DateTime.Today.AddDays(1)));
     }
 
     public void Dispose() { _memory.Dispose(); try { File.Delete(_path); } catch { } }

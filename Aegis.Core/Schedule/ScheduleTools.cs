@@ -90,6 +90,8 @@ public static class ScheduleHelper
     /// narrows to work/shift events (the "what do I work" phrasing).</summary>
     public static string AnswerDay(MemoryStore memory, string dayToken, bool workOnly)
     {
+        // Live 2026-10-30: "this weekend" got read as the whole week and Tuesday's work day was listed as "this weekend".
+        if (dayToken.Contains("weekend", StringComparison.OrdinalIgnoreCase)) return AnswerWeekend(memory);
         var date = ResolveDate(dayToken.Trim().Length == 0 ? "today" : dayToken);
         if (date is null) return $"Which day? I couldn't read \"{dayToken}\".";
         var all = memory.GetSchedule(date);
@@ -122,6 +124,60 @@ public static class ScheduleHelper
             }
         }
         return "Nothing else coming up in the next week.";
+    }
+
+    /// <summary>Answer "what's on this weekend" — Saturday + Sunday ONLY (today counts; on a Sunday, just today).</summary>
+    public static string AnswerWeekend(MemoryStore memory, DateTime? today = null)
+    {
+        var t = (today ?? DateTime.Today).Date;
+        var sat = t.DayOfWeek == DayOfWeek.Sunday ? t.AddDays(-1) : t.AddDays(((int)DayOfWeek.Saturday - (int)t.DayOfWeek + 7) % 7);
+        var days = new[] { sat, sat.AddDays(1) }.Where(d => d >= t).ToList();
+        var parts = days.Select(d =>
+        {
+            var list = memory.GetSchedule(d.ToString("yyyy-MM-dd"));
+            return $"{d:dddd, MMM d}: {(list.Count == 0 ? "nothing" : string.Join(", ", list.Select(Item)))}";
+        });
+        return $"This weekend — {string.Join(". ", parts)}.";
+    }
+
+    private static string Stem(string w) => w.Length > 3 ? w.TrimEnd('s') : w;
+
+    private static readonly HashSet<string> FindFiller =
+        ["i", "my", "the", "a", "an", "is", "are", "at", "on", "in", "for", "of", "to", "this", "that", "next", "upcoming", "event", "thing"];
+
+    private static string[] FindWords(string s) =>
+        Regex.Replace(s.ToLowerInvariant().Replace("’", "'"), @"'s\b", "")
+            .Split([' ', ',', '.', '?', '!', '\'', '-'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !FindFiller.Contains(w)).ToArray();
+
+    /// <summary>Answer "when is X" — finds X by description across the next ~3 months (holidays included).
+    /// Every word must match ("jay's performance" finds "Jay performance in Bowling Green"). Null when nothing
+    /// matches, so the router can fall through ("when is the Super Bowl" is a web question, not his calendar).</summary>
+    public static string? AnswerWhen(MemoryStore memory, string what, DateTime? today = null)
+    {
+        // Live 2026-10-30: "when is Jay's performance" got "not scheduled for today" — reads only knew a DAY, not a thing.
+        var words = FindWords(what);
+        if (words.Length == 0) return null;
+        var t = (today ?? DateTime.Today).Date;
+        var hits = memory.GetScheduleRange(t.ToString("yyyy-MM-dd"), t.AddDays(90).ToString("yyyy-MM-dd"))
+            .Where(e =>
+            {
+                // Whole words (a substring would let "it" match "Kitchen"); TrimEnd('s') so "rehearsals" finds "rehearsal".
+                var desc = FindWords(e.Description).Select(Stem).ToHashSet();
+                return words.All(w => desc.Contains(Stem(w)));
+            })
+            .Take(3).ToList();
+        if (hits.Count == 0) return null;
+
+        string When((string Date, string Time, string Description) e)
+        {
+            var d = DateTime.Parse(e.Date).Date;
+            var day = d == t ? "today" : d == t.AddDays(1) ? "tomorrow" : d.ToString("dddd, MMM d");
+            return e.Time.Length > 0 ? $"{day} at {e.Time}" : day;
+        }
+        return hits.Count == 1
+            ? $"{hits[0].Description} is {When(hits[0])}."
+            : string.Join("; ", hits.Select(e => $"{e.Description} — {When(e)}")) + ".";
     }
 
     /// <summary>Answer "what does my week look like" — the next 7 days grouped by day.</summary>
@@ -157,20 +213,23 @@ public sealed class ScheduleTool(MemoryStore memory, Action? onShow = null) : IT
         "if known] plus any of new_time / new_end / new_description; moving the start keeps the duration if it " +
         "had an end); 'remove' (day + description — deletes ONE matching event; to fix a single wrong entry, NOT " +
         "clear); 'read' (day, default today — 'what's on today', 'what do I have Wednesday'); 'week' (next 7 " +
-        "days); 'next' ('what's next'); 'show' (pop the visual Schedule tab); 'clear' (a whole day, or 'week'/" +
+        "days); 'next' ('what's next'); 'find' (description — 'when is Jay's performance', 'when's my dentist': " +
+        "searches the next 3 months by name, no day needed); 'show' (pop the visual Schedule tab); 'clear' (a whole day, or 'week'/" +
         "'all' — only when he really means the whole day). 'day' takes a weekday, 'today', 'tomorrow', or a " +
-        "date; times like '2pm', '2:30pm', '14:00', 'noon'. The morning brief already reads today's schedule.";
+        "date; times like '2pm', '2:30pm', '14:00', 'noon'. The morning brief already reads today's schedule. " +
+        "US holidays (Halloween, Thanksgiving, Christmas, Easter, July 4th, etc.) are BUILT IN — computed every " +
+        "year and always shown on the calendar and in reads; never 'add' them, and they can't be removed.";
 
     public object InputSchema => new
     {
         type = "object",
         properties = new
         {
-            action = new { type = "string", @enum = new[] { "add", "update", "remove", "read", "week", "next", "show", "clear" } },
-            day = new { type = "string", description = "Weekday / 'today' / 'tomorrow' / a date. For clear: also 'week' or 'all'. Optional for 'update' (searches the next 2 weeks if omitted)." },
+            action = new { type = "string", @enum = new[] { "add", "update", "remove", "read", "week", "next", "find", "show", "clear" } },
+            day = new { type = "string", description = "Weekday / 'today' / 'tomorrow' / 'weekend' / a date. For clear: also 'week' or 'all'. Optional for 'update' (searches the next 2 weeks if omitted)." },
             time = new { type = "string", description = "Start time, e.g. '2pm', '14:00', 'noon' (for add)" },
             end = new { type = "string", description = "Optional END time for a shift/range, e.g. '9pm' (for add)" },
-            description = new { type = "string", description = "What the event is — for 'add'; or the text to MATCH for 'update'/'remove'" },
+            description = new { type = "string", description = "What the event is — for 'add'; or the text to MATCH for 'update'/'remove'/'find'" },
             new_time = new { type = "string", description = "For 'update': the new START time" },
             new_end = new { type = "string", description = "For 'update': the new END time (e.g. 'make it end at 4')" },
             new_description = new { type = "string", description = "For 'update': rename the event to this" },
@@ -299,6 +358,11 @@ public sealed class ScheduleTool(MemoryStore memory, Action? onShow = null) : IT
 
             case "next":
                 return Task.FromResult(ScheduleHelper.AnswerNext(memory));
+
+            case "find":
+                if (desc.Length == 0) return Task.FromResult("What should I look for on your schedule?");
+                return Task.FromResult(ScheduleHelper.AnswerWhen(memory, desc)
+                    ?? $"I don't see \"{desc}\" on your schedule in the next 3 months.");
 
             case "remove":
             {

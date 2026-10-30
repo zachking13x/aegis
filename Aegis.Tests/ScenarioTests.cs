@@ -32,17 +32,19 @@ public class ScenarioTests : IDisposable
             m.AddScheduleEvent(tomorrow, 1080, "6:00 PM", "gym");
 
             // "What's on tomorrow?" — both show.
-            Assert.Equal(new[] { "work 9-5", "gym" }, m.GetSchedule(tomorrow).Select(e => e.Description));
+            // (built-in holidays are overlaid on reads — ignore them so this doesn't fail the day before Halloween)
+            var holidays = Aegis.Core.Schedule.Holidays.On(DateOnly.Parse(tomorrow));
+            Assert.Equal(new[] { "work 9-5", "gym" }, m.GetSchedule(tomorrow).Select(e => e.Description).Except(holidays));
 
             // "Actually the gym was wrong, drop just that." — the correction must not nuke the day (the old bug).
             var removed = m.RemoveScheduleEvent(tomorrow, "gym");
             Assert.Equal(new[] { "gym" }, removed);
-            Assert.Equal(new[] { "work 9-5" }, m.GetSchedule(tomorrow).Select(e => e.Description));
+            Assert.Equal(new[] { "work 9-5" }, m.GetSchedule(tomorrow).Select(e => e.Description).Except(holidays));
         }
 
         // Restart the PC. Ask again — the corrected schedule survived.
         using (var m2 = new MemoryStore(Db))
-            Assert.Equal(new[] { "work 9-5" }, m2.GetSchedule(tomorrow).Select(e => e.Description));
+            Assert.Equal(new[] { "work 9-5" }, m2.GetSchedule(tomorrow).Select(e => e.Description).Except(Aegis.Core.Schedule.Holidays.On(DateOnly.Parse(tomorrow))));
     }
 
     [Fact]

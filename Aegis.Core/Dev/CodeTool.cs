@@ -73,7 +73,7 @@ public sealed class CodeTool : ITool
             }
             case "build":
             {
-                var tc = ProjectToolchain.Detect(dir);
+                var tc = ProjectToolchain.Detect(dir) is { } found ? ProjectToolchain.AvoidSelfLock(found, dir, AppContext.BaseDirectory) : null;
                 if (tc is null) return UnknownToolchain(dir, projectName);
                 if (!tc.CanBuild) return $"{projectName} is {tc.Language} — no separate build step; run the tests instead.";
                 var (ok, msg, _) = await _gate.RequireAsync(new ActionPayload(
@@ -85,7 +85,7 @@ public sealed class CodeTool : ITool
             }
             case "test":
             {
-                var tc = ProjectToolchain.Detect(dir);
+                var tc = ProjectToolchain.Detect(dir) is { } found ? ProjectToolchain.AvoidSelfLock(found, dir, AppContext.BaseDirectory) : null;
                 if (tc is null) return UnknownToolchain(dir, projectName);
                 if (!tc.CanTest) return $"{projectName} is {tc.Language} — I didn't find a standard test runner for it.";
                 var (ok, msg, _) = await _gate.RequireAsync(new ActionPayload(

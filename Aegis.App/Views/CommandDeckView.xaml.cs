@@ -187,6 +187,9 @@ public partial class CommandDeckView : UserControl
     // ================= nav rail =================
     private readonly Dictionary<string, Action> _navActions = new();
 
+    /// <summary>Hook a nav item's action without widening Bind (used by the Wall picker).</summary>
+    public void AddNavAction(string key, Action action) => _navActions[key] = action;
+
     private static readonly Brush NavActiveBg = Frozen("#0D1D14");
     private static readonly Brush NavActiveBorder = Frozen("#1F4630");
     private static readonly FontFamily Mdl2 = new("Segoe MDL2 Assets");
@@ -196,7 +199,7 @@ public partial class CommandDeckView : UserControl
         (string key, string glyph, string label)[] items =
         {
             ("home", "", "Home"), ("chat", "", "Chat"), ("calendar", "", "Calendar"),
-            ("files", "", "Files"), ("knowledge", "", "Knowledge"), ("voice", "", "Voice"), ("settings", "", "Settings"),
+            ("files", "", "Files"), ("knowledge", "", "Knowledge"), ("voice", "", "Voice"), ("wall", "", "Wall"), ("settings", "", "Settings"),
         };
         foreach (var (key, glyph, label) in items)
         {

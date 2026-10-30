@@ -17,8 +17,42 @@ namespace Aegis.App;
 public sealed class AegisServices : IDisposable
 {
     public UsageLogger Usage { get; }
+    public ApiKeyPool KeyPool { get; }
+    public const string BackupApiKeyName = "anthropic_api_key_2";
     public SpendGuard Guard { get; }
     private readonly AnthropicClient _anthropic;
+    private readonly OllamaClient _local;
+    private readonly OllamaVisionClient _localVision;
+    private Aegis.Core.Routing.IToolPicker _toolPicker = null!;  // set during construction; used by WarmUpLocalBrain
+    private Aegis.Core.Tools.ToolRegistry _tools = null!;
+
+    /// <summary>Switch the active brain live: "local" (Ollama) or "claude". Vision follows it.</summary>
+    public void UseBrain(string which) => ModelClient.Use(which == "claude" ? _anthropic : _local);
+    public bool BrainIsLocal => ModelClient.IsLocal;
+
+    /// <summary>Pre-load the local model into VRAM and warm the tool-picker embeddings in the background, so the
+    /// FIRST turn after a boot isn't a ~40s cold model load. Best-effort and fire-and-forget; safe to call before
+    /// Ollama is fully up (it just fails quietly and the first real turn pays the load cost instead).</summary>
+    // 1×1 PNG — just enough image to make Ollama load the vision model.
+    private static readonly byte[] TinyPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+
+    public void WarmUpLocalBrain()
+    {
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                // Tiny generate → loads the brain model resident (keep_alive holds it).
+                await _local.SendAsync(new { max_tokens = 1, messages = new[] { new { role = "user", content = "hi" } } });
+                // Warm the picker's one-time tool embedding so the first turn's pick is instant too.
+                await _toolPicker.PickAsync("hello", _tools.All, System.Threading.CancellationToken.None);
+                // Load the eyes too (they fit beside the brain), so the first "what's on my screen" isn't a cold load.
+                await _localVision.DescribeAsync(TinyPng, "warm-up");
+            }
+            catch { /* Ollama not up yet or model missing — the first turn will load it instead */ }
+        });
+    }
     public Aegis.Core.Api.SwitchableModelClient ModelClient { get; }
     public Aegis.Core.Screen.ScreenSession ScreenSession { get; } = new();
     public Brain Brain { get; }
@@ -55,6 +89,10 @@ public sealed class AegisServices : IDisposable
     /// <summary>Set by the App (owns the overlay surface); the router calls it for mode steps + voice.</summary>
     public Action<bool>? OverlayToggleRequested { get; set; }
 
+    /// <summary>Set by the App (owns the projector wall); the router calls it for "wall mode on/off". Returns the
+    /// ACTUAL resulting state (true = a wall window is up) so the spoken ack reflects reality, not intent.</summary>
+    public Func<bool, bool>? WallToggleRequested { get; set; }
+
     /// <summary>Set by the App; the router calls it for "switch to X theme" (returns null if not a theme).</summary>
     public Func<string, string?>? ThemeChangeRequested { get; set; }
 
@@ -70,6 +108,21 @@ public sealed class AegisServices : IDisposable
     public Action<bool>? ShowHologramRequested { get; set; }    // Airglass: floating 3D hologram (true = on the wall)
     public Action<string, string, string?>? ShowHologramModelRequested { get; set; } // glb url, label, where ("wall"/null)
     public Action? ClearHologramRequested { get; set; }
+
+    // The projector wall. The deck is pure state (Core); the App owns the window and answers these.
+    public Aegis.Core.Wall.WallDeck Wall { get; } = new();
+    public Action? WallOnRequested { get; set; }                 // turn wall mode on (if it's off)
+    public Func<bool>? WallVisible { get; set; }                 // is the wall window up?
+    public Func<bool, string?>? WallWindowRequested { get; set; } // true = throw the foreground window to the wall, false = bring it back
+    public Action<string>? TwitchChannelChanged { get; set; }
+    public Func<Aegis.Core.Wall.StreamingService, string>? OpenServiceRequested { get; set; } // movie mode → service on the wall
+    public Func<string, bool, string?>? ThrowAppRequested { get; set; }  // "put spotify on the wall" (null = not an app); bool = open a fresh window
+    public Func<string, string>? SceneryRequested { get; set; }    // "put on a fall scene"
+    public Func<IReadOnlyList<string>>? WallWindowTitles { get; set; } // real windows on the projector right now
+    public Action? WallPickerRequested { get; set; }               // "open the wall picker" → cockpit Wall tab
+    public Func<string>? ScreensNow { get; set; }                  // every screen + what's on it, for "the one on my right screen"
+    public ScreenActor Actor { get; } = new();                     // the screen agent's hands (the App adds the wall's windows)
+    private void EnsureWall() => WallOnRequested?.Invoke();
 
     /// <summary>Set by the App; "open/show my grocery list" pops the cockpit's KNOWS tab (which lists live on).</summary>
     public Action? ShowKnowledgeRequested { get; set; }
@@ -108,10 +161,15 @@ public sealed class AegisServices : IDisposable
         Aegis.Core.Personality.Name = string.IsNullOrWhiteSpace(settings.AssistantName) ? "Marvin" : settings.AssistantName.Trim();
         Usage = new UsageLogger(AegisPaths.DataDir);
         Guard = new SpendGuard(Usage);
-        _anthropic = new AnthropicClient(apiKey, Usage);
-        // Brain = Claude, and only Claude. The local Ollama backend was removed — Claude is the sole brain
-        // Marvin ever sees or operates from. (SwitchableModelClient is kept as the single seam the Brain holds.)
-        ModelClient = new SwitchableModelClient(_anthropic);
+        // Both of Zach's Console accounts: #1 until it's out of credits, then the backup (Settings → Brain).
+        KeyPool = new ApiKeyPool([apiKey, SecretStore.Get(BackupApiKeyName)]);
+        _anthropic = new AnthropicClient(KeyPool, Usage);
+        // Brain: LOCAL (Ollama) by default since 2026-10-26 — layered: tool picker → slim prompt + rule cards →
+        // guarded calls (Brain) — with Claude as the last-resort rescue whenever credits exist. Settings → Brain
+        // flips to Claude-first live (UseBrain).
+        _local = new OllamaClient(new OllamaOptions(settings.LocalModel, settings.OllamaUrl, settings.LocalContextTokens));
+        _localVision = new OllamaVisionClient(settings.LocalVisionModel, settings.OllamaUrl);
+        ModelClient = new SwitchableModelClient(settings.Brain == "claude" ? _anthropic : _local);
         var client = ModelClient;
 
         Theme = new Theming.ThemeManager(settings.ThemeId); // applies the saved theme's palette before windows render
@@ -144,7 +202,8 @@ public sealed class AegisServices : IDisposable
         // App after construction; fails safe (deny) until then.
         Confirm = new ConfirmationGate(Memory, (p, ct) =>
             DesktopConfirm is { } prompt ? prompt(p, ct)
-                                         : Task.FromResult(new ConfirmOutcome(ConfirmDecision.Cancelled, p)));
+                                         : Task.FromResult(new ConfirmOutcome(ConfirmDecision.Cancelled, p)),
+            new VoiceApproval()); // spoken yes/no for gated actions on a voice turn
 
         Resolver = new AppResolver();
         var liveContext = new LiveContext();
@@ -198,6 +257,7 @@ public sealed class AegisServices : IDisposable
         tools.Register(new CloseAppTool(Confirm));     // force path → gated
         tools.Register(new RestartAppTool(Resolver));
         tools.Register(openUrl);
+        tools.Register(new WebSearchTool(openUrl.Open)); // local brain only — Claude turns use Anthropic's server web_search
         tools.Register(new CheckUpdatesTool(winget));
         tools.Register(new ApplyUpdateTool(winget, Confirm)); // install → gated
         tools.Register(new InstallAppTool(winget, Confirm));  // TASK-T2 install new app → gated
@@ -240,16 +300,20 @@ public sealed class AegisServices : IDisposable
         tools.Register(new BrowserSwitchTabTool(Browser));
         tools.Register(new BrowserCloseTabsTool(Browser));
         tools.Register(new QueryHistoryTool(Memory, FocusLens)); // TASK-INT1 read-only "ask about my past"
+        tools.Register(new CapabilityGapTool(Memory));          // "can't do X yet" → logged gap → drafted, approved fix
         tools.Register(new DevTool(Confirm));                   // TASK-INT4 dev shortcuts (read free, build/test gated)
         tools.Register(new Aegis.Core.Dev.CodeTool(Confirm));   // coding agent: overview/search free, build/test gated, versatile
         tools.Register(new EditFileTool(Confirm));              // surgical code edits → gated
         tools.Register(new EnterGameModeTool(Resolver));        // game mode: launch CAT + Apple Music, then ask
-        // Vision is Claude's eyes — the only brain now, so look_at_screen always goes through Claude.
-        Aegis.Core.Api.IVisionClient ActiveVision() => _anthropic;
+        var streamMode = new EnterStreamModeTool(Resolver);     // stream mode: audio devices + Stream Command + Fortnite
+        tools.Register(streamMode);
+        // Vision follows the brain: local eyes (Ollama VL) when the brain is local, Claude's otherwise.
+        Aegis.Core.Api.IVisionClient ActiveVision() => ModelClient.IsLocal ? _localVision : _anthropic;
         tools.Register(new LookAtScreenTool(
-            ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap, ScreenSession));
+            ActiveVision, Diagnostics, ScreenCapture.Capture, () => settings.ScreenReadDailyCap, ScreenSession,
+            monitorCount: () => ScreenCapture.MonitorCount));
         tools.Register(new Aegis.Core.Tools.ActOnScreenTool(     // screen acting: one-off gated OR autonomous in a task
-            new ScreenActor(), Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
+            Actor, Confirm, Diagnostics, () => settings.ScreenReadDailyCap, ScreenSession)); // screen=untrusted, irreversible always gated
         tools.Register(new StartScreenTaskTool(ScreenSession, Confirm)); // step 4: task-approve then autonomous
         tools.Register(new PlayMediaTool(ScreenSession)); // music playback → benign, NO approval (bounded autonomous session)
         tools.Register(new OpenStageTool(() => ShowStageRequested?.Invoke())); // "open barehands" → the Stage window
@@ -261,6 +325,21 @@ public sealed class AegisServices : IDisposable
         tools.Register(new LocateFileTool(FileIndex));          // resolve a file's PATH for read/edit (safe, read-only)
         tools.Register(new SettingsTool(() => SettingsControls?.Invoke() ?? [], Confirm)); // work its own switches by voice
         tools.Register(new MoveWindowTool());                   // TASK-WIN1 (safe — reposition, non-destructive)
+        // The projector wall: Marvin's output canvas + scenes. All benign display; each turns the wall on if it's off.
+        tools.Register(new Aegis.Core.Wall.ShowOnWallTool(Wall, EnsureWall));
+        tools.Register(new Aegis.Core.Wall.WallSceneTool(Wall, EnsureWall));
+        tools.Register(new Aegis.Core.Wall.WallStepsTool(Wall, EnsureWall));
+        tools.Register(new Aegis.Core.Wall.FocusSessionTool(Wall, EnsureWall));
+        tools.Register(new Aegis.Core.Wall.BoardTool(Memory, Wall));
+        tools.Register(new WallWindowTool((action, app) => action switch
+        {
+            "return" => WallWindowRequested?.Invoke(false) ?? "Nothing's up on the wall to bring back.",
+            "throw_app" when !string.IsNullOrWhiteSpace(app) => Aegis.Core.Wall.StreamingServices.Parse(app) is { } svc
+                ? OpenServiceRequested?.Invoke(svc) ?? "The wall isn't ready."
+                : ThrowAppRequested?.Invoke(app, false) ?? $"I couldn't find an app called {app}.",
+            _ => WallWindowRequested?.Invoke(true) ?? "The wall isn't ready.",
+        }));
+        tools.Register(new Aegis.Core.Wall.WallSceneryTool(q => SceneryRequested?.Invoke(q) ?? "The wall isn't ready."));
         tools.Register(new ScreenshotTool());                   // "take a screenshot" → saves a PNG (benign)
         tools.Register(new CaptureClipboardTool(Memory, readClipboard)); // TASK-CLIP1 (additive)
         tools.Register(new ListCapturesTool(Memory));           // TASK-CLIP1 (read-only)
@@ -295,12 +374,27 @@ public sealed class AegisServices : IDisposable
         // DND has one source of truth (Controller.IsDnd); the router and the live
         // context reach it through closures resolved after construction.
         ConversationController? controllerRef = null;
+        var wallCommands = new Aegis.Core.Wall.WallCommands(Wall, EnsureWall, openUrl.Open,
+            on => WallWindowRequested?.Invoke(on), Memory, c => TwitchChannelChanged?.Invoke(c),
+            openService: svc => OpenServiceRequested?.Invoke(svc) ?? "The wall isn't ready.",
+            throwApp: (app, fresh) => ThrowAppRequested?.Invoke(app, fresh),
+            findScenery: q => SceneryRequested?.Invoke(q) ?? "The wall isn't ready.",
+            openPicker: () => WallPickerRequested?.Invoke());
+        // The wall's remembered taste: liked/disliked ambient styles and whether scenery plays muted.
+        foreach (var t in Memory.WallTastes("ambient", 1)) Wall.AmbientLiked.Add(t.Id);
+        foreach (var t in Memory.WallTastes("ambient", -1)) Wall.AmbientDisliked.Add(t.Id);
+        if (Wall.AmbientDisliked.Contains(Wall.AmbientStyle)) Wall.NextAmbient();
+        Wall.SetSceneryMuted(Memory.GetPreferenceValue(Aegis.Core.Wall.WallCommands.SceneryMutedPref) == "true");
+        if (double.TryParse(Memory.GetPreferenceValue(Aegis.Core.Wall.WallCommands.SceneryBrightnessPref),
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var savedBright))
+            Wall.SetSceneryBrightness(savedBright);
         ModeManager? modeRef = null;
         Router = new LocalIntentRouter(Resolver, volume, media, stats, Memory, window,
             setDnd: v => { if (controllerRef is not null) controllerRef.IsDnd = v; },
             openUrl: openUrl,
             setCockpit: v => CockpitToggleRequested?.Invoke(v),
             setOverlay: v => OverlayToggleRequested?.Invoke(v),
+            setWall: v => WallToggleRequested?.Invoke(v) ?? false,
             exitMode: m => modeRef?.Exit(m) ?? "Modes aren't ready yet.",
             handoffToPhone: HandoffToPhone,
             setTheme: name => ThemeChangeRequested?.Invoke(name),
@@ -315,9 +409,16 @@ public sealed class AegisServices : IDisposable
             contentPanel: kind => ContentPanelRequested?.Invoke(kind),
             windowAction: a => WindowActionRequested?.Invoke(a),
             showHologram: onWall => ShowHologramRequested?.Invoke(onWall),
-            clearHologram: () => ClearHologramRequested?.Invoke());
+            clearHologram: () => ClearHologramRequested?.Invoke(),
+            enterStreamMode: streamMode.Enter,
+            wall: wallCommands.TryHandle);
+        // What's really up there, every turn — chat history said "you closed it" while a browser sat on the wall.
+        liveContext.Wall = () => WallVisible?.Invoke() == true
+            ? Wall.Describe() + (WallWindowTitles?.Invoke() is { Count: > 0 } w ? "; windows on the projector: " + string.Join(", ", w.Select(t => $"\"{t}\"")) : "; no app windows on the projector")
+            : null;
         liveContext.IsDnd = () => controllerRef?.IsDnd ?? false;
         liveContext.Location = () => Location.Label; // ambient: the model always knows where Zach is
+        liveContext.Screens = () => ScreensNow?.Invoke();  // which screen is which, and what's on each
         // TASK-INT2: feed context-adaptation inputs (toggle + today's focus score).
         liveContext.ContextAdaptEnabled = () => settings.ContextAdaptationEnabled;
         liveContext.FocusScoreToday = () => FocusLens.Day(DateOnly.FromDateTime(DateTime.Now))?.FocusScore;
@@ -329,20 +430,26 @@ public sealed class AegisServices : IDisposable
 
         Cockpit = new CockpitMetrics(Hardware, Memory);
 
-        // Claude gets the full toolset directly (no local RAG router needed — that was only to keep a small
-        // local model focused). The rescue-brain slot is left null: with Claude as the only brain there's
-        // nothing to rescue from.
-        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession);
+        var toolPicker = ToolPickers.Default(settings.OllamaUrl); // one instance: it embeds the tool list once
+        _toolPicker = toolPicker; _tools = tools;                 // for WarmUpLocalBrain
+        // Local turns: the hybrid picker shows the model a focused handful of tools; a fumbled local turn is retried
+        // on Claude (the rescue) when credits exist. Claude-first turns ignore the picker and see every tool.
+        Brain = new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, Conversation, ScreenSession,
+            fallback: _anthropic, toolPicker: toolPicker);
 
         // Background jobs ("keep working, ping me when done"). Each job runs on its OWN fresh Brain (isolated
         // history, no persisted-conversation seeding, no screen session) so it can run concurrently with the
         // live turn without corrupting its history. Tools + model client + memory are shared. Registered into
         // the same ToolRegistry (Brain reads it lazily each turn, so post-construction registration is fine).
         BackgroundTasks = new Aegis.Core.Tasks.BackgroundTaskService(Memory, (goal, ct) =>
-            new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, conversation: null, screenSession: null)
+            new Brain(client, tools, Guard, Resolver, Memory, liveContext, Usage, conversation: null, screenSession: null,
+                fallback: _anthropic, toolPicker: toolPicker)
                 .ConverseAsync(goal, ct));
         tools.Register(new Aegis.Core.Tasks.RunInBackgroundTool(BackgroundTasks));
         tools.Register(new Aegis.Core.Tasks.CheckTasksTool(Memory));
+        // Ground truth for the local-brain eval harness + tool-picker training (never let them drift from the code).
+        try { ToolCatalog.Write(tools, AegisPaths.DataDir); }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("tool-catalog write failed: " + ex.Message); } // eval-only artifact; never block startup
 
         // Start on the configured engine/voice. Never blocks startup on a download or a missing
         // engine — falls back to a Windows voice (WinRT, so the better voices are available too).
@@ -359,6 +466,8 @@ public sealed class AegisServices : IDisposable
         Controller.WakeThreshold = (float)settings.WakeThreshold;
         Controller.SilenceTolerance = TimeSpan.FromMilliseconds(settings.ListenSilenceMs);
         Controller.MaxListen = TimeSpan.FromSeconds(settings.ListenMaxSeconds);
+        Controller.ConversationMode = settings.ConversationMode;
+        Controller.DeskUtterance = said => Confirm.Voice?.Hear(said, DateTime.UtcNow);
         Controller.VoiceBargeIn = settings.VoiceBargeIn;
 
         Browser.Start();

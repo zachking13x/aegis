@@ -33,6 +33,7 @@ public static class ToolReceipts
         ["install_app"] = ("APP", "INSTALLED"),
         ["uninstall_app"] = ("APP", "UNINSTALLED"),
         ["open_url"] = ("BROWSER", "OPENED"),
+        ["web_search"] = ("WEB", "SEARCHED"),
         ["move_window"] = ("WINDOW", "MOVED"),
         ["snap_window"] = ("WINDOW", "SNAPPED"),
         ["set_volume"] = ("VOLUME", "SET"),
@@ -46,6 +47,7 @@ public static class ToolReceipts
         ["remember_skill"] = ("SKILL", "LEARNED"),
         ["forget"] = ("MEMORY", "FORGOTTEN"),
         ["record_correction"] = ("MEMORY", "CORRECTED"),
+        ["capability_gap"] = ("FEATURE REQUEST", "LOGGED"),
         ["track_habit"] = ("HABITS", "LOGGED"),
         ["track_finances"] = ("FINANCES", "LOGGED"),
         ["save_routine"] = ("ROUTINE", "SAVED"),
@@ -53,6 +55,7 @@ public static class ToolReceipts
         ["backup_data"] = ("BACKUP", "CREATED"),
         ["undo_last"] = ("LAST CHANGE", "UNDONE"),
         ["enter_game_mode"] = ("GAME MODE", "ON"),
+        ["enter_stream_mode"] = ("STREAM MODE", "ON"),
         ["run_in_background"] = ("BACKGROUND TASK", "STARTED"),
         ["start_screen_task"] = ("SCREEN TASK", "STARTED"),
     };
@@ -65,11 +68,12 @@ public static class ToolReceipts
     {
         ["add"] = "ADDED", ["save"] = "SAVED", ["update"] = "UPDATED", ["edit"] = "UPDATED",
         ["remove"] = "REMOVED", ["delete"] = "REMOVED", ["clear"] = "CLEARED",
+        ["propose"] = "PLAN DRAFTED", ["resolve"] = "CLOSED",
     };
 
     // the argument most likely to name WHAT was changed, in preference order
     private static readonly string[] DetailKeys =
-        { "description", "item", "title", "text", "name", "app", "path", "url", "message", "label" };
+        { "description", "item", "title", "text", "name", "app", "path", "url", "message", "label", "capability" };
 
     public static ToolReceipt? Describe(string tool, JsonElement input, bool isError)
     {

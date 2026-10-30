@@ -49,6 +49,12 @@ public sealed partial class MemoryStore : IDisposable
             CREATE TABLE IF NOT EXISTS corrections(id INTEGER PRIMARY KEY AUTOINCREMENT, lesson TEXT NOT NULL, created TEXT NOT NULL);
             -- self-fixing loop: log of turns Marvin struggled on (telemetry + raw material for lessons), NOT injected
             CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY AUTOINCREMENT, request TEXT NOT NULL, failure TEXT NOT NULL, backend TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
+            -- capability gaps: things Marvin had to say "I can't do that" to, + its drafted fix plan (open/proposed/built/dismissed)
+            CREATE TABLE IF NOT EXISTS capability_gaps(id INTEGER PRIMARY KEY AUTOINCREMENT, capability TEXT NOT NULL, request TEXT NOT NULL, asks INTEGER NOT NULL DEFAULT 1, proposal TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', created TEXT NOT NULL, updated TEXT NOT NULL);
+            -- the wall's task board (kanban): todo / doing / done, voice-driven
+            CREATE TABLE IF NOT EXISTS board(id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, col TEXT NOT NULL, updated TEXT NOT NULL);
+            -- the wall's taste: liked/disliked scenery videos and ambient styles (+1 / -1)
+            CREATE TABLE IF NOT EXISTS wall_taste(kind TEXT NOT NULL, id TEXT NOT NULL, verdict INTEGER NOT NULL, label TEXT, updated TEXT NOT NULL, PRIMARY KEY(kind, id));
             -- documents Marvin created for Zach (write_document), so he can pull them up + reopen later
             CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL);
             -- background jobs Marvin is working on ("keep working, ping me when done") — goal, status, result
@@ -215,10 +221,19 @@ public sealed partial class MemoryStore : IDisposable
         return id;
     }
 
-    /// <summary>One day's events, earliest first.</summary>
-    public IReadOnlyList<(string Time, string Description)> GetSchedule(string date) =>
-        Query("SELECT time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
+    /// <summary>One day's events, earliest first — holidays (computed, all-day) lead the day.</summary>
+    public IReadOnlyList<(string Time, string Description)> GetSchedule(string date)
+    {
+        var stored = Query("SELECT time_display, description FROM schedule WHERE date = $1 ORDER BY minutes",
             r => (r.GetString(0), r.GetString(1)), date);
+        if (!DateOnly.TryParse(date, out var d)) return stored;
+        return HolidaysNotIn(Aegis.Core.Schedule.Holidays.On(d), stored.Select(e => e.Item2))
+            .Select(h => ("", h)).Concat(stored).ToList();
+    }
+
+    // A holiday Zach already added by hand ("Halloween party") isn't shown twice.
+    private static IEnumerable<string> HolidaysNotIn(IEnumerable<string> holidays, IEnumerable<string> descriptions) =>
+        holidays.Where(h => !descriptions.Any(d => d.Contains(h, StringComparison.OrdinalIgnoreCase)));
 
     public sealed record ScheduleEvent(long Id, string Date, int Minutes, int? EndMinutes, string Time, string Description);
 
@@ -296,9 +311,18 @@ public sealed partial class MemoryStore : IDisposable
             r => (r.GetInt32(0), r.GetString(1), r.GetString(2)), date);
 
     /// <summary>Events across a date range (inclusive), grouped-friendly: ordered by date then time.</summary>
-    public IReadOnlyList<(string Date, string Time, string Description)> GetScheduleRange(string fromDate, string toDate) =>
-        Query("SELECT date, time_display, description FROM schedule WHERE date >= $1 AND date <= $2 ORDER BY date, minutes",
+    public IReadOnlyList<(string Date, string Time, string Description)> GetScheduleRange(string fromDate, string toDate)
+    {
+        var stored = Query("SELECT date, time_display, description FROM schedule WHERE date >= $1 AND date <= $2 ORDER BY date, minutes",
             r => (r.GetString(0), r.GetString(1), r.GetString(2)), fromDate, toDate);
+        if (!DateOnly.TryParse(fromDate, out var from) || !DateOnly.TryParse(toDate, out var to)) return stored;
+        var byDate = stored.ToLookup(e => e.Item1);
+        var holidays = Aegis.Core.Schedule.Holidays.Between(from, to)
+            .GroupBy(h => h.Date.ToString("yyyy-MM-dd"))
+            .SelectMany(g => HolidaysNotIn(g.Select(h => h.Name), byDate[g.Key].Select(e => e.Item3)).Select(n => (g.Key, "", n)));
+        // Stable sort by date keeps each day's holidays ahead of its stored (time-ordered) events.
+        return holidays.Concat(stored).OrderBy(e => e.Item1, StringComparer.Ordinal).ToList();
+    }
 
     public int ClearSchedule(string date) => ExecuteCount("DELETE FROM schedule WHERE date = $1", date);
 
@@ -538,9 +562,27 @@ public sealed partial class MemoryStore : IDisposable
             "GROUP BY input ORDER BY c DESC";
         cmd.Parameters.AddWithValue("$1", cutoff);
         using var reader = cmd.ExecuteReader();
-        var results = new List<(string, int)>();
-        while (reader.Read()) results.Add((reader.GetString(0), reader.GetInt32(1)));
-        return results;
+        var results = new List<(string App, int Count)>();
+        while (reader.Read()) results.Add((LaunchTarget(reader.GetString(0)), reader.GetInt32(1)));
+        // The same app logs two ways (router: "Epic Games Launcher"; brain tool: {"app":"Epic Games Launcher"}),
+        // so merge after unwrapping or counts split and the raw JSON leaks into the suggestion text.
+        return results.GroupBy(r => r.App, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (g.OrderByDescending(x => x.Count).ThenByDescending(x => x.App != x.App.ToLowerInvariant()).First().App,
+                          g.Sum(x => x.Count)))
+            .OrderByDescending(x => x.Item2).ToList();
+    }
+
+    /// <summary>The app name from a launch_app log input — plain text (router) or the brain tool's JSON args.</summary>
+    internal static string LaunchTarget(string input)
+    {
+        if (!input.TrimStart().StartsWith('{')) return input;
+        try
+        {
+            using var doc = JsonDocument.Parse(input);
+            return doc.RootElement.TryGetProperty("app", out var app) && app.ValueKind == JsonValueKind.String
+                && app.GetString() is { Length: > 0 } s ? s : input;
+        }
+        catch (JsonException) { return input; }
     }
 
     // ---- clipboard quick-capture (TASK-CLIP1) ----
